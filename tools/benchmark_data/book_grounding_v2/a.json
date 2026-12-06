@@ -1,0 +1,399 @@
+{
+  "books": [
+    {
+      "id": "V2-A-book-1",
+      "title": "Le avventure d’Alice nel paese delle meraviglie (Alice’s Adventures in Wonderland)",
+      "author": "Lewis Carroll",
+      "illustrator": "John Tenniel",
+      "year": 1872,
+      "edition": "Macmillan, London, 1872. Italian translation by T. Pietrocòla-Rossetti, with 42 Tenniel illustrations.",
+      "style": "黑白线刻与排线",
+      "source": "https://www.gutenberg.org/ebooks/28371",
+      "rights": "Public domain in the USA (Project Gutenberg catalogue).",
+      "version": "5bb87a9af4ea83ec3d04cf6068386af406ecab94",
+      "archive": "https://github.com/GITenberg/Le-avventure-d-Alice-nel-paese-delle-meraviglie_28371/tree/5bb87a9af4ea83ec3d04cf6068386af406ecab94",
+      "images": [
+        {
+          "image": "retest-a-01.jpg",
+          "original": "061c.jpg",
+          "url": "https://raw.githubusercontent.com/GITenberg/Le-avventure-d-Alice-nel-paese-delle-meraviglie_28371/5bb87a9af4ea83ec3d04cf6068386af406ecab94/28371-h/images/061c.jpg",
+          "sha256": "24ddcb1b52746f172c5994d8b4f4009435c6a2df0a43288c85d53f641baeebcd",
+          "width": 330,
+          "height": 251
+        },
+        {
+          "image": "retest-a-02.jpg",
+          "original": "084la.jpg",
+          "url": "https://raw.githubusercontent.com/GITenberg/Le-avventure-d-Alice-nel-paese-delle-meraviglie_28371/5bb87a9af4ea83ec3d04cf6068386af406ecab94/28371-h/images/084la.jpg",
+          "sha256": "d98ffc3c0fdd860bdcbe96be896bf9b0b99eae56b1cfe583e24d47ca0a94059a",
+          "width": 335,
+          "height": 194
+        },
+        {
+          "image": "retest-a-03.jpg",
+          "original": "153c.jpg",
+          "url": "https://raw.githubusercontent.com/GITenberg/Le-avventure-d-Alice-nel-paese-delle-meraviglie_28371/5bb87a9af4ea83ec3d04cf6068386af406ecab94/28371-h/images/153c.jpg",
+          "sha256": "04e0882c21d91b74c892896f8df80761adb100d5239202de55656e404b9bb7a5",
+          "width": 209,
+          "height": 297
+        }
+      ]
+    },
+    {
+      "id": "V2-A-book-2",
+      "title": "The Slant Book",
+      "author": "Peter Newell",
+      "illustrator": "Peter Newell",
+      "year": 1910,
+      "edition": "Harper & Brothers, New York, 1910.",
+      "style": "斜页构图、低饱和彩色插画",
+      "source": "https://www.gutenberg.org/ebooks/17254",
+      "rights": "Public domain in the USA (Project Gutenberg catalogue).",
+      "version": "01ace9763d24930aa8d5185a8a2e5ef88c0d5756",
+      "archive": "https://github.com/GITenberg/The-Slant-Book_17254/tree/01ace9763d24930aa8d5185a8a2e5ef88c0d5756",
+      "images": [
+        {
+          "image": "retest-a-04.jpg",
+          "original": "i009.jpg",
+          "url": "https://raw.githubusercontent.com/GITenberg/The-Slant-Book_17254/01ace9763d24930aa8d5185a8a2e5ef88c0d5756/17254-h/images/i009.jpg",
+          "sha256": "2fbeaa469bd67e3dc56110ec4b38b2f990226c8ec9d5f6a0640e9948811faab1",
+          "width": 512,
+          "height": 800
+        },
+        {
+          "image": "retest-a-05.jpg",
+          "original": "i007.jpg",
+          "url": "https://raw.githubusercontent.com/GITenberg/The-Slant-Book_17254/01ace9763d24930aa8d5185a8a2e5ef88c0d5756/17254-h/images/i007.jpg",
+          "sha256": "8f296846ce56584501055797df035873043d149dd5dea1339aacc56f836a3ded",
+          "width": 513,
+          "height": 800
+        },
+        {
+          "image": "retest-a-06.jpg",
+          "original": "i015.jpg",
+          "url": "https://raw.githubusercontent.com/GITenberg/The-Slant-Book_17254/01ace9763d24930aa8d5185a8a2e5ef88c0d5756/17254-h/images/i015.jpg",
+          "sha256": "9dfaccef7770af664d973ff2129d48d8a7196b3012ca0ee46f4448f1c4f1faa0",
+          "width": 510,
+          "height": 800
+        }
+      ]
+    }
+  ],
+  "points": [
+    {
+      "id": "A01",
+      "book": "V2-A-book-1",
+      "image": "retest-a-01.jpg",
+      "x": 0.493939,
+      "y": 0.478088,
+      "box": [
+        0.466667,
+        0.438247,
+        0.533333,
+        0.525896
+      ],
+      "target": "餐桌上水罐前的小杯子",
+      "accept": [
+        "杯",
+        "杯子",
+        "水杯",
+        "小水杯",
+        "小杯",
+        "小杯子",
+        "茶杯",
+        "饮水杯",
+        "喝水的杯子"
+      ],
+      "scope": "whole"
+    },
+    {
+      "id": "A02",
+      "book": "V2-A-book-1",
+      "image": "retest-a-01.jpg",
+      "x": 0.257576,
+      "y": 0.900398,
+      "box": [
+        0.233333,
+        0.796813,
+        0.284848,
+        0.960159
+      ],
+      "target": "桌子下方靠左的桌腿",
+      "accept": [
+        "桌腿",
+        "桌脚",
+        "桌子腿",
+        "桌子脚",
+        "桌子的腿",
+        "桌子的脚",
+        "桌子的支脚",
+        "桌子的支撑腿",
+        "桌子的支腿",
+        "支撑腿",
+        "桌腿支柱"
+      ],
+      "scope": "part"
+    },
+    {
+      "id": "A03",
+      "book": "V2-A-book-1",
+      "image": "retest-a-02.jpg",
+      "x": 0.770149,
+      "y": 0.340206,
+      "box": [
+        0.444776,
+        0.113402,
+        0.904478,
+        0.747423
+      ],
+      "target": "树枝上的猫",
+      "accept": [
+        "猫",
+        "猫咪",
+        "小猫",
+        "猫儿",
+        "柴郡猫",
+        "笑脸猫",
+        "条纹猫",
+        "虎斑猫",
+        "花猫"
+      ],
+      "scope": "whole"
+    },
+    {
+      "id": "A04",
+      "book": "V2-A-book-1",
+      "image": "retest-a-02.jpg",
+      "x": 0.722388,
+      "y": 0.659794,
+      "box": [
+        0.701493,
+        0.494845,
+        0.877612,
+        0.742268
+      ],
+      "target": "猫向下弯曲的尾巴",
+      "accept": [
+        "尾巴",
+        "猫尾巴",
+        "猫的尾巴",
+        "猫尾",
+        "猫咪尾巴",
+        "猫咪的尾巴",
+        "尾部"
+      ],
+      "scope": "part"
+    },
+    {
+      "id": "A05",
+      "book": "V2-A-book-1",
+      "image": "retest-a-03.jpg",
+      "x": 0.770335,
+      "y": 0.498316,
+      "box": [
+        0.574163,
+        0.390572,
+        0.966507,
+        0.636364
+      ],
+      "target": "兔子手里卷起的纸",
+      "accept": [
+        "纸卷",
+        "卷轴",
+        "纸卷轴",
+        "一卷纸",
+        "卷纸",
+        "卷起来的纸",
+        "卷起来的纸张",
+        "卷起来的纸卷",
+        "卷起来的文书",
+        "卷成筒的纸",
+        "卷起来的文件"
+      ],
+      "scope": "whole"
+    },
+    {
+      "id": "A06",
+      "book": "V2-A-book-1",
+      "image": "retest-a-03.jpg",
+      "x": 0.698565,
+      "y": 0.131313,
+      "box": [
+        0.535885,
+        0.03367,
+        0.794258,
+        0.249158
+      ],
+      "target": "兔子朝画面右边伸出的长耳朵",
+      "accept": [
+        "耳朵",
+        "兔耳",
+        "兔耳朵",
+        "兔子的耳朵",
+        "兔子耳朵",
+        "长耳朵",
+        "耳",
+        "兔子的长耳朵",
+        "兔子长耳"
+      ],
+      "scope": "part"
+    },
+    {
+      "id": "A07",
+      "book": "V2-A-book-2",
+      "image": "retest-a-04.jpg",
+      "x": 0.732422,
+      "y": 0.80625,
+      "box": [
+        0.632812,
+        0.745,
+        0.779297,
+        0.84
+      ],
+      "target": "掉在人行道上的帽子",
+      "accept": [
+        "帽子",
+        "帽",
+        "圆帽",
+        "圆顶帽",
+        "圆礼帽",
+        "礼帽",
+        "男帽",
+        "毡帽",
+        "圆顶礼帽"
+      ],
+      "scope": "whole"
+    },
+    {
+      "id": "A08",
+      "book": "V2-A-book-2",
+      "image": "retest-a-04.jpg",
+      "x": 0.289062,
+      "y": 0.6875,
+      "box": [
+        0.15625,
+        0.62125,
+        0.441406,
+        0.82875
+      ],
+      "target": "左下方车身下面的大车轮",
+      "accept": [
+        "车轮",
+        "车轮子",
+        "轮子",
+        "轮",
+        "车辆的轮子",
+        "汽车轮",
+        "前轮",
+        "车子的轮子",
+        "车上的轮子",
+        "汽车车轮",
+        "汽车前轮",
+        "车子前轮",
+        "车轱辘"
+      ],
+      "scope": "part"
+    },
+    {
+      "id": "A09",
+      "book": "V2-A-book-2",
+      "image": "retest-a-05.jpg",
+      "x": 0.389864,
+      "y": 0.60875,
+      "box": [
+        0.28655,
+        0.47625,
+        0.534113,
+        0.82875
+      ],
+      "target": "乐队演奏的大鼓",
+      "accept": [
+        "鼓",
+        "大鼓",
+        "低音鼓",
+        "乐队大鼓",
+        "鼓乐器",
+        "行进大鼓",
+        "行进鼓",
+        "大军鼓",
+        "大低音鼓"
+      ],
+      "scope": "whole"
+    },
+    {
+      "id": "A10",
+      "book": "V2-A-book-2",
+      "image": "retest-a-05.jpg",
+      "x": 0.871345,
+      "y": 0.385,
+      "box": [
+        0.842105,
+        0.37,
+        0.908382,
+        0.40125
+      ],
+      "target": "右下乐手眼镜靠画面右侧的镜片",
+      "accept": [
+        "镜片",
+        "眼镜片",
+        "眼镜镜片",
+        "眼镜的镜片",
+        "右镜片",
+        "一片镜片",
+        "眼镜的右镜片"
+      ],
+      "scope": "part"
+    },
+    {
+      "id": "A11",
+      "book": "V2-A-book-2",
+      "image": "retest-a-06.jpg",
+      "x": 0.503922,
+      "y": 0.84875,
+      "box": [
+        0.480392,
+        0.835,
+        0.523529,
+        0.86375
+      ],
+      "target": "场地前方单个网球",
+      "accept": [
+        "网球",
+        "一颗网球",
+        "网球场上的球",
+        "网球比赛用球",
+        "网球用球"
+      ],
+      "scope": "whole"
+    },
+    {
+      "id": "A12",
+      "book": "V2-A-book-2",
+      "image": "retest-a-06.jpg",
+      "x": 0.392157,
+      "y": 0.2175,
+      "box": [
+        0.323529,
+        0.18125,
+        0.488235,
+        0.2525
+      ],
+      "target": "上方那支球拍的椭圆拍面",
+      "accept": [
+        "拍面",
+        "球拍拍面",
+        "球拍的拍面",
+        "网球拍拍面",
+        "网球拍的拍面",
+        "拍网",
+        "球拍网",
+        "网面",
+        "球拍网面",
+        "球拍的网面",
+        "拍头",
+        "球拍头"
+      ],
+      "scope": "part"
+    }
+  ]
+}

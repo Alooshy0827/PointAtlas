@@ -1,0 +1,358 @@
+{
+  "books": [
+    {
+      "id": "B-book-1",
+      "title": "The Sleeping Beauty Picture Book",
+      "author": "Anonymous",
+      "illustrator": "Walter Crane",
+      "style": "装饰线刻与套色印刷",
+      "source": "https://www.gutenberg.org/ebooks/23521",
+      "rights": "Public domain in the USA (Project Gutenberg catalogue).",
+      "version": "ffaa7064c5feaad7c0a6c94c9a663a7b5ba45379",
+      "archive": "https://github.com/GITenberg/The-Sleeping-Beauty-Picture-Book_23521/tree/ffaa7064c5feaad7c0a6c94c9a663a7b5ba45379",
+      "images": [
+        {
+          "image": "book-b-01.jpg",
+          "original": "illus-0005-1.jpg",
+          "url": "https://raw.githubusercontent.com/GITenberg/The-Sleeping-Beauty-Picture-Book_23521/ffaa7064c5feaad7c0a6c94c9a663a7b5ba45379/23521-h/images/illus-0005-1.jpg",
+          "sha256": "9ecba2b82eec7f4bf26e3440381712ce2de69270dee96d62cead5e161f138282",
+          "width": 494,
+          "height": 650
+        },
+        {
+          "image": "book-b-02.jpg",
+          "original": "illus-0009-1.jpg",
+          "url": "https://raw.githubusercontent.com/GITenberg/The-Sleeping-Beauty-Picture-Book_23521/ffaa7064c5feaad7c0a6c94c9a663a7b5ba45379/23521-h/images/illus-0009-1.jpg",
+          "sha256": "735f3a283fe4bce1c5cbabdb8470f35cb481c5452509b790f64b20ad350fe669",
+          "width": 491,
+          "height": 650
+        },
+        {
+          "image": "book-b-03.jpg",
+          "original": "illus-0016-1.jpg",
+          "url": "https://raw.githubusercontent.com/GITenberg/The-Sleeping-Beauty-Picture-Book_23521/ffaa7064c5feaad7c0a6c94c9a663a7b5ba45379/23521-h/images/illus-0016-1.jpg",
+          "sha256": "e380803c5b0bc7f26e4a54f0b349d0e48d77f61e2e9e61608722b74233f640f1",
+          "width": 493,
+          "height": 650
+        }
+      ]
+    },
+    {
+      "id": "B-book-2",
+      "title": "The Story of the Three Little Pigs",
+      "author": "L. Leslie Brooke (Project Gutenberg catalogue)",
+      "illustrator": "Leonard Leslie Brooke",
+      "style": "水彩淡彩与勾线",
+      "source": "https://www.gutenberg.org/ebooks/18155",
+      "rights": "Public domain in the USA (Project Gutenberg catalogue).",
+      "version": "78e960fbab32903b85be91b2ec519cb2245c8342",
+      "archive": "https://github.com/GITenberg/The-Story-of-the-Three-Little-Pigs_18155/tree/78e960fbab32903b85be91b2ec519cb2245c8342",
+      "images": [
+        {
+          "image": "book-b-04.jpg",
+          "original": "imgplate-3.jpg",
+          "url": "https://raw.githubusercontent.com/GITenberg/The-Story-of-the-Three-Little-Pigs_18155/78e960fbab32903b85be91b2ec519cb2245c8342/18155-h/images/imgplate-3.jpg",
+          "sha256": "84f738c91327c6671e0b3ea36b23bd189e2e55ecb0ff3e605d8f2832c972540a",
+          "width": 385,
+          "height": 500
+        },
+        {
+          "image": "book-b-05.jpg",
+          "original": "imgplate-6.jpg",
+          "url": "https://raw.githubusercontent.com/GITenberg/The-Story-of-the-Three-Little-Pigs_18155/78e960fbab32903b85be91b2ec519cb2245c8342/18155-h/images/imgplate-6.jpg",
+          "sha256": "7e3d929f71d34846edaa06904fbc9153b065ab780d7b992c95af57e86addcd9e",
+          "width": 388,
+          "height": 500
+        },
+        {
+          "image": "book-b-06.jpg",
+          "original": "imgplate-5.jpg",
+          "url": "https://raw.githubusercontent.com/GITenberg/The-Story-of-the-Three-Little-Pigs_18155/78e960fbab32903b85be91b2ec519cb2245c8342/18155-h/images/imgplate-5.jpg",
+          "sha256": "6658169fe67441f8f75b1f8e44f67c3e77773c6332580181ff4298c025a6f831",
+          "width": 386,
+          "height": 500
+        }
+      ]
+    }
+  ],
+  "points": [
+    {
+      "id": "B01",
+      "book": "B-book-1",
+      "image": "book-b-01.jpg",
+      "x": 0.572,
+      "y": 0.812,
+      "box": [
+        0.477,
+        0.759,
+        0.686,
+        0.857
+      ],
+      "target": "黑猫",
+      "accept": [
+        "黑猫",
+        "猫",
+        "猫咪",
+        "小猫",
+        "黑色的猫",
+        "黑色小猫",
+        "小黑猫"
+      ]
+    },
+    {
+      "id": "B02",
+      "book": "B-book-1",
+      "image": "book-b-01.jpg",
+      "x": 0.298,
+      "y": 0.137,
+      "box": [
+        0.227,
+        0.114,
+        0.39,
+        0.168
+      ],
+      "target": "帽子",
+      "accept": [
+        "帽子",
+        "帽",
+        "红帽",
+        "红帽子",
+        "红色帽子",
+        "女帽"
+      ]
+    },
+    {
+      "id": "B03",
+      "book": "B-book-1",
+      "image": "book-b-02.jpg",
+      "x": 0.885,
+      "y": 0.669,
+      "box": [
+        0.772,
+        0.408,
+        0.995,
+        0.809
+      ],
+      "target": "马尾巴",
+      "accept": [
+        "马尾巴",
+        "马尾",
+        "马的尾巴",
+        "尾巴",
+        "马尾毛",
+        "马的尾毛"
+      ]
+    },
+    {
+      "id": "B04",
+      "book": "B-book-1",
+      "image": "book-b-02.jpg",
+      "x": 0.943,
+      "y": 0.138,
+      "box": [
+        0.9,
+        0.077,
+        0.97,
+        0.182
+      ],
+      "target": "塔楼",
+      "accept": [
+        "塔楼",
+        "塔",
+        "高塔",
+        "城堡塔楼",
+        "塔身",
+        "城楼",
+        "瞭望塔"
+      ]
+    },
+    {
+      "id": "B05",
+      "book": "B-book-1",
+      "image": "book-b-03.jpg",
+      "x": 0.273,
+      "y": 0.235,
+      "box": [
+        0.039,
+        0.11,
+        0.518,
+        0.505
+      ],
+      "target": "床幔",
+      "accept": [
+        "床幔",
+        "床帐",
+        "帐幔",
+        "幔帐",
+        "帷幔",
+        "帘子",
+        "帘",
+        "帐子",
+        "床帘",
+        "帷帐",
+        "床的帘子"
+      ]
+    },
+    {
+      "id": "B06",
+      "book": "B-book-1",
+      "image": "book-b-03.jpg",
+      "x": 0.7,
+      "y": 0.41,
+      "box": [
+        0.44,
+        0.224,
+        0.744,
+        0.487
+      ],
+      "target": "头发",
+      "accept": [
+        "头发",
+        "长发",
+        "红发",
+        "红色头发",
+        "红色长发",
+        "发丝",
+        "公主的头发",
+        "女孩头发",
+        "女人的头发"
+      ]
+    },
+    {
+      "id": "B07",
+      "book": "B-book-2",
+      "image": "book-b-04.jpg",
+      "x": 0.691,
+      "y": 0.407,
+      "box": [
+        0.531,
+        0.359,
+        0.817,
+        0.45
+      ],
+      "target": "砖块",
+      "accept": [
+        "砖块",
+        "砖",
+        "砖头",
+        "红砖",
+        "红砖块",
+        "红色砖块"
+      ]
+    },
+    {
+      "id": "B08",
+      "book": "B-book-2",
+      "image": "book-b-04.jpg",
+      "x": 0.367,
+      "y": 0.692,
+      "box": [
+        0.055,
+        0.514,
+        0.5,
+        1.0
+      ],
+      "target": "梯子",
+      "accept": [
+        "梯子",
+        "梯",
+        "木梯",
+        "木梯子",
+        "靠梯",
+        "直梯",
+        "爬梯"
+      ]
+    },
+    {
+      "id": "B09",
+      "book": "B-book-2",
+      "image": "book-b-05.jpg",
+      "x": 0.461,
+      "y": 0.2,
+      "box": [
+        0.431,
+        0.179,
+        0.489,
+        0.226
+      ],
+      "target": "苹果",
+      "accept": [
+        "苹果",
+        "红苹果",
+        "一颗苹果",
+        "红色苹果",
+        "苹果果实"
+      ]
+    },
+    {
+      "id": "B10",
+      "book": "B-book-2",
+      "image": "book-b-05.jpg",
+      "x": 0.886,
+      "y": 0.806,
+      "box": [
+        0.702,
+        0.714,
+        0.98,
+        0.863
+      ],
+      "target": "狼",
+      "accept": [
+        "狼",
+        "灰狼",
+        "大灰狼",
+        "野狼"
+      ]
+    },
+    {
+      "id": "B11",
+      "book": "B-book-2",
+      "image": "book-b-06.jpg",
+      "x": 0.482,
+      "y": 0.479,
+      "box": [
+        0.319,
+        0.394,
+        0.525,
+        0.505
+      ],
+      "target": "勺子",
+      "accept": [
+        "勺子",
+        "勺",
+        "汤匙",
+        "汤勺",
+        "匙",
+        "调羹",
+        "小勺",
+        "铁勺",
+        "金属勺"
+      ]
+    },
+    {
+      "id": "B12",
+      "book": "B-book-2",
+      "image": "book-b-06.jpg",
+      "x": 0.315,
+      "y": 0.054,
+      "box": [
+        0.246,
+        0,
+        0.382,
+        0.101
+      ],
+      "target": "钟面",
+      "accept": [
+        "钟面",
+        "钟盘",
+        "钟表表盘",
+        "表盘",
+        "时钟表盘",
+        "钟的表盘",
+        "钟表盘",
+        "时钟的表盘",
+        "钟的钟面"
+      ]
+    }
+  ]
+}

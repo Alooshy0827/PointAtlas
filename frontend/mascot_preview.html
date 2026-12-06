@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>小纸 · 指间万象桌面伙伴｜状态与八视图预览</title>
+<style>
+  :root {
+    --teal:#4CAAA4; --butter:#E9B44C; --cream:#FFF9E9; --cocoa:#5A3B22;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:32px 24px 60px; background:#12201F; color:#FFF9E9;
+         font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif; }
+  h1 { font-size:26px; margin:0 0 6px; }
+  .lede { color:rgba(255,249,233,.72); font-size:15px; margin:0 0 28px; line-height:1.7; }
+  h2 { font-size:18px; margin:34px 0 14px; color:var(--butter); }
+  .palette { display:flex; gap:12px; flex-wrap:wrap; }
+  .swatch { width:120px; border-radius:14px; overflow:hidden; background:rgba(255,255,255,.08); }
+  .swatch i { display:block; height:56px; }
+  .swatch span { display:block; padding:8px 10px; font-size:12px; }
+  .views { display:flex; gap:14px; flex-wrap:wrap; }
+  .view { width:168px; padding:12px; border-radius:16px; background:rgba(255,249,233,.10);
+          border:1px solid rgba(255,249,233,.16); text-align:center; }
+  .view img { width:100%; height:150px; object-fit:contain; }
+  .view b { display:block; font-size:13px; margin-top:8px; }
+  .view small { color:rgba(255,249,233,.65); font-size:11px; }
+  .demo { display:grid; grid-template-columns:260px 1fr; gap:24px; align-items:center;
+          padding:22px; border-radius:20px; background:rgba(255,249,233,.08); }
+  .stage { text-align:center; }
+  .stage img { width:220px; height:220px; object-fit:contain; transform-origin:50% 88%;
+               animation:float 3.4s ease-in-out infinite; }
+  .stage img.mood-listening { animation:nod 1.1s ease-in-out infinite; }
+  .stage img.mood-thinking  { animation:tilt 2.2s ease-in-out infinite; }
+  .stage img.mood-happy     { animation:pop .7s ease-out 1, float 3.4s ease-in-out .7s infinite; }
+  .stage img.mood-sad       { animation:shake .55s ease-in-out 1; }
+  .bubble { display:inline-block; margin-top:10px; padding:10px 18px; border-radius:18px;
+            background:var(--cream); color:var(--cocoa); font-weight:600; font-size:16px; }
+  .btns { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
+  .btns button { padding:9px 16px; border-radius:999px; border:1px solid rgba(233,180,76,.7);
+                 background:rgba(233,180,76,.14); color:var(--cream); font-size:14px; cursor:pointer; }
+  .btns button:hover { background:rgba(233,180,76,.3); }
+  .note { font-size:13px; line-height:1.8; color:rgba(255,249,233,.72); }
+  .note code { background:rgba(255,255,255,.1); padding:2px 6px; border-radius:5px; }
+  @keyframes float { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-8px)} }
+  @keyframes nod   { 0%,100%{transform:rotate(-3deg)} 50%{transform:rotate(4deg)} }
+  @keyframes tilt  { 0%,100%{transform:rotate(-6deg)} 50%{transform:rotate(6deg)} }
+  @keyframes pop   { 0%{transform:scale(1)} 45%{transform:scale(1.09) translateY(-12px)} 100%{transform:scale(1)} }
+  @keyframes shake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-6px)} 75%{transform:translateX(6px)} }
+</style>
+</head>
+<body>
+  <h1>小纸 · 指间万象桌面伙伴</h1>
+  <p class="lede">八视图状态切帧预览（纯静态，不依赖后端，可直接用浏览器打开）。<br>
+  真实页面：<code>frontend/index.html</code>；小纸定位与后续计划见 <code>README.md</code> §12。</p>
+
+  <h2>01｜角色配色（同时覆盖网页 UI 主色）</h2>
+  <div class="palette">
+    <div class="swatch"><i style="background:#4CAAA4"></i><span>书封青绿 #4CAAA4</span></div>
+    <div class="swatch"><i style="background:#E9B44C"></i><span>书页暖黄 #E9B44C</span></div>
+    <div class="swatch"><i style="background:#FFF9E9"></i><span>奶油白 #FFF9E9</span></div>
+    <div class="swatch"><i style="background:#5A3B22"></i><span>五官深棕 #5A3B22</span></div>
+  </div>
+
+  <h2>02｜八视图里挑出的 5 张状态帧</h2>
+  <div class="views">
+    <div class="view"><img src="assets/mascot-hero.png" alt="原版正面"><b>原版正面</b><small>初始态大图</small></div>
+    <div class="view"><img src="assets/mascot-front.png" alt="正面"><b>正面</b><small>待机 / 开心</small></div>
+    <div class="view"><img src="assets/mascot-left45.png" alt="左前45度"><b>左前 45°</b><small>思考 / 准备动画</small></div>
+    <div class="view"><img src="assets/mascot-right45.png" alt="右前45度"><b>右前 45°</b><small>聆听 / 没看清</small></div>
+    <div class="view"><img src="assets/mascot-back.png" alt="背面"><b>背面</b><small>转身 / 探索态备用</small></div>
+  </div>
+
+  <h2>03｜状态演示（点击按钮看切帧与动效）</h2>
+  <div class="demo">
+    <div class="stage">
+      <img id="hero" src="assets/mascot-hero.png" alt="小纸">
+      <div class="bubble" id="line">嗨，我是小纸，把书翻开吧</div>
+    </div>
+    <div>
+      <div class="btns">
+        <button data-mood="idle" data-view="hero">待机</button>
+        <button data-mood="listening" data-view="right">聆听</button>
+        <button data-mood="thinking" data-view="left">思考</button>
+        <button data-mood="happy" data-view="front">动画就绪</button>
+        <button data-mood="sad" data-view="right">没看清</button>
+        <button data-mood="idle" data-view="back">转身</button>
+      </div>
+      <p class="note" id="desc">待机：正面 + 3.4s 呼吸浮动。所有状态只换 PNG 与 CSS 动画，不用 3D、不引依赖。</p>
+    </div>
+  </div>
+
+  <h2>04｜为什么投影端不直接放彩色小纸</h2>
+  <p class="note">README §8.4：投影只能加光不能减光，纸面投不出深色块与黑色描边；§7.4：投影端反馈只用光，不用图标、不做弹窗。
+  所以彩色吉祥物放在<strong>网页/平板 Demo 与大屏</strong>（赛场设备清单里明确提供），投影端继续保持纯光效。
+  若要在投影像里出现，只能转成单色加色发光剪影、放在书页外空白区、角色高度 ≥96px、2× 超采样 + 外发光，并默认关闭。详见方案文档 L5。</p>
+
+<script>
+const VIEWS = {
+  hero:'assets/mascot-hero.png', front:'assets/mascot-front.png',
+  left:'assets/mascot-left45.png', right:'assets/mascot-right45.png',
+  back:'assets/mascot-back.png'
+};
+const LINES = {
+  idle:['嗨，我是小纸，把书翻开吧','待机：正面 + 3.4s 呼吸浮动。'],
+  listening:['我在看这一页啦','聆听：右前 45° + 轻微点头，对应识别/提问中。'],
+  thinking:['小纸正在准备动画…','思考：左前 45° + 左右轻摆，对应后台生成。'],
+  happy:['好啦，我们一起看吧！','动画就绪：正面 + 弹跳一下。'],
+  sad:['小纸没看清，再试一次好吗？','降级/失败：右前 45° + 摇头，和后端 degraded 状态对应。']
+};
+document.querySelectorAll('.btns button').forEach(btn => {
+  btn.onclick = () => {
+    const mood = btn.dataset.mood, view = btn.dataset.view;
+    const img = document.getElementById('hero');
+    img.src = VIEWS[view] || VIEWS.front;
+    img.className = '';
+    void img.offsetWidth;              // 重启动画
+    img.className = 'mood-' + mood;
+    const [line, desc] = LINES[mood] || LINES.idle;
+    document.getElementById('line').textContent = line;
+    document.getElementById('desc').textContent = desc;
+  };
+});
+</script>
+</body>
+</html>

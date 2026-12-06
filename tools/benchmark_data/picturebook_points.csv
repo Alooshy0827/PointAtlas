@@ -1,0 +1,10 @@
+split,image,kind,x,y,target,accept
+picturebook,peter12.jpg,part,0.477,0.259,大兔子耳朵,耳朵|兔耳|长耳朵|兔耳朵|耳廓
+picturebook,peter12.jpg,object,0.235,0.71,蓝色裙装,裙子|连衣裙|衣服|蓝裙子|围裙|长裙|衣裙
+picturebook,peter20.jpg,object,0.696,0.125,铲柄上栖着的小鸟,小鸟|鸟类|鸟|知更鸟|鸟儿|雀鸟|鸟身
+picturebook,peter20.jpg,part,0.734,0.586,木制工具柄,木柄|把手|铲子|铁锹|铁铲|园艺铲|铲柄|手柄|锹柄|木杆|木棍
+picturebook,peter20.jpg,object,0.367,0.527,红色的萝卜,萝卜|红萝卜|胡萝卜|小萝卜|樱桃萝卜|水萝卜
+picturebook,peter39.jpg,object,0.836,0.805,倒扣的花盆,盆|花盆|陶盆|瓦盆|陶土花盆|盆栽容器
+picturebook,peter39.jpg,object,0.337,0.862,绿色浇水壶,水壶|喷壶|洒水壶|花洒|浇水壶|洒水器|园艺喷壶|壶身
+picturebook,peter52.jpg,object,0.488,0.324,木杆上的蓝外套,衣服|外套|夹克|外衣|上衣|稻草人|衬衫|衣袖
+picturebook,peter52.jpg,object,0.144,0.79,地面左边的鸟,小鸟|鸟类|鸟|乌鸦|黑鸟|鸟儿|鸟身|翅膀

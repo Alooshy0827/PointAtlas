@@ -1,0 +1,22 @@
+# 模型权重与运行数据不进源码包
+models/
+data/
+assets/voice/
+dist/
+*.partial
+
+# 环境与凭证
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log

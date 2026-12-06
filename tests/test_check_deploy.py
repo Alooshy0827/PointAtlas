@@ -1,0 +1,175 @@
+"""Offline checks for the explore launcher and deployment preflight."""
+import asyncio
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from starlette.responses import PlainTextResponse
+
+from backend import explore_web
+from backend.agents import point_vision
+import run_explore
+from tools import check_deploy
+
+
+class LauncherTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ, clear=True))
+
+    def test_defaults_environment_and_cli_precedence(self):
+        args = run_explore.parse_args([])
+        self.assertEqual((args.host, args.port, args.proxy_headers), ("127.0.0.1", 18765, False))
+        os.environ.update(POINTATLAS_EXPLORE_HOST="0.0.0.0", POINTATLAS_EXPLORE_PORT="8800",
+                          POINTATLAS_PROXY_HEADERS="TRUE")
+        args = run_explore.parse_args([])
+        self.assertEqual((args.host, args.port, args.proxy_headers), ("0.0.0.0", 8800, True))
+        os.environ.update(POINTATLAS_EXPLORE_PORT="invalid", POINTATLAS_PROXY_HEADERS="false")
+        args = run_explore.parse_args(["--host", "::1", "--port", "8900", "--proxy-headers"])
+        self.assertEqual((args.host, args.port, args.proxy_headers), ("::1", 8900, True))
+
+    def test_invalid_settings_stop_before_launch(self):
+        for name, value in (("POINTATLAS_EXPLORE_PORT", "http"), ("POINTATLAS_EXPLORE_PORT", "65536"),
+                            ("POINTATLAS_PROXY_HEADERS", "maybe")):
+            with self.subTest(name=name, value=value), patch.dict(os.environ, {name: value}), \
+                    redirect_stderr(StringIO()), self.assertRaises(SystemExit) as caught:
+                run_explore.parse_args([])
+            self.assertEqual(caught.exception.code, 2)
+
+    def test_dotenv_and_process_environment_reach_uvicorn(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        (root / ".env").write_text("POINTATLAS_EXPLORE_HOST=::1\nPOINTATLAS_EXPLORE_PORT=8181\n"
+                                   "POINTATLAS_PROXY_HEADERS=true\n", encoding="utf-8")
+        os.environ["POINTATLAS_EXPLORE_PORT"] = "8282"
+        with patch.object(run_explore, "__file__", str(root / "run_explore.py")), patch("uvicorn.run") as run:
+            run_explore.main([])
+        self.assertEqual(run.call_args.kwargs, {"host": "::1", "port": 8282, "proxy_headers": True,
+                                                "workers": 1, "limit_concurrency": 64, "access_log": False})
+
+
+class DeployTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.object(check_deploy, "ROOT", self.root))
+        self.enterContext(patch.dict(os.environ, {"POINTATLAS_ZHIHU_CLI": sys.executable,
+                                                 "POINTATLAS_VISION_PROVIDER": "deepseek",
+                                                 "DEEPSEEK_API_KEY": "fixture-only-key"}, clear=True))
+
+    def report(self, *args):
+        output, errors = StringIO(), StringIO()
+        with redirect_stdout(output), redirect_stderr(errors):
+            code = check_deploy.main(list(args))
+        for marker in ("fixture-only-key", "fixture-cli-credential", "fixture-private-response"):
+            self.assertNotIn(marker, output.getvalue() + errors.getvalue())
+        return code, output.getvalue()
+
+    def test_success_and_json_schema(self):
+        code, output = self.report("--json")
+        report = json.loads(output)
+        self.assertEqual((code, report["status"], report["counts"]), (0, "ok", {"ok": 5, "warn": 0, "fail": 0}))
+        self.assertEqual({c["name"] for c in report["checks"]}, {"python", "assets", "vision", "zhihu_cli", "asgi"})
+        self.assertTrue(all(c["status"] == "ok" for c in report["checks"]))
+
+    def test_missing_dependency_and_key_fail_without_aborting_other_checks(self):
+        real_import = check_deploy.import_module
+
+        def missing(name):
+            if name == "uvicorn":
+                raise ImportError("fixture-only-key")
+            return real_import(name)
+
+        with patch.object(check_deploy, "import_module", side_effect=missing), \
+                patch.dict(os.environ, {"DEEPSEEK_API_KEY": " "}):
+            code, output = self.report("--json")
+        report = json.loads(output)
+        self.assertEqual((code, report["status"], report["counts"]["fail"]), (1, "fail", 2))
+        results = {c["name"]: c for c in report["checks"]}
+        self.assertIn("uvicorn", results["python"]["message"])
+        self.assertEqual(results["vision"]["status"], "fail")
+        self.assertEqual(results["asgi"]["status"], "ok")
+
+    def test_deepseek_specific_key_and_unknown_provider(self):
+        del os.environ["DEEPSEEK_API_KEY"]
+        os.environ["POINTATLAS_DEEPSEEK_API_KEY"] = "fixture-only-key"
+        self.assertEqual(check_deploy.check_vision()[0], "ok")
+        os.environ["POINTATLAS_VISION_PROVIDER"] = "fixture-only-key"
+        status, message = check_deploy.check_vision()
+        self.assertEqual(status, "fail")
+        self.assertNotIn("fixture-only-key", message)
+
+    def test_local_weights_and_shared_executable(self):
+        os.environ["POINTATLAS_VISION_PROVIDER"] = "local"
+        model = self.root / "qwen3-vl-4b"
+        engine = self.root / "point-vision" / "llama-b12602"
+        model.mkdir()
+        engine.mkdir(parents=True)
+        self.enterContext(patch.object(point_vision, "MODEL_DIR", model))
+        self.enterContext(patch.object(point_vision, "ENGINE_DIR", engine))
+        (model / "language.gguf").write_bytes(b"weights")
+        status, message = check_deploy.check_vision()
+        self.assertEqual(status, "fail")
+        self.assertIn("vision.gguf", message)
+        self.assertIn("llama-server", message)
+        (model / "vision.gguf").write_bytes(b"projector")
+        server = engine / ("llama-server.exe" if os.name == "nt" else "llama-server")
+        server.touch()
+        server.chmod(0o755)
+        self.assertEqual(check_deploy.check_vision()[0], "ok")
+        with patch.object(check_deploy.os, "access", return_value=False):
+            self.assertEqual(check_deploy.check_vision()[0], "fail")
+
+    def test_missing_assets_fail_file_and_asgi_checks(self):
+        with patch.object(explore_web, "FRONTEND", self.root):
+            status, message = check_deploy.check_assets()
+            self.assertEqual(status, "fail")
+            for name in explore_web.ASSETS:
+                self.assertIn(name, message)
+            status, message = asyncio.run(check_deploy.check_asgi())
+            self.assertEqual(status, "fail")
+            self.assertIn("/assets/sample-cat.png 返回 404", message)
+
+    def test_asgi_detects_exposed_route_without_showing_body(self):
+        app = explore_web.create_app()
+
+        @app.get("/api/health")
+        async def exposed():
+            return PlainTextResponse("fixture-private-response")
+
+        with patch.object(explore_web, "create_app", return_value=app):
+            code, output = self.report()
+        self.assertEqual(code, 1)
+        self.assertIn("GET /api/health 返回 200，预期 404", output)
+
+    def test_cli_path_failures_redact_values(self):
+        for binary in ("fixture-cli-credential", str(self.root / "fixture-cli-credential")):
+            with self.subTest(), patch.dict(os.environ, {"POINTATLAS_ZHIHU_CLI": binary}):
+                code, output = self.report()
+                self.assertEqual(code, 1)
+                self.assertIn("[fail] zhihu_cli", output)
+
+    def test_optional_version_failure_is_a_warning(self):
+        timeout = subprocess.TimeoutExpired("fixture-cli-credential", 5)
+        with patch.object(subprocess, "run", side_effect=timeout) as probe:
+            code, output = self.report("--json")
+        self.assertEqual((code, json.loads(output)["status"]), (0, "warn"))
+        self.assertEqual(probe.call_args.args[0], [sys.executable, "--version"])
+        for stream in ("stdin", "stdout", "stderr"):
+            self.assertEqual(probe.call_args.kwargs[stream], subprocess.DEVNULL)
+
+    def test_official_version_subcommand_is_accepted_after_usage_error(self):
+        with patch.object(subprocess, "run", side_effect=[
+            subprocess.CompletedProcess([], 2), subprocess.CompletedProcess([], 0),
+        ]) as probe:
+            status, _ = check_deploy.check_zhihu_cli()
+        self.assertEqual(status, "ok")
+        self.assertEqual([call.args[0][-1] for call in probe.call_args_list], ["--version", "version"])
+
+
+if __name__ == "__main__":
+    unittest.main()

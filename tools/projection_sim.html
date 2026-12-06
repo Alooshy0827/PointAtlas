@@ -1,0 +1,743 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>投影模拟器 · 1920×1080 · 81 dpi</title>
+<style>
+  :root{
+    --warm:#fff6e0; --amber:#ffd489; --teal:#8ce2d6; --ink:#e8e2d4;
+    --panel:#141416; --line:#2a2a30;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{
+    background:#0b0b0d; color:#cfc9bb; display:flex; overflow:hidden;
+    font:13px/1.6 "SF Mono",Consolas,"Microsoft YaHei",monospace;
+  }
+  .stage{position:relative; flex:1; min-width:0; display:flex; align-items:center; justify-content:center; padding:16px; overflow:hidden}
+  canvas#c{
+    display:block; max-width:100%; max-height:calc(100vh - 32px);
+    background:#000; border-radius:6px; box-shadow:0 0 0 1px #24242a, 0 24px 80px #000;
+    cursor:crosshair;
+  }
+  .hud{
+    position:absolute; left:32px; top:32px; pointer-events:none;
+    font-size:12px; letter-spacing:.04em; color:#8b8579; text-shadow:0 1px 3px #000;
+  }
+  .hud b{color:var(--warm); font-weight:600}
+  aside{
+    width:296px; flex:none; background:var(--panel); border-left:1px solid var(--line);
+    padding:18px 18px 40px; overflow-y:auto;
+  }
+  h1{font-size:13px; letter-spacing:.12em; color:var(--warm); margin:0 0 2px; font-weight:600}
+  .sub{font-size:11px; color:#6d6a63; margin-bottom:18px}
+  hr{border:0; border-top:1px solid var(--line); margin:16px 0}
+  .label{font-size:10px; letter-spacing:.16em; color:#5f5c56; margin-bottom:8px}
+  .row{display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px}
+  button{
+    font:inherit; font-size:11px; padding:6px 10px; border-radius:4px; cursor:pointer;
+    background:#1c1c20; color:#b9b3a6; border:1px solid #2e2e35; transition:.12s;
+  }
+  button:hover{border-color:#454550; color:#e8e2d4}
+  button.on{background:#2b2519; border-color:#6b5836; color:var(--warm)}
+  .tip{font-size:11px; color:#6a675f; line-height:1.7}
+  .tip kbd{background:#22222a; border:1px solid #33333c; border-radius:3px; padding:0 4px; color:#b9b3a6}
+  .meter{height:6px; background:#1c1c20; border-radius:3px; overflow:hidden; margin:4px 0 10px}
+  .meter i{display:block; height:100%; background:linear-gradient(90deg,#6b5836,var(--warm)); width:0%}
+  .kv{display:flex; justify-content:space-between; font-size:11px; color:#7d7a72}
+  .kv b{color:#c9c3b6; font-weight:500}
+</style>
+</head>
+<body>
+
+<div class="stage">
+  <canvas id="c" width="1920" height="1080"></canvas>
+  <div class="hud">
+    <div>状态 <b id="hState">idle</b> 　停留 <b id="hProg">0%</b> 　走动 <b id="hPath">0</b> px</div>
+    <div id="hAmb" style="margin-top:2px">环境 300 lx 　光标 纸面 ρ0.85 / 插画 ρ0.06</div>
+  </div>
+</div>
+
+<aside>
+  <h1>投影模拟器</h1>
+  <div class="sub">1920×1080 · 3.2 px/mm · 81 dpi<br>物理规则：亮度 = 反射率 × 照度</div>
+
+  <div class="label">书本</div>
+  <select id="selPage" style="width:100%;padding:6px;background:#1a1d21;color:#d7dde5;border:1px solid #2f3640;border-radius:6px">
+    <option value="-1">合成示例页（兔子 / 夜空）</option>
+  </select>
+  <div class="kv"><span>当前</span><b id="mBook">合成示例页</b></div>
+  <div class="row">
+    <button id="bSpeak">读整句</button>
+  </div>
+  <div class="tip">选一本真实绘本 → 指到字上会浮出拼音，停留 1.2 s 朗读该字。「读整句」读最后选中的那一行。拼音和读音都是浏览器语音，不是项目里的 piper，只用来试交互。</div>
+
+  <hr>
+  <div class="label">环境照度</div>
+  <div class="row" id="ambRow">
+    <button data-lx="0">全黑</button>
+    <button data-lx="150">150 lx</button>
+    <button data-lx="300" class="on">300 lx</button>
+    <button data-lx="600">600 lx</button>
+  </div>
+  <div class="tip" id="ambTip">设计基准：纸面 300 lx 环境光</div>
+
+  <hr>
+  <div class="label">过渡态（点一下播放）</div>
+  <div class="row">
+    <button id="bWait">等待</button>
+    <button id="bOcc">遮挡</button>
+    <button id="bFail">失败</button>
+  </div>
+  <div class="tip">等待 &gt;800 ms 才亮；遮挡连续 300 ms 才亮；失败 1.5 s 后自动熄灭。</div>
+
+  <hr>
+  <div class="label">指尖视差</div>
+  <div class="row">
+    <button id="bComp" class="on">视差补偿</button>
+  </div>
+  <div class="kv"><span>指尖高度</span><b id="mH">0 mm</b></div>
+  <input id="sH" type="range" min="0" max="40" value="0" step="1" style="width:100%">
+  <div class="tip">鼠标＝纸面上的指尖，所以默认 0 mm（光标与落点重合）。把高度拖上去模拟"手指抬离纸面"：光环会被拉向书心，越靠书角拉得越多（20 mm 时书角约 11 mm），青色虚圈是相机测到的点。</div>
+
+  <hr>
+  <div class="label">调试层</div>
+  <div class="row">
+    <button id="bPath">路径引导</button>
+    <button id="bLens">放大镜</button>
+  </div>
+  <div class="tip">放大镜：81 dpi 下 1 px = 0.31 mm，看真实颗粒。</div>
+
+  <hr>
+  <div class="label">指物停留</div>
+  <div class="meter"><i id="mProg"></i></div>
+  <div class="kv"><span>进度</span><b id="mPct">0%</b></div>
+  <div class="kv"><span>阈值</span><b>1200 ms</b></div>
+  <div class="kv"><span>容差</span><b>8 mm ≈ 26 px</b></div>
+  <div class="tip" style="margin-top:10px">
+    把鼠标移到<b>书页任意位置</b>并停住不动，1.2 秒后进度环走满即选中。<br>
+    整页都可交互；移动超过 26 px 会清零重来。
+  </div>
+
+  <hr>
+  <div class="label">看什么</div>
+  <div class="tip">
+    1. 顶部「书本」选一本真实绘本，指到字上——拼音浮出来；停住 1.2 s 或单击就朗读该字。<br>
+    2. 把光标移到<b>深色插画</b>上——光斑和拼音一起几乎消失；移到<b>浅色纸面</b>立刻清晰。<br>
+    3. 点「全黑」再点「300 lx」，看同一束光的对比度变化。<br>
+    4. 把「指尖高度」拖到 40 mm，光标移到书角——青色虚圈是相机测到的点，实心环是补偿后的落点，差约 22 mm。<br>
+    5. 打开「放大镜」，看 81 dpi 下 1 px = 0.31 mm 的真实颗粒。
+  </div>
+</aside>
+
+<script>
+(() => {
+  const W = 1920, H = 1080;
+  const BOOK = { x: 288, y: 60, w: 1344, h: 960 };
+  const MID = BOOK.x + BOOK.w / 2;
+  const AXIS = { x: MID, y: BOOK.y + BOOK.h / 2 };   // 相机光轴落在纸面上的点
+  const CAM_H = 480, PX_PER_MM = 3.2;                // 镜头高 480 mm、3.2 px/mm
+  // 鼠标当"纸面上的指尖"，所以高度默认 0：补偿量为 0，光标和落点重合。
+  // 想验证抬手后的视差，再把高度拖上去。
+  const PAR = { on: true, h: 0 };                    // 指尖视差补偿开关与指尖高度(mm)
+  const DWELL_MS = 1200, TOL_PX = 26;    // 与 app/config.py 一致（8 mm ≈ 26 px）
+  // 累计路径上限：只看"离锚点多远"的话，慢慢画圈位移始终很小，仍会攒满 1.2 s。
+  // 加一条"手一直在动"的判据：从锚点起累计走过 60 px（≈19 mm）就重来。
+  const PATH_MAX = 60;
+  const C = { warm: [255, 246, 224], amber: [255, 212, 137], teal: [140, 226, 214] };
+
+  // 真实书页（tools/sim_pages/index.json），没加载到就退回合成示例页
+  const SIMS = { spreads: [], cur: -1, img: null, ready: false };
+  const HOVER = { ch: null, line: -1 };
+
+  const cv = document.getElementById('c');
+  const ctx = cv.getContext('2d');
+
+  const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+  const scene = mk(W, H);     // 环境光下的桌面与书
+  const refl  = mk(W, H);     // 反射率图（灰度）
+  const light = mk(W, H);     // 投影光图案
+  const tmp   = mk(W, H);     // light × refl 的结果
+  const lctx = light.getContext('2d');
+  const tctx = tmp.getContext('2d');
+  const sctx = scene.getContext('2d');
+  const rctx = refl.getContext('2d');
+
+  const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+
+  // ---------- 反射率图：决定"同样的光能反回多少" ----------
+  function buildRefl() {
+    rctx.filter = 'none';
+    rctx.globalAlpha = 1;
+    rctx.fillStyle = '#3c3c3c';                 // 桌面/灰板 ρ≈0.24
+    rctx.fillRect(0, 0, W, H);
+
+    if (SIMS.img) {
+      // 真实书页：灰度 × 0.85 就是这张纸的反射率图
+      rctx.save();
+      roundRect(rctx, BOOK.x, BOOK.y, BOOK.w, BOOK.h, 6);
+      rctx.clip();
+      rctx.filter = 'grayscale(1) brightness(0.85)';
+      rctx.drawImage(SIMS.img, BOOK.x, BOOK.y, BOOK.w, BOOK.h);
+      rctx.restore();
+      rctx.filter = 'none';
+      return;
+    }
+
+    roundRect(rctx, BOOK.x, BOOK.y, BOOK.w, BOOK.h, 6);
+    rctx.fillStyle = '#dcdcdc';                  // 纸
+    rctx.fill();
+    rctx.fillStyle = '#121212';                  // 深色插画：ρ≈0.06
+    rctx.fillRect(360, 300, 520, 460);
+    rctx.fillStyle = '#bcbcbc';                  // 浅色角色：能反光
+    rabbit(rctx, '#bcbcbc');
+    rctx.fillStyle = '#8a8a8a';                  // 印刷文字
+    for (const l of textLines()) rctx.fillRect(l.x, l.y, l.w, l.h);
+  }
+
+  // ---------- 场景：环境光下的真实观感 ----------
+  function buildScene() {
+    const g = sctx.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, '#26231f'); g.addColorStop(0.5, '#2b2823'); g.addColorStop(1, '#22201c');
+    sctx.fillStyle = g; sctx.fillRect(0, 0, W, H);
+
+    // 桌面噪点（木纹/灰尘），只在暗部可见
+    sctx.save();
+    for (let i = 0; i < 2600; i++) {
+      const x = Math.random() * W, y = Math.random() * H;
+      sctx.fillStyle = `rgba(${Math.random() > .5 ? 255 : 0},${Math.random() > .5 ? 240 : 0},200,0.012)`;
+      sctx.fillRect(x, y, 2, 1);
+    }
+    sctx.restore();
+
+    // 书：纸 + 页缝
+    if (SIMS.img) {
+      sctx.save();
+      roundRect(sctx, BOOK.x, BOOK.y, BOOK.w, BOOK.h, 6);
+      sctx.clip();
+      sctx.drawImage(SIMS.img, BOOK.x, BOOK.y, BOOK.w, BOOK.h);
+      sctx.restore();
+      sctx.strokeStyle = 'rgba(255,250,236,0.35)'; sctx.lineWidth = 2;
+      roundRect(sctx, BOOK.x, BOOK.y, BOOK.w, BOOK.h, 6); sctx.stroke();
+      return;
+    }
+
+    sctx.save();
+    roundRect(sctx, BOOK.x, BOOK.y, BOOK.w, BOOK.h, 6);
+    sctx.fillStyle = '#efe8d8'; sctx.fill();
+    sctx.clip();
+    // 纸纤维
+    for (let i = 0; i < 1500; i++) {
+      sctx.fillStyle = `rgba(120,108,84,${0.02 + Math.random() * 0.03})`;
+      sctx.fillRect(BOOK.x + Math.random() * BOOK.w, BOOK.y + Math.random() * BOOK.h,
+                    6 + Math.random() * 40, 1);
+    }
+    // 中缝暗影
+    const sg = sctx.createLinearGradient(MID - 60, 0, MID + 60, 0);
+    sg.addColorStop(0, 'rgba(90,78,56,0)');
+    sg.addColorStop(0.5, 'rgba(90,78,56,0.42)');
+    sg.addColorStop(1, 'rgba(90,78,56,0)');
+    sctx.fillStyle = sg; sctx.fillRect(MID - 60, BOOK.y, 120, BOOK.h);
+
+    // 左页：深色插画（夜空）
+    sctx.fillStyle = '#14202c'; sctx.fillRect(360, 300, 520, 460);
+    for (let i = 0; i < 40; i++) {
+      sctx.fillStyle = `rgba(240,236,220,${0.15 + Math.random() * 0.5})`;
+      sctx.beginPath();
+      sctx.arc(360 + Math.random() * 520, 300 + Math.random() * 300, 0.8 + Math.random(), 0, 7);
+      sctx.fill();
+    }
+    // 月亮
+    sctx.fillStyle = '#f6efdc';
+    sctx.beginPath(); sctx.arc(760, 386, 44, 0, 7); sctx.fill();
+    sctx.fillStyle = '#14202c';
+    sctx.beginPath(); sctx.arc(742, 376, 40, 0, 7); sctx.fill();
+    // 兔子（浅色，投影打上去会亮）
+    rabbit(sctx, '#e6ddc8');
+
+    // 右页：印刷文字
+    sctx.fillStyle = '#b3a88f';
+    for (const l of textLines()) {
+      roundRect(sctx, l.x, l.y, l.w, l.h, l.h / 2); sctx.fill();
+    }
+    // 页码
+    sctx.fillStyle = '#a1937a'; sctx.font = '22px serif'; sctx.textAlign = 'center';
+    sctx.fillText('12', MID + 560, BOOK.y + BOOK.h - 46);
+    sctx.restore();
+
+    // 书页边缘的高光/厚度
+    sctx.strokeStyle = 'rgba(255,250,236,0.35)'; sctx.lineWidth = 2;
+    roundRect(sctx, BOOK.x, BOOK.y, BOOK.w, BOOK.h, 6); sctx.stroke();
+  }
+
+  function textLines() {
+    const out = [], x0 = MID + 96, maxW = 520;
+    let y = 250;
+    const widths = [520, 520, 470, 520, 500, 520, 380, 0, 520, 500, 520, 430, 520, 300];
+    for (const w of widths) {
+      if (w === 0) { y += 30; continue; }
+      out.push({ x: x0, y, w: Math.min(w, maxW), h: 13 });
+      y += 42;
+    }
+    return out;
+  }
+
+  function rabbit(g, color) {
+    g.save();
+    g.fillStyle = color;
+    // 身体
+    g.beginPath(); g.ellipse(560, 640, 92, 74, -0.08, 0, 7); g.fill();
+    // 头
+    g.beginPath(); g.arc(650, 560, 62, 0, 7); g.fill();
+    // 耳朵
+    g.beginPath(); g.ellipse(626, 470, 17, 62, -0.16, 0, 7); g.fill();
+    g.beginPath(); g.ellipse(668, 468, 16, 58, 0.14, 0, 7); g.fill();
+    // 尾巴
+    g.beginPath(); g.arc(472, 676, 24, 0, 7); g.fill();
+    g.restore();
+  }
+
+  function roundRect(g, x, y, w, h, r) {
+    g.beginPath();
+    g.moveTo(x + r, y);
+    g.arcTo(x + w, y, x + w, y + h, r);
+    g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r);
+    g.arcTo(x, y, x + w, y, r);
+    g.closePath();
+  }
+
+  // ---------- 真实书页上的字：命中 + 把拼音"投"到纸上 ----------
+  const curSpread = () => (SIMS.cur >= 0 ? SIMS.spreads[SIMS.cur] : null);
+
+  // 画布坐标 → 最近的汉字。按字身尺寸归一化，不按固定像素半径：
+  // 固定 48 px（15 mm）半径在两行密排字之间会跨行抢字，看起来就是"框套到隔壁"。
+  function charAt(cx, cy) {
+    const s = curSpread();
+    if (!s) return null;
+    let best = null, bestD = 1e9;
+    for (const ch of s.chars) {
+      const x = BOOK.x + ch.x * BOOK.w;
+      const y = BOOK.y + ch.y * BOOK.h;
+      const w = ch.w * BOOK.w, h = ch.h * BOOK.h;
+      const dx = (cx - (x + w / 2)) / Math.max(w * 0.55, 7);
+      const dy = (cy - (y + h / 2)) / Math.max(h * 0.55, 7);
+      const d = dx * dx + dy * dy;
+      if (d < bestD) { bestD = d; best = ch; }
+    }
+    return bestD <= 1.0 ? best : null;
+  }
+
+  // 拼音写进 light 层，最后和反射率相乘——所以插画上真的会看不见
+  function drawPinyin(ch, alpha) {
+    if (!ch || !ch.py) return;
+    const x = BOOK.x + ch.x * BOOK.w;
+    const y = BOOK.y + ch.y * BOOK.h;
+    const w = ch.w * BOOK.w;
+    const h = ch.h * BOOK.h;
+    // 字号与 annotate_inplace 同口径：字高一半；拼音比字宽时逐级缩小，
+    // 否则长音节（chuáng、shuāi）会溢到隔壁字上，看起来就像框套错了。
+    let size = Math.max(9, Math.min(44, Math.round(h * 0.5)));
+    lctx.save();
+    lctx.font = `${size}px "Microsoft YaHei","PingFang SC",sans-serif`;
+    while (size > 9 && lctx.measureText(ch.py).width > w * 0.95) {
+      size -= 1;
+      lctx.font = `${size}px "Microsoft YaHei","PingFang SC",sans-serif`;
+    }
+    lctx.textAlign = 'center';
+    lctx.textBaseline = 'bottom';
+    lctx.fillStyle = rgba(C.warm, alpha);
+    lctx.fillText(ch.py, x + w / 2, y - 1);
+    lctx.strokeStyle = rgba(C.amber, alpha * 0.75);
+    lctx.lineWidth = 2;
+    lctx.strokeRect(x - 2, y - 2, w + 4, h + 4);
+    lctx.restore();
+  }
+
+  // ---------- 朗读（浏览器语音，只用于试交互） ----------
+  let VOICE = null;
+  const pickVoice = () => {
+    if (!window.speechSynthesis) return;
+    const vs = speechSynthesis.getVoices() || [];
+    VOICE = vs.find(v => /^zh[-_]?(CN|Hans)/i.test(v.lang))
+         || vs.find(v => /zh|chinese/i.test(v.lang + v.name)) || null;
+  };
+  if (window.speechSynthesis) {
+    pickVoice();
+    speechSynthesis.onvoiceschanged = pickVoice;
+  }
+  function say(text) {
+    if (!window.speechSynthesis || !text) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'zh-CN'; u.rate = 0.85; u.pitch = 1.05;
+    if (VOICE) u.voice = VOICE;
+    speechSynthesis.speak(u);
+  }
+
+  // ---------- 光：只在 light 上"加光"，最后乘反射率 ----------
+  function glowDot(g, x, y, r, color, a) {
+    const grd = g.createRadialGradient(x, y, 0, x, y, r);
+    grd.addColorStop(0, rgba(color, a));
+    grd.addColorStop(0.45, rgba(color, a * 0.45));
+    grd.addColorStop(1, rgba(color, 0));
+    g.fillStyle = grd;
+    g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  }
+
+  function glowRing(g, x, y, r, w, color, a) {
+    g.strokeStyle = rgba(color, a);
+    g.lineWidth = w * 2.4; g.globalAlpha = 0.22;
+    g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke();
+    g.globalAlpha = 1;
+    g.strokeStyle = rgba(color, a);
+    g.lineWidth = w;
+    g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke();
+  }
+
+  // ---------- 交互状态 ----------
+  const st = {
+    lx: 300,
+    path: false, lens: false,
+    aim: { x: MID, y: 860, t0: null, px: MID, py: 860, active: false, prog: 0,
+           anchor: null, fired: false, path: 0 },
+    burst: 0,            // 选中脉冲（帧计时）
+    wait: -1, occ: -1, fail: -1,
+    t: 0,
+  };
+
+  const toCanvas = (e) => {
+    const r = cv.getBoundingClientRect();
+    return {
+      x: (e.clientX - r.left) * W / r.width,
+      y: (e.clientY - r.top) * H / r.height,
+    };
+  };
+
+  cv.addEventListener('mousemove', (e) => {
+    const p = toCanvas(e);
+    const a = st.aim;
+    // 与 hand.DwellTracker 同口径：比的是「起手锚点」，不是上一次鼠标位置。
+    // 拿上一次位置比的话，慢慢划（每帧位移 < 26 px）永远不会重置，
+    // 划了半张纸也会被判成一次点击——这正是之前的问题。
+    if (!a.active || a.anchor == null) {
+      a.anchor = { x: p.x, y: p.y };
+      a.t0 = performance.now(); a.prog = 0; a.fired = false; a.path = 0;
+    } else {
+      a.path += Math.hypot(p.x - a.px, p.y - a.py);
+      const far = Math.hypot(p.x - a.anchor.x, p.y - a.anchor.y) > TOL_PX;
+      if (far || a.path > PATH_MAX) {
+        a.anchor = { x: p.x, y: p.y };
+        a.t0 = performance.now(); a.prog = 0; a.fired = false; a.path = 0;
+      }
+    }
+    a.px = p.x; a.py = p.y; a.active = true;
+  });
+  cv.addEventListener('mouseleave', () => {
+    st.aim.active = false; st.aim.t0 = null; st.aim.prog = 0;
+    st.aim.anchor = null; st.aim.fired = false; st.aim.path = 0;
+  });
+  // 单击 = 直接读这个字。也给浏览器一个明确的用户手势，否则 speechSynthesis
+  // 可能因为"没有交互"而拒绝发声。
+  cv.addEventListener('click', (e) => {
+    const p = toCanvas(e);
+    const k = PAR.on ? Math.max(0, 1 - PAR.h / CAM_H) : 1;
+    const ax = AXIS.x + (p.x - AXIS.x) * k;
+    const ay = AXIS.y + (p.y - AXIS.y) * k;
+    const ch = charAt(ax, ay);
+    if (ch) { say(ch.c); $('mBook').textContent = `${ch.c}　${ch.py || ''}`; }
+  });
+
+  // ---------- 面板 ----------
+  const $ = (id) => document.getElementById(id);
+  document.querySelectorAll('#ambRow button').forEach(b => {
+    b.onclick = () => {
+      document.querySelectorAll('#ambRow button').forEach(x => x.classList.remove('on'));
+      b.classList.add('on');
+      st.lx = +b.dataset.lx;
+      const tips = {
+        0: '全黑：对比度最高，但纸就不像纸了',
+        150: '150 lx：接近暗房/夜读',
+        300: '设计基准：纸面 300 lx 环境光',
+        600: '600 lx：日常客厅灯全开，投影几乎被冲掉',
+      };
+      $('ambTip').textContent = tips[st.lx];
+      $('hAmb').textContent = `环境 ${st.lx} lx 　光标 纸面 ρ0.85 / 插画 ρ0.06`;
+    };
+  });
+  const tog = (id, key) => {
+    const b = $(id);
+    b.onclick = () => { st[key] = !st[key]; b.classList.toggle('on', st[key]); };
+  };
+  tog('bPath', 'path'); tog('bLens', 'lens');
+
+  $('bComp').onclick = () => {
+    PAR.on = !PAR.on;
+    $('bComp').classList.toggle('on', PAR.on);
+  };
+  $('sH').oninput = (e) => {
+    PAR.h = +e.target.value;
+    $('mH').textContent = `${PAR.h} mm`;
+  };
+  $('bWait').onclick = () => { st.wait = st.t; };
+  $('bOcc').onclick = () => { st.occ = st.t; };
+  $('bFail').onclick = () => { st.fail = st.t; };
+
+  // ---------- 主循环（30 fps，与相机同帧率） ----------
+  let last = 0;
+  function frame(now) {
+    requestAnimationFrame(frame);
+    if (now - last < 33) return;
+    last = now;
+    st.t = now / 1000;
+    const t = st.t;
+
+    lctx.setTransform(1, 0, 0, 1, 0, 0);
+    lctx.clearRect(0, 0, W, H);
+
+    // --- L1 环境底光：全幅极淡呼吸 ---
+    const breath = 0.030 + 0.014 * Math.sin(2 * Math.PI * t / 3);
+    const bg = lctx.createRadialGradient(MID, H * 0.55, 80, MID, H * 0.55, H * 0.95);
+    bg.addColorStop(0, rgba(C.warm, breath * 1.5));
+    bg.addColorStop(1, rgba(C.warm, breath * 0.25));
+    lctx.fillStyle = bg; lctx.fillRect(0, 0, W, H);
+
+    // --- L2 锚点光晕：讲到哪里亮哪里（落在兔子上） ---
+    const anchor = { x: 620, y: 620 };
+    glowDot(lctx, anchor.x, anchor.y, 150, C.warm, 0.20 + 0.05 * Math.sin(2 * Math.PI * t / 2.4));
+    glowRing(lctx, anchor.x, anchor.y, 58, 3, C.amber, 0.55);
+
+    // --- L2 路径引导：从书页溢出到桌面 ---
+    if (st.path) {
+      lctx.save();
+      lctx.strokeStyle = rgba(C.teal, 0.42);
+      lctx.lineWidth = 5;
+      lctx.setLineDash([16, 22]);
+      lctx.lineDashOffset = -t * 120;
+      lctx.beginPath();
+      lctx.moveTo(MID - 120, BOOK.y + BOOK.h - 40);
+      lctx.bezierCurveTo(MID + 60, BOOK.y + BOOK.h + 40, MID + 320, H - 60, MID + 620, H - 40);
+      lctx.stroke();
+      lctx.restore();
+      glowDot(lctx, MID + 620, H - 40, 70, C.teal, 0.30);
+    }
+
+    // --- 指物停留：进度环（整页可交互，先做指尖视差补偿） ---
+    const a = st.aim;
+    if (a.active) {
+      // 鼠标 = 相机测到的指尖；补偿沿「远离光轴」方向拉回 d·h/H
+      const k = PAR.on ? Math.max(0, 1 - PAR.h / CAM_H) : 1;
+      const ax = AXIS.x + (a.px - AXIS.x) * k;
+      const ay = AXIS.y + (a.py - AXIS.y) * k;
+      const onBook = ax >= BOOK.x && ax <= BOOK.x + BOOK.w
+                  && ay >= BOOK.y && ay <= BOOK.y + BOOK.h;
+
+      const ch = onBook ? charAt(ax, ay) : null;
+      HOVER.ch = ch;
+      if (ch) HOVER.line = ch.l; else if (!onBook) HOVER.line = -1;
+
+      if (onBook && a.t0 != null) {
+        a.prog = Math.min(1, (now - a.t0) / DWELL_MS);
+        if (a.prog >= 1 && !a.fired) {
+          a.fired = true;          // 同 hand.DwellTracker：锚点不换就不再触发
+          st.burst = t;
+          if (ch && ch.py) {
+            say(ch.c);
+            $('mBook').textContent = `${ch.c}　${ch.py}`;
+          }
+        }
+      } else {
+        a.prog = 0;
+      }
+
+      // 指到字上：拼音浮在字上方（进 light 层，受反射率约束）
+      if (ch) drawPinyin(ch, a.prog > 0 ? 0.85 : 0.45);
+
+      // 预高亮：进目标即亮，不必等
+      glowDot(lctx, ax, ay, 62, C.warm, 0.10);
+      if (a.prog > 0) {
+        const R = 48;  // 15 mm ≈ 48 px
+        const start = -Math.PI / 2;
+        const end = start + 2 * Math.PI * a.prog;
+        lctx.strokeStyle = rgba(C.warm, 0.9);
+        lctx.lineWidth = 6; lctx.lineCap = 'round';
+        lctx.beginPath(); lctx.arc(ax, ay, R, start, end); lctx.stroke();
+        lctx.strokeStyle = rgba(C.warm, 0.16);
+        lctx.lineWidth = 16;
+        lctx.beginPath(); lctx.arc(ax, ay, R, start, end); lctx.stroke();
+      }
+      glowDot(lctx, ax, ay, 10, C.amber, 0.7);
+
+      // 补偿开着且偏移可见时，把"相机看到的点"也标出来，偏移一眼可见
+      if (PAR.on && Math.hypot(ax - a.px, ay - a.py) > 1.5) {
+        lctx.save();
+        lctx.setLineDash([6, 8]);
+        lctx.strokeStyle = rgba(C.teal, 0.40);
+        lctx.lineWidth = 2;
+        lctx.beginPath();
+        lctx.moveTo(a.px, a.py); lctx.lineTo(ax, ay); lctx.stroke();
+        lctx.restore();
+        glowRing(lctx, a.px, a.py, 26, 2, C.teal, 0.30);
+      }
+    }
+
+    // --- L4 确认脉冲 ---
+    const bAge = t - st.burst;
+    if (st.burst > 0 && bAge < 0.45) {
+      const k = bAge / 0.45;
+      glowRing(lctx, a.px, a.py, 48 + 120 * k, 5, C.warm, 0.85 * (1 - k));
+      glowDot(lctx, a.px, a.py, 70 * (1 - k) + 20, C.amber, 0.9 * (1 - k));
+    }
+
+    // --- 过渡态 1：等待（>0.8 s 才出现） ---
+    if (st.wait >= 0) {
+      const age = t - st.wait;
+      if (age > 3) st.wait = -1;
+      else if (age > 0.8) {
+        for (let i = 0; i < 3; i++) {
+          const ang = 2 * Math.PI * (t * 0.55 + i / 3);
+          glowDot(lctx, MID + 26 * Math.cos(ang), H * 0.90 + 10 * Math.sin(ang), 18, C.teal, 0.55);
+        }
+      }
+    }
+    // --- 过渡态 2：遮挡（连续 0.3 s 才出现） ---
+    if (st.occ >= 0) {
+      const age = t - st.occ;
+      if (age > 3) st.occ = -1;
+      else if (age > 0.3) {
+        const ph = 0.5 + 0.5 * Math.sin(2 * Math.PI * t / 2);
+        glowRing(lctx, MID, BOOK.y + BOOK.h / 2, 70 + 18 * ph, 6, C.teal, 0.30);
+      }
+    }
+    // --- 过渡态 3：失败（1.5 s 自动熄灭） ---
+    if (st.fail >= 0) {
+      const age = t - st.fail;
+      if (age > 1.5) st.fail = -1;
+      else {
+        const k = age / 1.5;
+        const fy = H * 0.86 + 60 * k;
+        glowDot(lctx, MID, fy, 9 - 4 * k + 8, [255, 184, 77], 0.75 * (1 - k * 0.4));
+        glowRing(lctx, MID, fy, 28 + 40 * k, 4, [255, 184, 77], 0.6 * (1 - k));
+      }
+    }
+
+    // ---------- 合成：scene + (light × refl) ----------
+    // 关键：tmp 必须先铺不透明的黑底，再叠加光。
+    // 若直接在透明背景上 multiply，backdrop 的 alpha=0 会让结果退化成 refl 本身
+    // （整幅 +220 灰阶把纸冲成纯白），光效与印刷字全部消失。
+    tctx.globalCompositeOperation = 'source-over';
+    tctx.fillStyle = '#000';
+    tctx.fillRect(0, 0, W, H);
+    tctx.globalCompositeOperation = 'lighter';
+    tctx.drawImage(light, 0, 0);
+    tctx.globalCompositeOperation = 'multiply';
+    tctx.drawImage(refl, 0, 0);
+    tctx.globalCompositeOperation = 'source-over';
+
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.drawImage(scene, 0, 0);
+
+    // 环境光：越亮，纸越白、投影越被冲淡
+    const dim = st.lx === 0 ? 0.60 : st.lx === 150 ? 0.34 : st.lx === 300 ? 0.14 : 0;
+    if (dim > 0) { ctx.fillStyle = `rgba(0,0,0,${dim})`; ctx.fillRect(0, 0, W, H); }
+
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(tmp, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+
+    // ---------- 调试层 ----------
+
+    // ---------- 放大镜：看 81 dpi 的真实颗粒 ----------
+    if (st.lens) {
+      const src = 150, zoom = 3, box = src * zoom;
+      let sx = Math.min(Math.max(a.px - src / 2, 0), W - src);
+      let sy = Math.min(Math.max(a.py - src / 2, 0), H - src);
+      const dx = W - box - 36, dy = H - box - 36;
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(cv, sx, sy, src, src, dx, dy, box, box);
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 2;
+      ctx.strokeRect(dx, dy, box, box);
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.fillRect(dx, dy - 34, 250, 34);
+      ctx.fillStyle = '#e8e2d4'; ctx.font = '20px monospace';
+      ctx.fillText(`${zoom}× · 1 px = 0.31 mm`, dx + 10, dy - 12);
+      ctx.restore();
+    }
+
+    // ---------- HUD ----------
+    const stateName = st.fail >= 0 ? 'fail' : st.occ >= 0 ? 'occluded'
+      : st.wait >= 0 ? 'waiting' : (a.active ? 'aim' : 'idle');
+    $('hState').textContent = stateName;
+    $('hProg').textContent = Math.round(a.prog * 100) + '%';
+    $('hPath').textContent = Math.round(a.path);
+    $('mProg').style.width = (a.prog * 100) + '%';
+    $('mPct').textContent = Math.round(a.prog * 100) + '%';
+  }
+
+  // ---------- 真实书页的加载与切换 ----------
+  function setSpread(i) {
+    SIMS.cur = i;
+    HOVER.ch = null; HOVER.line = -1;
+    if (i < 0) {
+      SIMS.img = null;
+      $('mBook').textContent = '合成示例页';
+      buildRefl(); buildScene();
+      return;
+    }
+    const sp = SIMS.spreads[i];
+    if (!sp) return;
+    const img = new Image();
+    img.onload = () => {
+      SIMS.img = img;
+      $('mBook').textContent = `${sp.book} p${sp.left}–${sp.right}`;
+      buildRefl(); buildScene();
+    };
+    img.onerror = () => { $('mBook').textContent = '图片加载失败'; };
+    img.src = `sim_pages/${encodeURIComponent(sp.image)}`;
+  }
+
+  $('selPage').onchange = (e) => setSpread(+e.target.value);
+  $('bSpeak').onclick = () => {
+    const s = curSpread();
+    if (!s) { say('先选一本绘本'); return; }
+    const line = HOVER.line >= 0 ? s.lines[HOVER.line] : null;
+    if (line) say(line.text);
+    else if (HOVER.ch) say(HOVER.ch.c);
+  };
+
+  async function loadIndex() {
+    try {
+      const r = await fetch('sim_pages/index.json', { cache: 'no-store' });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const data = await r.json();
+      SIMS.spreads = data.spreads || [];
+      const sel = $('selPage');
+      let group = null, lastBook = '';
+      SIMS.spreads.forEach((sp, i) => {
+        if (sp.book !== lastBook) {
+          group = document.createElement('optgroup');
+          group.label = sp.book;
+          sel.appendChild(group);
+          lastBook = sp.book;
+        }
+        const o = document.createElement('option');
+        o.value = i;
+        o.textContent = `p${sp.left}–${sp.right}　${sp.chars.length} 字`;
+        group.appendChild(o);
+      });
+      if (SIMS.spreads.length) setSpread(0);
+    } catch (err) {
+      console.warn('没加载到真实书页，用合成示例页：', err.message);
+    }
+  }
+
+  buildRefl();
+  buildScene();
+  loadIndex();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

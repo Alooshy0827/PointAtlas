@@ -1,0 +1,416 @@
+{
+  "books": [
+    {
+      "id": "B-book-1",
+      "title": "The Tale of Mrs. Tiggy-Winkle",
+      "author": "Beatrix Potter",
+      "illustrator": "Beatrix Potter",
+      "year": 1905,
+      "style": "水彩淡色绘本，带边缘留白的动物与日常场景",
+      "source": "https://www.gutenberg.org/ebooks/15137",
+      "rights": "Public domain in the USA (Project Gutenberg catalogue).",
+      "version": "2747509600185d95f0c519e1d19300a371619f83",
+      "archive": "https://github.com/GITenberg/The-Tale-of-Mrs.-Tiggy-Winkle_15137/tree/2747509600185d95f0c519e1d19300a371619f83",
+      "images": [
+        {
+          "image": "v2-b-01.jpg",
+          "original": "11.jpg",
+          "url": "https://raw.githubusercontent.com/GITenberg/The-Tale-of-Mrs.-Tiggy-Winkle_15137/2747509600185d95f0c519e1d19300a371619f83/15137-h/images/11.jpg",
+          "sha256": "caf51b0b9ee66d3e0043befd42aca3dddf1e4ca308e8ba9c6078f1d2d7e84c34",
+          "width": 990,
+          "height": 1155
+        },
+        {
+          "image": "v2-b-02.jpg",
+          "original": "40.jpg",
+          "url": "https://raw.githubusercontent.com/GITenberg/The-Tale-of-Mrs.-Tiggy-Winkle_15137/2747509600185d95f0c519e1d19300a371619f83/15137-h/images/40.jpg",
+          "sha256": "f35a95f80a5b0425241d3403c04775ac7fb20e341fd7a11691c819d2963b2e04",
+          "width": 1029,
+          "height": 1074
+        },
+        {
+          "image": "v2-b-03.jpg",
+          "original": "39.jpg",
+          "url": "https://raw.githubusercontent.com/GITenberg/The-Tale-of-Mrs.-Tiggy-Winkle_15137/2747509600185d95f0c519e1d19300a371619f83/15137-h/images/39.jpg",
+          "sha256": "ddac3d5e3ef3cd9f9f7a3eb7e3374fdfeff4ad2fdd404cae222c5774e13709c3",
+          "width": 1065,
+          "height": 1101
+        }
+      ]
+    },
+    {
+      "id": "B-book-2",
+      "title": "Johnny Crow’s Garden",
+      "author": "Leonard Leslie Brooke",
+      "illustrator": "Leonard Leslie Brooke",
+      "year": 1903,
+      "style": "密集排线的黑白钢笔插图，含园艺用品及拟人动物",
+      "source": "https://www.gutenberg.org/ebooks/10469",
+      "rights": "Public domain in the USA (Project Gutenberg catalogue).",
+      "version": "69652fd79d5469c32d9d9ae3b0d2a4396a475c90",
+      "archive": "https://github.com/GITenberg/Johnny-Crow-s-Garden_10469/tree/69652fd79d5469c32d9d9ae3b0d2a4396a475c90",
+      "images": [
+        {
+          "image": "v2-b-04.jpg",
+          "original": "image06.jpg",
+          "url": "https://raw.githubusercontent.com/GITenberg/Johnny-Crow-s-Garden_10469/69652fd79d5469c32d9d9ae3b0d2a4396a475c90/10469-h/jcgarden/image06.jpg",
+          "sha256": "666afca4e630b3b092e9b4d8d90ad86dee2d252479ec54a009f14f65c9817b26",
+          "width": 400,
+          "height": 290
+        },
+        {
+          "image": "v2-b-05.jpg",
+          "original": "image30.jpg",
+          "url": "https://raw.githubusercontent.com/GITenberg/Johnny-Crow-s-Garden_10469/69652fd79d5469c32d9d9ae3b0d2a4396a475c90/10469-h/jcgarden/image30.jpg",
+          "sha256": "fc78c0f0032021e49d1967e71f54b5badcf2ce99a3091d9f98565e46dbe6063b",
+          "width": 400,
+          "height": 300
+        },
+        {
+          "image": "v2-b-06.jpg",
+          "original": "image28.jpg",
+          "url": "https://raw.githubusercontent.com/GITenberg/Johnny-Crow-s-Garden_10469/69652fd79d5469c32d9d9ae3b0d2a4396a475c90/10469-h/jcgarden/image28.jpg",
+          "sha256": "0da84ba6000904624f20ee9f3a2e85cfaafc3ea36cc2567b9745ac26376735c4",
+          "width": 400,
+          "height": 390
+        }
+      ]
+    }
+  ],
+  "points": [
+    {
+      "id": "B01",
+      "book": "B-book-1",
+      "image": "v2-b-01.jpg",
+      "x": 0.47,
+      "y": 0.26,
+      "box": [
+        0.327,
+        0.069,
+        0.617,
+        0.393
+      ],
+      "scope": "whole",
+      "target": "木门",
+      "accept": [
+        "木门",
+        "门",
+        "小门",
+        "木头门",
+        "木板门",
+        "木制的门",
+        "木制门",
+        "门板",
+        "木门板",
+        "栅栏门",
+        "院门",
+        "木栅门"
+      ]
+    },
+    {
+      "id": "B02",
+      "book": "B-book-1",
+      "image": "v2-b-01.jpg",
+      "x": 0.293,
+      "y": 0.809,
+      "box": [
+        0.251,
+        0.78,
+        0.341,
+        0.828
+      ],
+      "scope": "whole",
+      "target": "女孩的鞋子",
+      "accept": [
+        "女孩的鞋子",
+        "鞋",
+        "鞋子",
+        "皮鞋",
+        "小鞋",
+        "青色鞋子",
+        "鞋履",
+        "女鞋"
+      ]
+    },
+    {
+      "id": "B03",
+      "book": "B-book-1",
+      "image": "v2-b-02.jpg",
+      "x": 0.351,
+      "y": 0.705,
+      "box": [
+        0.277,
+        0.681,
+        0.441,
+        0.823
+      ],
+      "scope": "part",
+      "target": "熨斗把手",
+      "accept": [
+        "熨斗把手",
+        "熨斗的把手",
+        "熨斗手柄",
+        "熨斗的手柄",
+        "熨斗提手",
+        "把手",
+        "提手",
+        "手柄",
+        "握把",
+        "握柄",
+        "手把",
+        "把儿",
+        "把"
+      ]
+    },
+    {
+      "id": "B04",
+      "book": "B-book-1",
+      "image": "v2-b-02.jpg",
+      "x": 0.779,
+      "y": 0.692,
+      "box": [
+        0.635,
+        0.601,
+        0.889,
+        0.795
+      ],
+      "scope": "whole",
+      "target": "碗",
+      "accept": [
+        "碗",
+        "小碗",
+        "瓷碗",
+        "陶瓷碗",
+        "蓝碗",
+        "蓝色的碗",
+        "水碗"
+      ]
+    },
+    {
+      "id": "B05",
+      "book": "B-book-1",
+      "image": "v2-b-03.jpg",
+      "x": 0.614,
+      "y": 0.864,
+      "box": [
+        0.292,
+        0.51,
+        0.95,
+        0.966
+      ],
+      "scope": "whole",
+      "target": "篮子",
+      "accept": [
+        "篮子",
+        "篮",
+        "提篮",
+        "竹篮",
+        "竹篮子",
+        "编织篮",
+        "藤篮",
+        "柳条篮",
+        "洗衣篮",
+        "衣篮",
+        "篮筐",
+        "筐",
+        "箩筐",
+        "竹筐"
+      ]
+    },
+    {
+      "id": "B06",
+      "book": "B-book-1",
+      "image": "v2-b-03.jpg",
+      "x": 0.418,
+      "y": 0.431,
+      "box": [
+        0.389,
+        0.395,
+        0.46,
+        0.457
+      ],
+      "scope": "part",
+      "target": "刺猬的鼻子",
+      "accept": [
+        "刺猬的鼻子",
+        "鼻子",
+        "鼻",
+        "鼻头",
+        "鼻尖",
+        "鼻端",
+        "黑鼻子",
+        "鼻部",
+        "刺猬鼻子",
+        "刺猬鼻头"
+      ]
+    },
+    {
+      "id": "B07",
+      "book": "B-book-2",
+      "image": "v2-b-04.jpg",
+      "x": 0.521,
+      "y": 0.783,
+      "box": [
+        0.43,
+        0.724,
+        0.638,
+        0.849
+      ],
+      "scope": "part",
+      "target": "铲子的铲头",
+      "accept": [
+        "铲子的铲头",
+        "铲头",
+        "铲面",
+        "铲片",
+        "铲板",
+        "锹头",
+        "锹面",
+        "铁锹头",
+        "铁锹的锹头",
+        "铁锹的铲面",
+        "铲子的头部",
+        "铲子的金属部分"
+      ]
+    },
+    {
+      "id": "B08",
+      "book": "B-book-2",
+      "image": "v2-b-04.jpg",
+      "x": 0.239,
+      "y": 0.369,
+      "box": [
+        0.175,
+        0.263,
+        0.301,
+        0.483
+      ],
+      "scope": "whole",
+      "target": "种子袋",
+      "accept": [
+        "种子袋",
+        "种子包装袋",
+        "种子包",
+        "种子包装",
+        "种子纸袋",
+        "装种子的袋子",
+        "装种子的纸袋",
+        "种子袋子",
+        "一包种子",
+        "纸袋",
+        "包装袋",
+        "袋子"
+      ]
+    },
+    {
+      "id": "B09",
+      "book": "B-book-2",
+      "image": "v2-b-05.jpg",
+      "x": 0.127,
+      "y": 0.786,
+      "box": [
+        0.029,
+        0.693,
+        0.224,
+        0.956
+      ],
+      "scope": "whole",
+      "target": "告示牌",
+      "accept": [
+        "告示牌",
+        "牌子",
+        "标识牌",
+        "标示牌",
+        "指示牌",
+        "标志牌",
+        "提示牌",
+        "警示牌",
+        "标牌",
+        "告示板",
+        "立牌",
+        "木牌",
+        "草坪告示牌"
+      ]
+    },
+    {
+      "id": "B10",
+      "book": "B-book-2",
+      "image": "v2-b-05.jpg",
+      "x": 0.545,
+      "y": 0.479,
+      "box": [
+        0.388,
+        0.316,
+        0.748,
+        0.621
+      ],
+      "scope": "part",
+      "target": "鹅的翅膀",
+      "accept": [
+        "鹅的翅膀",
+        "翅膀",
+        "翼",
+        "鸟翼",
+        "鹅翅",
+        "鹅翼",
+        "鸟翅",
+        "翅",
+        "一只翅膀",
+        "鸟的翅膀"
+      ]
+    },
+    {
+      "id": "B11",
+      "book": "B-book-2",
+      "image": "v2-b-06.jpg",
+      "x": 0.42,
+      "y": 0.437,
+      "box": [
+        0.297,
+        0.331,
+        0.527,
+        0.482
+      ],
+      "scope": "part",
+      "target": "象牙",
+      "accept": [
+        "象牙",
+        "长牙",
+        "牙齿",
+        "牙",
+        "獠牙",
+        "大象的牙",
+        "大象的牙齿",
+        "大象的长牙",
+        "象的长牙"
+      ]
+    },
+    {
+      "id": "B12",
+      "book": "B-book-2",
+      "image": "v2-b-06.jpg",
+      "x": 0.153,
+      "y": 0.237,
+      "box": [
+        0.131,
+        0.213,
+        0.169,
+        0.261
+      ],
+      "scope": "part",
+      "target": "花枝顶端朝右的花朵",
+      "accept": [
+        "花枝顶端朝右的花朵",
+        "花",
+        "花朵",
+        "一朵花",
+        "小花",
+        "小花朵",
+        "花儿",
+        "花冠",
+        "花头",
+        "顶端的花"
+      ]
+    }
+  ]
+}

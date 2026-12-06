@@ -1,0 +1,46 @@
+# PointAtlas 依赖清单
+# 统一解释器：Python 3.12.10（见 README §4）
+# D:\Backup\Documents\Trae-CN\default\zhishuban\.venv\Scripts\python.exe
+# 注意：不要 pip install -U 全量升级；torch 版本与当前 CUDA 驱动绑定
+
+# --- 投影端 + 能力层共用 ---
+numpy==2.5.4
+opencv-python-headless==4.10.0.84
+pillow==12.3.0
+pypinyin==0.55.0            # 拼音注音逐字取音（backend/agents/pinyin_label.py）
+rapidocr-onnxruntime==1.4.4 # 页面 OCR 字框，拼音原位注音（backend/agents/ocr_text.py）
+soundfile==0.14.0
+piper-tts==1.8.0            # 英文 Piper 音色（en_US-lessac-medium，约 56 ms/两句）
+sounddevice==0.5.6          # 录音（--ptt / VAD）；缺失时 app/voice.py 给出可读错误
+imageio-ffmpeg==0.8.1       # 混音/视频转码用的 ffmpeg
+pymupdf==2.1                # C02 整本 PDF 逐页渲染（fitz/pymupdf）
+httpx==0.28.1
+pygame-ce==2.5.8            # 投影渲染与音频播放（不要装 pygame 而非 pygame-ce）
+
+# --- 能力层 Web ---
+fastapi==0.162.0
+uvicorn==0.54.0
+pydantic==2.14.2
+python-multipart==0.0.33
+aiofiles==25.1.0
+python-dotenv==1.2.4
+
+# ASR：SenseVoiceSmall + FSMN-VAD + CT-Punc（代码用 funasr，不要写回 funasr-onnx）
+funasr==1.4.21
+modelscope==1.40.2
+
+# TTS / 视频：torch 2.11 已内置 CUDA 12.8 运行时
+torch==2.11.0+cu128
+torchaudio==2.11.0+cu128
+transformers==4.57.3
+diffusers==0.33.0
+accelerate==1.12.0
+onnxruntime==1.31.1
+
+# CPU 语音：TTS（piper int8）+ ASR（SenseVoice ONNX），不占显存、不抢 GPU
+sherpa-onnx==2.0.1
+
+# 手部检测（可选，2026-11-15）：mediapipe 1.2.3 会拉 opencv-contrib-python，
+# 覆盖现有 opencv-python-headless。用 --no-deps 安装，保留原 cv2：
+#   python -m pip install --no-deps mediapipe==1.2.3 absl-py==2.5.1
+# 不装也能跑（PAPERPAL_HAND_BACKEND=auto 自动回退 ONNX/肤色）。

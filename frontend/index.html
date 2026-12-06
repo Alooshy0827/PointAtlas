@@ -1,0 +1,3637 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>指间万象 PointAtlas · 知乎黑客松 S3 · 湾区共创季</title>
+<style>
+/* ============== 设计令牌（苹果毛玻璃风） ============== */
+:root {
+  /* 主色 — 温暖纸书琥珀 */
+  --c-accent:   #B4741C;
+  --c-accent-dk:#8F5A12;
+  --c-ink:      #3A2E22;
+  --c-ink-soft: #7A684F;
+
+  /* 毛玻璃 — 暖纸半透明 */
+  --glass-bg:       rgba(252,247,235,0.68);
+  --glass-bg-heavy: rgba(252,247,235,0.86);
+  --glass-border:   rgba(255,249,236,0.75);
+  --glass-divider:  rgba(90,70,45,0.14);
+
+  --r-sm: 10px; --r-md: 14px; --r-lg: 18px; --r-xl: 24px;
+  --r-full: 999px;
+
+  /* 阴影 — 苹果风柔和三层 */
+  --sh-glass:
+    0 1px 0 rgba(255,255,255,0.9) inset,
+    0 8px 24px rgba(0,0,0,0.12),
+    0 2px 6px rgba(0,0,0,0.08);
+
+  --blur-glass: blur(28px) saturate(180%);
+
+  --ease: cubic-bezier(.22,.61,.36,1);
+
+  /* 布局变量 */
+  --ui-w: 320px;          /* 所有左侧面板统一宽度 */
+  --ui-gap: 16px;          /* 面板/栏之间的竖向间距 */
+  --ui-lpad: 20px;         /* 左边安全距离 */
+
+  /* 设置 */
+  --mirror-video: 1;
+}
+
+* { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+html, body { width:100%; height:100%; overflow:hidden; }
+body {
+  font-family:-apple-system,"SF Pro SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  color:var(--c-ink);
+  background:#000;
+  position:relative;
+  -webkit-font-smoothing:antialiased;
+}
+
+/* ============== 1. 摄像头（恢复全屏，毛玻璃 UI 漂浮在上） ============== */
+.camera-layer { position:fixed; inset:0; z-index:1; background:#000; }
+.camera-layer video {
+  position:absolute; inset:0;
+  width:100%; height:100%; object-fit:cover;
+  transform:scaleX(calc(var(--mirror-video, 1) * 2 - 1));
+}
+.camera-placeholder {
+  position:absolute; inset:0;
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:var(--r-md); color:rgba(255,255,255,0.7); text-align:center;
+}
+.camera-placeholder .big-icon {
+  width:96px; height:96px; border-radius:50%;
+  background:rgba(255,255,255,0.1);
+  display:grid; place-items:center;
+  backdrop-filter:blur(24px) saturate(180%);
+  border:1px solid rgba(255,255,255,0.2);
+}
+.camera-placeholder h2 { font-size:17px; font-weight:600; color:rgba(255,255,255,0.9); }
+.camera-placeholder p  { font-size:14px; color:rgba(255,255,255,0.5); }
+
+.camera-fallback {
+  position:absolute; inset:0;
+  background-size:cover; background-position:center;
+  opacity:0; transition:opacity .4s var(--ease);
+}
+.camera-fallback.show { opacity:1; }
+
+/* 左栏暗渐变（毛玻璃的暗衬底，让文字更清晰） */
+.sidebar-tint {
+  position:fixed; left:0; top:0; bottom:0;
+  width:calc(var(--ui-w) + var(--ui-lpad) * 2 + 6px);
+  z-index:2;
+  background:linear-gradient(90deg, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0.25) 70%, rgba(0,0,0,0) 100%);
+  pointer-events:none;
+}
+
+/* ============== 遮罩渐变 ============== */
+.vignette {
+  position:fixed; inset:0; z-index:2; pointer-events:none;
+  background:
+    radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.35) 100%),
+    linear-gradient(to bottom, rgba(0,0,0,0.45) 0%, transparent 25%, transparent 70%, rgba(0,0,0,0.55) 100%);
+}
+
+/* ============== 2. 顶部浮动栏（品牌 + 状态，宽度限制避免压到右侧面板） ============== */
+.top-bar {
+  position:fixed;
+  top:var(--ui-lpad);
+  left:var(--ui-lpad);
+  width:min(760px, calc(100vw - 2 * var(--ui-lpad)));
+  z-index:10;
+  display:flex; align-items:center; justify-content:space-between;
+  gap:10px;
+}
+
+.brand-chip {
+  display:inline-flex; align-items:center; gap:10px;
+  padding:8px 14px 8px 8px;
+  background:var(--glass-bg);
+  backdrop-filter:var(--blur-glass);
+  -webkit-backdrop-filter:var(--blur-glass);
+  border-radius:var(--r-full);
+  box-shadow:var(--sh-glass);
+  border:1px solid var(--glass-border);
+}
+.brand-chip .logo {
+  width:32px; height:32px; border-radius:var(--r-md);
+  background:var(--c-accent); color:white;
+  display:grid; place-items:center;
+  flex-shrink:0;
+}
+.brand-chip .name { font-weight:700; font-size:14px; color:var(--c-ink); }
+.brand-chip .sub  { font-size:11px; color:var(--c-ink-soft); display:block; }
+
+.status-pill {
+  flex:1; min-width:0;
+  display:inline-flex; align-items:center; gap:8px;
+  padding:8px 14px;
+  background:var(--glass-bg);
+  backdrop-filter:var(--blur-glass);
+  -webkit-backdrop-filter:var(--blur-glass);
+  border-radius:var(--r-full);
+  font-size:12px; font-weight:500;
+  color:var(--c-ink);
+  box-shadow:var(--sh-glass);
+  border:1px solid var(--glass-border);
+}
+.status-dot { width:7px; height:7px; border-radius:50%; background:#34C759; flex-shrink:0; }
+.status-pill.loading .status-dot { background:var(--c-accent); animation:blink 1s infinite; }
+.status-pill.error  .status-dot { background:#FF3B30; }
+.status-pill.loading { color:var(--c-accent); }
+.status-text { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sync-chip {
+  margin-left:auto; flex-shrink:0;
+  display:inline-flex; align-items:center; gap:5px;
+  padding:2px 8px; border-radius:999px;
+  font-size:10px; font-weight:600; color:var(--c-ink-soft);
+  background:rgba(0,0,0,0.06);
+  cursor:pointer; user-select:none;
+}
+.sync-chip:hover { filter:brightness(0.96); }
+.sync-chip:focus-visible { outline:2px solid var(--c-accent); outline-offset:2px; }
+.sync-chip.online { color:#1F7A3D; background:rgba(52,199,89,0.14); }
+.sync-chip.offline { color:#9A5B00; background:rgba(255,159,10,0.14); }
+.sync-dot { width:5px; height:5px; border-radius:50%; background:#9AA0A6; }
+.sync-chip.online .sync-dot { background:#34C759; }
+.sync-chip.offline .sync-dot { background:#FF9F0A; }
+@keyframes blink { 0%,100%{opacity:1;} 50%{opacity:0.2;} }
+
+/* ============== 面板公共样式（苹果毛玻璃） ============== */
+.panel-float {
+  position:fixed;
+  background:var(--glass-bg);
+  backdrop-filter:var(--blur-glass);
+  -webkit-backdrop-filter:var(--blur-glass);
+  border-radius:var(--r-lg);
+  box-shadow:var(--sh-glass);
+  border:1px solid var(--glass-border);
+  max-height:calc(100vh - 160px);
+  display:flex; flex-direction:column;
+  overflow:hidden;
+  transition:transform .3s var(--ease), opacity .3s var(--ease);
+}
+.panel-float.hidden-left  { transform:translateX(calc(-100% - 20px)); opacity:0; pointer-events:none; }
+.panel-float.hidden-right { transform:translateX(calc( 100% + 20px)); opacity:0; pointer-events:none; }
+
+.panel-header {
+  display:flex; align-items:center; justify-content:space-between;
+  padding:11px 14px;
+  border-bottom:1px solid var(--glass-divider);
+  flex-shrink:0;
+  cursor:grab; user-select:none;
+}
+.panel-title { display:flex; align-items:center; gap:8px; font-weight:600; font-size:13px; }
+.panel-title svg { color:var(--c-accent); }
+.panel-close {
+  width:26px; height:26px; border-radius:50%;
+  border:none; background:rgba(0,0,0,0.04); cursor:pointer;
+  display:grid; place-items:center;
+  color:var(--c-ink-soft);
+  transition:all .15s;
+}
+.panel-close:hover { background:rgba(0,0,0,0.08); color:var(--c-ink); }
+
+.panel-body { padding:14px; overflow-y:auto; flex:1; }
+
+/* ============== 左栏（内容 + 底部栏）vs 右栏（视频 — 独立！） ============== */
+/* 左栏 */
+.panel-content {
+  top:calc(var(--ui-lpad) + 56px);
+  left:var(--ui-lpad);
+  width:var(--ui-w);
+  z-index:11;
+  max-height:calc(100vh - 56px - var(--ui-lpad) - var(--ui-lpad) - 60px - var(--ui-gap));
+}
+/* 右栏 — 视频面板独立区域 */
+.panel-video {
+  top:calc(var(--ui-lpad) + 56px);
+  right:var(--ui-lpad);
+  width:400px;
+  z-index:11;
+}
+
+.content-skeleton, .content-placeholder {
+  display:flex; flex-direction:column; gap:10px;
+}
+.content-placeholder {
+  align-items:center; text-align:center;
+  color:var(--c-ink-soft); padding:24px 16px;
+}
+.content-placeholder svg { opacity:.4; margin-bottom:8px; }
+
+.skeleton-line {
+  height:12px; border-radius:4px;
+  background:linear-gradient(90deg, #E8DDC8 25%, #F0E6D0 50%, #E8DDC8 75%);
+  background-size:200% 100%;
+  animation:shimmer 1.4s infinite var(--ease);
+}
+.skeleton-line.short { width:60%; }
+@keyframes shimmer { 0%{background-position:200% 0;} 100%{background-position:-200% 0;} }
+
+.content-line {
+  display:flex; gap:8px; font-size:13px; margin-bottom:8px;
+}
+.content-label { color:var(--c-ink-soft); font-weight:500; flex-shrink:0; min-width:40px; font-size:12px; }
+.content-value { color:var(--c-ink); flex:1; }
+
+.tag-group { margin-bottom:14px; }
+.tag-label { font-size:11px; color:var(--c-ink-soft); font-weight:600; letter-spacing:.5px; margin-bottom:6px; }
+.tag-list { display:flex; flex-wrap:wrap; gap:6px; }
+.tag {
+  padding:4px 12px; border-radius:var(--r-full); font-size:12px; font-weight:500;
+  border:1px solid var(--c-border); background:rgba(255,255,255,0.6);
+}
+.tag.accent { background:var(--c-accent-soft); color:var(--c-accent); border-color:transparent; }
+.tag.leaf   { background:var(--c-leaf-soft); color:var(--c-leaf);   border-color:transparent; }
+
+.story-box {
+  margin-top:14px; padding:14px 16px;
+  background:var(--c-gold-soft);
+  border-radius:var(--r-md);
+  border-left:3px solid var(--c-gold);
+  font-size:14px; line-height:1.7; color:var(--c-ink);
+  position:relative;
+}
+.story-box::before {
+  content:'"'; position:absolute; top:-8px; left:10px;
+  font-size:40px; color:var(--c-gold); opacity:.25;
+  font-family:Georgia,serif; line-height:1;
+}
+
+/* ============== AI 视频面板 ============== */
+.video-stage {
+  position:relative; width:100%; aspect-ratio:4/3;
+  border-radius:var(--r-md); overflow:hidden;
+  background:#111;
+  border:1px solid var(--glass-divider);
+}
+.video-stage video { width:100%; height:100%; object-fit:contain; }
+#videoOverlay {
+  position:absolute; inset:0; width:100%; height:100%;
+  pointer-events:none; z-index:3;
+}
+/* 澄清候选：放在视频下方控制区，孩子可以直接点，也可以说“第二个”。 */
+.clarify-chips { display:none; gap:8px; flex-wrap:wrap; }
+.clarify-chips button {
+  background:var(--glass-bg); color:var(--text-1); cursor:pointer;
+  border:1px solid var(--glass-divider); border-radius:999px;
+  padding:6px 14px; font-size:14px;
+}
+.clarify-chips button:hover { border-color:var(--c-accent); color:var(--c-accent); }
+/* 播放/暂停悬浮按钮 + 底部进度条 */
+.video-play-toggle {
+  position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+  display:none; align-items:center; justify-content:center;
+  width:54px; height:54px; border-radius:50%; z-index:4;
+  border:1px solid rgba(255,255,255,.5);
+  background:rgba(0,0,0,.45); color:#fff; font-size:18px; cursor:pointer;
+}
+.video-play-toggle.show { display:flex; }
+/* 视觉上仍是 4px 细条，但整块 20px 都是可点/可拖区域，指头也点得准。 */
+.video-progress {
+  position:absolute; left:0; right:0; bottom:0; height:20px; z-index:4;
+  display:none; cursor:pointer; touch-action:none;
+}
+.video-progress.show { display:block; }
+.video-progress::before {
+  content:''; position:absolute; left:0; right:0; top:8px; height:4px;
+  background:rgba(255,255,255,.22);
+}
+.video-progress-fill {
+  position:absolute; left:0; top:8px; height:4px; width:0; background:#ffd166;
+}
+.book-controls {
+  display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:10px;
+}
+.book-controls input[type=file] { max-width:190px; font-size:12px; }
+.book-job-text { font-size:12px; color:var(--text-2, #9aa); }
+.follow-notice {
+  margin-top:10px; padding:9px 11px; border-radius:10px;
+  font-size:12px; line-height:1.55;
+  color:#8a5a12; background:rgba(255,184,77,0.14);
+  border:1px solid rgba(255,159,10,0.28);
+}
+.follow-notice[hidden] { display:none; }
+.video-stage .placeholder {
+  position:absolute; inset:0;
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:6px;
+  background:linear-gradient(135deg, #2a2218 0%, #332a1f 100%);
+  color:rgba(255,255,255,0.5);
+  font-size:13px;
+}
+.video-stage .placeholder svg { opacity:.4; }
+.video-ready-badge {
+  position:absolute; top:10px; left:10px;
+  padding:4px 10px; border-radius:var(--r-full);
+  background:rgba(107,142,90,0.9); color:white; font-size:11px; font-weight:600;
+  display:none;
+}
+.video-ready-badge.show { display:inline-flex; align-items:center; gap:4px; }
+
+.video-controls {
+  display:flex; gap:8px; margin-top:12px; flex-wrap:wrap;
+}
+
+/* ============== 底部浮动（左栏内） ============== */
+.bottom-bar {
+  position:fixed;
+  bottom:var(--ui-lpad);
+  left:var(--ui-lpad);
+  width:var(--ui-w);
+  z-index:10;
+  display:flex; align-items:center; gap:10px;
+  padding:12px 14px;
+  background:var(--glass-bg-heavy);
+  backdrop-filter:var(--blur-glass);
+  -webkit-backdrop-filter:var(--blur-glass);
+  border-radius:var(--r-lg);
+  box-shadow:var(--sh-glass);
+  border:1px solid var(--glass-border);
+  flex-wrap:wrap;
+}
+
+/* 主圆形按钮 — 拍照识别 / 语音 */
+.btn-circle {
+  width:52px; height:52px; border-radius:50%;
+  border:none; cursor:pointer;
+  display:grid; place-items:center;
+  transition:transform .15s var(--ease), box-shadow .2s var(--ease);
+}
+.btn-circle:active { transform:scale(0.92); }
+.btn-recap {
+  background:var(--c-accent); color:white;
+  box-shadow:0 4px 16px rgba(201,104,75,0.35);
+}
+.btn-recap:hover { box-shadow:0 6px 20px rgba(201,104,75,0.5); }
+.btn-recap.loading { animation:recap-pulse 1.5s infinite; }
+@keyframes recap-pulse {
+  0%,100% { box-shadow:0 4px 16px rgba(201,104,75,0.35); }
+  50%     { box-shadow:0 4px 24px rgba(201,104,75,0.7); }
+}
+
+.btn-mic { background:var(--c-sky); color:white; }
+.btn-mic.recording { background:#e53e3e; animation:recap-pulse 1.2s infinite; }
+
+/* 分隔 */
+.divider { width:1px; height:32px; background:var(--c-border); }
+
+/* 小按钮 */
+.btn-chip {
+  display:inline-flex; align-items:center; gap:6px;
+  padding:10px 16px;
+  border-radius:var(--r-full);
+  border:1px solid var(--c-border);
+  background:rgba(255,255,255,0.8);
+  font-size:13px; font-weight:500; color:var(--c-ink);
+  cursor:pointer; transition:all .15s var(--ease);
+}
+.btn-chip:hover { background:var(--c-accent-soft); border-color:var(--c-accent); color:var(--c-accent); }
+.btn-chip:disabled { opacity:.4; cursor:not-allowed; }
+.btn-circle:disabled { opacity:.4; cursor:not-allowed; }
+.btn-chip.primary { background:var(--c-accent); color:white; border-color:transparent; }
+.btn-chip.primary:hover:not(:disabled) { background:var(--c-accent-dk); }
+
+/* 翻页检测指示 */
+.flip-indicator {
+  position:fixed; top:50%; left:50%; transform:translate(-50%,-50%) scale(.8);
+  z-index:20;
+  display:grid; place-items:center;
+  width:120px; height:120px; border-radius:50%;
+  background:rgba(255,255,255,0.95);
+  box-shadow:var(--sh-float);
+  opacity:0; pointer-events:none;
+  transition:all .35s var(--ease);
+}
+.flip-indicator.show {
+  opacity:1; transform:translate(-50%,-50%) scale(1);
+}
+.flip-indicator svg { color:var(--c-accent); }
+
+/* ============== 响应式 ============== */
+@media (max-width: 900px) {
+  :root { --ui-w: calc(100vw - 24px); --ui-lpad: 12px; --ui-gap: 10px; }
+  .sidebar-tint { width:0; }
+
+  /* 手机：左栏内容全宽，视频面板移到底部 */
+  .panel-video {
+    position:fixed;
+    left:12px; right:12px;
+    top:auto; bottom:120px;
+    width:auto;
+  }
+  .panel-content { max-height:none; }
+  .top-bar { top:10px; left:10px; }
+  .bottom-bar { bottom:12px; left:12px; padding:10px 12px; gap:8px; }
+  .btn-circle { width:44px; height:44px; }
+}
+
+/* 隐藏 audio */
+audio { display:none; }
+
+/* 滚条美化 */
+.panel-body::-webkit-scrollbar { width:4px; }
+.panel-body::-webkit-scrollbar-thumb { background:rgba(0,0,0,0.15); border-radius:2px; }
+
+/* ============== 小提示 toast ============== */
+.toast {
+  position:fixed; top:50%; left:50%; transform:translate(-50%,-50%);
+  z-index:30;
+  padding:12px 24px;
+  background:rgba(44,38,30,0.92); color:white;
+  border-radius:var(--r-md); font-size:14px;
+  backdrop-filter:blur(12px);
+  opacity:0; pointer-events:none;
+  transition:opacity .25s var(--ease), transform .25s var(--ease);
+}
+.toast.show { opacity:1; transform:translate(-50%,-60%); }
+
+/* ============== 设置面板（苹果毛玻璃） ============== */
+.settings-panel {
+  position:fixed;
+  top:calc(var(--ui-lpad) + 56px + 300px + var(--ui-gap) + 280px + var(--ui-gap));
+  left:var(--ui-lpad);
+  width:var(--ui-w);
+  z-index:12;
+  background:var(--glass-bg-heavy);
+  backdrop-filter:var(--blur-glass);
+  -webkit-backdrop-filter:var(--blur-glass);
+  border-radius:var(--r-lg);
+  box-shadow:var(--sh-glass);
+  border:1px solid var(--glass-border);
+  overflow:hidden;
+  transition:transform .3s var(--ease), opacity .3s var(--ease);
+}
+.settings-panel.hidden { transform:translateY(calc(100% + 10px)); opacity:0; pointer-events:none; }
+.settings-header {
+  display:flex; align-items:center; justify-content:space-between;
+  padding:11px 14px;
+  border-bottom:1px solid var(--glass-divider);
+}
+.settings-title { display:flex; align-items:center; gap:8px; font-weight:600; font-size:13px; }
+.settings-title svg { color:var(--c-accent); }
+.settings-body { padding:14px; display:flex; flex-direction:column; gap:14px; }
+
+.setting-row { display:flex; align-items:center; justify-content:space-between; }
+.setting-label { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--c-ink); }
+.setting-label svg { color:var(--c-ink-soft); }
+.setting-hint { font-size:11px; color:var(--c-ink-soft); margin-top:3px; }
+
+/* Switch */
+.switch { position:relative; width:44px; height:26px; flex-shrink:0; }
+.switch input { opacity:0; width:0; height:0; }
+.slider {
+  position:absolute; cursor:pointer; inset:0;
+  background:#ccc; border-radius:26px;
+  transition:.2s;
+}
+.slider:before {
+  content:''; position:absolute; height:20px; width:20px;
+  left:3px; bottom:3px; background:white; border-radius:50%;
+  transition:.2s;
+  box-shadow:0 1px 3px rgba(0,0,0,0.2);
+}
+.switch input:checked + .slider { background:var(--c-accent); }
+.switch input:checked + .slider:before { transform:translateX(18px); }
+
+@media (max-width: 900px) {
+  .settings-panel { top:100px; right:12px; width:calc(100vw - 24px); max-width:320px; }
+}
+/* ==== 落地可读性补丁：补齐被引用但未定义的令牌 + 大屏/儿童字号 ==== */
+:root {
+  --c-border:      rgba(90,70,45,0.20);
+  --c-accent-soft: rgba(180,116,28,0.14);
+  --c-leaf:        #2E9E5B;
+  --c-leaf-soft:   rgba(46,158,91,0.14);
+  --c-gold:        #C8952B;
+  --c-gold-soft:   rgba(200,149,43,0.14);
+  --c-sky:         #4FA99B;
+  --sh-float:      0 12px 32px rgba(0,0,0,0.28);
+}
+.camera-placeholder p, .video-stage .placeholder {
+  color: rgba(255,255,255,.88); font-size: 16px; line-height: 1.6;
+}
+.panel-body, .btn-chip, .story-box { font-size: 16px; }
+.panel-title { font-size: 17px; }
+
+/* ==== 小纸 · 伴读伙伴（IP 接入 L1：网页/平板端） ==== */
+:root {
+  --mascot-teal:   #4CAAA4;
+  --mascot-butter: #E9B44C;
+  --mascot-cream:  #FFF9E9;
+  --mascot-cocoa:  #5A3B22;
+  --c-accent:      #B4741C;
+  --c-accent-dk:   #8F5A12;
+}
+.status-pill { position:relative; }
+.mascot-hero { width:min(30vh, 240px); height:auto; transform-origin:50% 88%;
+  filter:drop-shadow(0 10px 20px rgba(0,0,0,.28));
+  animation:mascot-float 3.4s ease-in-out infinite; }
+.mascot-hero.mood-listening { animation:mascot-nod 1.1s ease-in-out infinite; }
+.mascot-hero.mood-thinking  { animation:mascot-tilt 2.2s ease-in-out infinite; }
+.mascot-hero.mood-happy     { animation:mascot-pop .7s ease-out 1, mascot-float 3.4s ease-in-out .7s infinite; }
+.mascot-hero.mood-sad       { animation:mascot-shake .55s ease-in-out 1; }
+.mascot-bubble { max-width:min(84vw, 460px); padding:10px 20px; border-radius:20px;
+  background:rgba(255,249,233,.95); color:var(--mascot-cocoa); font-size:17px;
+  font-weight:600; line-height:1.5; border:2px solid rgba(233,180,76,.8);
+  box-shadow:0 10px 26px rgba(0,0,0,.2); }
+.brand-chip .logo { background:var(--mascot-cream); overflow:hidden; }
+.brand-chip .logo img { width:100%; height:100%; object-fit:contain; }
+.mascot-line { position:absolute; top:100%; right:0; margin-top:6px; white-space:nowrap;
+  padding:5px 12px; border-radius:12px; font-size:13px; font-weight:600;
+  background:rgba(255,249,233,.94); color:var(--mascot-cocoa);
+  border:1px solid rgba(233,180,76,.7); box-shadow:0 6px 18px rgba(0,0,0,.18); }
+@keyframes mascot-float { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-8px)} }
+@keyframes mascot-nod   { 0%,100%{transform:rotate(-3deg)} 50%{transform:rotate(4deg)} }
+@keyframes mascot-tilt  { 0%,100%{transform:rotate(-6deg) translateY(0)} 50%{transform:rotate(6deg) translateY(-5px)} }
+@keyframes mascot-pop   { 0%{transform:scale(1)} 45%{transform:scale(1.09) translateY(-12px)} 100%{transform:scale(1)} }
+@keyframes mascot-shake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-6px)} 75%{transform:translateX(6px)} }
+
+/* ============== 纸书视觉层：开机 / 待机 / 加载 ============== */
+:root{
+  --paper:#F7EFDF; --paper-ink:#3A2E22; --paper-amber:#FFD489;
+  --paper-amber-deep:#FFB84D; --paper-teal:#8CE2D6;
+}
+.boot-splash{
+  position:fixed; inset:0; z-index:9999; display:flex; flex-direction:column;
+  align-items:center; justify-content:center; gap:18px; pointer-events:none;
+  background:radial-gradient(120% 90% at 50% 42%,
+    #2A2118 0%, #1A140E 58%, #14100C 100%);
+  opacity:1; transition:opacity .62s ease, visibility .62s ease;
+}
+.boot-splash.hide{ opacity:0; visibility:hidden; }
+.boot-book{ position:relative; width:150px; height:96px; }
+.boot-book .leaf{
+  position:absolute; top:0; width:48%; height:100%;
+  background:linear-gradient(145deg, rgba(247,239,223,.16), rgba(247,239,223,.05));
+  border:1.5px solid var(--paper-amber); border-radius:8px 4px 4px 8px;
+  box-shadow:0 0 28px rgba(255,184,77,.35);
+  animation:boot-leaf 1.15s cubic-bezier(.22,.9,.3,1) both;
+}
+.boot-book .leaf.left{ left:0; transform-origin:right center; }
+.boot-book .leaf.right{ right:0; transform-origin:left center;
+  animation-name:boot-leaf-r; border-radius:4px 8px 8px 4px; }
+.boot-book .spine{
+  position:absolute; left:50%; top:-4px; width:2px; height:104%;
+  transform:translateX(-50%); background:linear-gradient(180deg,
+    transparent, var(--paper-amber-deep), transparent);
+  box-shadow:0 0 16px var(--paper-amber);
+}
+.boot-title{
+  font-size:30px; font-weight:800; letter-spacing:.18em; color:var(--paper);
+  text-shadow:0 0 22px rgba(255,184,77,.45);
+  animation:boot-text .9s ease .35s both;
+}
+.boot-sub{
+  font-size:14px; letter-spacing:.14em; color:var(--paper-amber); opacity:.9;
+  animation:boot-text .9s ease .7s both;
+}
+@keyframes boot-leaf{
+  0%{ transform:perspective(420px) rotateY(-88deg); opacity:0; }
+  100%{ transform:perspective(420px) rotateY(0); opacity:1; }
+}
+@keyframes boot-leaf-r{
+  0%{ transform:perspective(420px) rotateY(88deg); opacity:0; }
+  100%{ transform:perspective(420px) rotateY(0); opacity:1; }
+}
+@keyframes boot-text{
+  0%{ transform:translateY(10px); opacity:0; }
+  100%{ transform:translateY(0); opacity:1; }
+}
+
+/* 待机：摄像头占位区的纸屑微光 */
+.camera-placeholder::before{
+  content:""; position:absolute; inset:0; pointer-events:none;
+  background-image:
+    radial-gradient(circle at 22% 72%, rgba(255,212,137,.55) 0 3px, transparent 4px),
+    radial-gradient(circle at 68% 58%, rgba(140,226,214,.45) 0 2px, transparent 3px),
+    radial-gradient(circle at 82% 78%, rgba(255,212,137,.4) 0 2px, transparent 3px);
+  background-repeat:no-repeat; animation:paper-drift 7s ease-in-out infinite;
+  opacity:.75;
+}
+@keyframes paper-drift{
+  0%,100%{ transform:translate3d(0,0,0); opacity:.5; }
+  50%{ transform:translate3d(0,-10px,0); opacity:.9; }
+}
+
+/* 加载中：翻页动画 + 柔和遮罩 */
+.loading-veil{
+  position:fixed; inset:0; z-index:900; display:flex; flex-direction:column;
+  align-items:center; justify-content:center; gap:14px; pointer-events:none;
+  background:radial-gradient(60% 50% at 50% 50%, rgba(20,16,12,.22), transparent 70%);
+  opacity:0; visibility:hidden; transition:opacity .3s ease, visibility .3s ease;
+}
+.loading-veil.show{ opacity:1; visibility:visible; }
+.book-loader{ position:relative; width:78px; height:52px; }
+.book-loader span{
+  position:absolute; top:0; width:48%; height:100%;
+  border:1.5px solid var(--paper-amber); border-radius:6px 3px 3px 6px;
+  background:linear-gradient(150deg, rgba(247,239,223,.16), rgba(247,239,223,.04));
+  transform-origin:right center; animation:page-flip 1.25s cubic-bezier(.4,0,.2,1) infinite;
+}
+.book-loader span:nth-child(1){ left:0; animation-delay:0s; }
+.book-loader span:nth-child(2){ left:0; animation-delay:.16s; }
+.book-loader span:nth-child(3){ left:0; animation-delay:.32s; }
+.book-loader::after{
+  content:""; position:absolute; right:0; top:0; width:48%; height:100%;
+  border:1.5px solid rgba(255,212,137,.75); border-radius:3px 6px 6px 3px;
+  background:rgba(247,239,223,.05);
+}
+@keyframes page-flip{
+  0%{ transform:perspective(300px) rotateY(0); opacity:.95; }
+  55%{ transform:perspective(300px) rotateY(-150deg); opacity:.55; }
+  100%{ transform:perspective(300px) rotateY(-180deg); opacity:0; }
+}
+.loading-text{
+  padding:7px 16px; border-radius:999px; font-size:13px; font-weight:600;
+  color:var(--paper); background:rgba(34,26,18,.55);
+  border:1px solid rgba(255,212,137,.45);
+  box-shadow:0 8px 24px rgba(0,0,0,.28);
+}
+.loading-veil.show .loading-text::after{
+  content:""; display:inline-block; width:1.2em; text-align:left;
+  animation:loading-dots 1.2s steps(4,end) infinite;
+}
+@keyframes loading-dots{ 0%{content:"";} 25%{content:".";} 50%{content:"..";} 75%{content:"...";} }
+@media (prefers-reduced-motion: reduce){
+  .boot-book .leaf,.boot-title,.boot-sub,.camera-placeholder::before,
+  .book-loader span,.loading-veil.show .loading-text::after{ animation:none !important; }
+}
+</style>
+</head>
+<body>
+
+<!-- 开机动画：两页书合拢 + 标题；加载完成后淡出 -->
+<div class="boot-splash" id="bootSplash" aria-hidden="true">
+  <div class="boot-book"><span class="leaf left"></span><span class="leaf right"></span><span class="spine"></span></div>
+  <div class="boot-title">指间万象</div>
+  <div class="boot-sub">知乎黑客松 S3 · 湾区共创季</div>
+</div>
+
+<!-- 加载中：翻页动画；由 setStatus(text, true) 自动显示 -->
+<div class="loading-veil" id="loadingVeil" aria-hidden="true">
+  <div class="book-loader"><span></span><span></span><span></span></div>
+  <div class="loading-text">小纸正在翻书</div>
+</div>
+
+<!-- 左栏暗底色 → 让摄像头画面和UI区域自然分开 -->
+<div class="sidebar-tint"></div>
+
+<!-- 1. 摄像头（只占右侧） -->
+<div class="camera-layer" id="cameraLayer">
+  <div class="camera-placeholder" id="camPlaceholder">
+    <img class="mascot-hero" id="mascotHero" src="assets/mascot-hero.png" alt="小纸，指间万象的桌面伙伴">
+    <div class="mascot-bubble" id="mascotBubble">嗨，我是小纸，把书翻开吧</div>
+    <h2 id="camStatusText">点击下方按钮开启摄像头</h2>
+    <p id="camStatusSub">摄像头对准绘本，自动识别页面内容</p>
+  </div>
+  <video id="cameraVideo" autoplay playsinline muted style="display:none"></video>
+  <div class="camera-fallback" id="cameraFallback"></div>
+</div>
+
+<!-- 遮罩 -->
+<div class="vignette"></div>
+
+<!-- 2. 顶部浮动栏 -->
+<div class="top-bar">
+  <div class="brand-chip">
+    <div class="logo"><img src="assets/mascot-front.png" alt="小纸"></div>
+    <div>
+      <div class="name">指间万象</div>
+      <div class="sub">湾区共创季 · 基础功能控制台</div>
+    </div>
+  </div>
+  <div class="status-pill" id="statusPill">
+    <span class="status-dot"></span>
+    <span class="status-text" id="statusText">等待连接</span>
+    <span class="mascot-line" id="mascotLine">小纸：嗨，把书翻开吧</span>
+    <span class="sync-chip" id="syncChip" role="button" tabindex="0"
+          title="投影端在线时网页自动跟随同一页；点这里切换跟随/独立">
+      <span class="sync-dot"></span><span id="syncText">投影端未连接</span>
+    </span>
+  </div>
+</div>
+
+<!-- 3. 左侧浮动 — 绘本内容 -->
+<aside class="panel-float panel-content" id="panelContent">
+  <div class="panel-header">
+    <div class="panel-title">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+      当前书页
+    </div>
+    <button class="panel-close" id="closeContent" title="收起">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+    </button>
+  </div>
+  <div class="panel-body" id="contentArea">
+    <div class="content-placeholder">
+      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+      <div>开启摄像头对准书页<br>或点下方按钮手动识别</div>
+    </div>
+  </div>
+</aside>
+
+<!-- 4. 右侧浮动 — AI 视频 -->
+<aside class="panel-float panel-video" id="panelVideo">
+  <div class="panel-header">
+    <div class="panel-title">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+      AI 动画
+    </div>
+    <button class="panel-close" id="closeVideo" title="收起">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+    </button>
+  </div>
+  <div class="panel-body" style="padding:12px;">
+    <div class="video-stage">
+      <div class="video-ready-badge" id="videoBadge">
+        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+        已就绪
+      </div>
+      <div class="placeholder" id="videoPlaceholder">
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+        AI 动画生成区
+      </div>
+      <video id="videoPlayer" muted playsinline></video>
+      <canvas id="videoOverlay"></canvas>
+      <button id="videoPlayToggle" class="video-play-toggle" type="button"
+              title="播放/暂停"><span id="videoPlayIcon">▶</span></button>
+      <div class="video-progress" id="videoProgress" title="点这里拖动进度">
+        <div class="video-progress-fill" id="videoProgressFill"></div>
+      </div>
+    </div>
+    <div class="video-controls">
+      <button class="btn-chip primary" id="playStoryBtn" disabled>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+        播放故事
+      </button>
+      <button class="btn-chip" id="regenVideoBtn" disabled>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        <span id="regenVideoLabel">生成动画</span>
+      </button>
+      <div id="clarifyChips" class="clarify-chips"></div>
+    </div>
+    <div class="book-controls">
+      <input type="file" id="bookPdf" accept="application/pdf" />
+      <button class="btn-chip" id="bookImportBtn">导入绘本</button>
+      <button class="btn-chip primary" id="bookGenerateBtn" disabled>生成整书视频</button>
+      <span id="bookJobText" class="book-job-text"></span>
+    </div>
+    <div id="followNotice" class="follow-notice" hidden>
+      跟随投影端中：播放、语音问答、识别、动画生成、导入绘本、整书生成都暂停，避免和投影端重复或占用实时资源。点顶部“同步”可切到网页独立模式。
+    </div>
+  </div>
+</aside>
+
+<!-- 5. 底部浮动 — 操作按钮 -->
+<nav class="bottom-bar">
+  <button class="btn-chip" id="toggleContent" title="显示/隐藏内容">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+  </button>
+  <button class="btn-chip" id="toggleVideo" title="显示/隐藏视频">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+  </button>
+  <button class="btn-chip" id="recallBtn" title="回顾刚才读过的几页">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><polyline points="3 4 3 10 9 10"/></svg>
+    回顾
+  </button>
+  <div class="divider"></div>
+
+  <button class="btn-circle btn-recap" id="recapBtn" title="识别当前书页">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+      <circle cx="12" cy="13" r="4"/>
+    </svg>
+  </button>
+
+  <button class="btn-circle btn-mic" id="micBtn" title="语音提问">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+  </button>
+
+  <div class="divider"></div>
+  <button class="btn-chip" id="camToggle" title="开启/关闭摄像头">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+    开启摄像头
+  </button>
+  <button class="btn-chip" id="featureBtn" title="功能包：选择开启或关闭哪些能力">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+    功能包
+  </button>
+  <button class="btn-chip" id="settingsBtn" title="设置">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+  </button>
+</nav>
+
+<!-- 设置面板 -->
+<aside class="settings-panel hidden" id="settingsPanel">
+  <div class="settings-header">
+    <div class="settings-title">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      设置
+    </div>
+    <button class="panel-close" id="closeSettings" title="关闭">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  </div>
+  <div class="settings-body">
+    <div>
+      <div class="setting-row">
+        <label class="setting-label">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          镜像画面
+        </label>
+        <label class="switch">
+          <input type="checkbox" id="mirrorToggle" checked>
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="setting-hint">关闭后画面不再左右翻转</div>
+    </div>
+
+    <div>
+      <div class="setting-row">
+        <label class="setting-label">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          自动翻页检测
+        </label>
+        <label class="switch">
+          <input type="checkbox" id="autoDetectToggle" checked>
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="setting-hint">页面稳定停留 7.5s 后自动识别</div>
+    </div>
+
+    <div>
+      <div class="setting-row">
+        <label class="setting-label">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          跟随投影端
+        </label>
+        <label class="switch">
+          <input type="checkbox" id="followProjectorToggle" checked>
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="setting-hint">投影端在线时自动显示同一页，不再让网页摄像头重复识别</div>
+    </div>
+  </div>
+</aside>
+
+<!-- 功能包管理页（家长可开关；锁定核心包，规划中只展示） -->
+<div class="feature-overlay hidden" id="featureOverlay">
+  <section class="feature-sheet" role="dialog" aria-modal="true"
+           aria-labelledby="featureTitle" aria-describedby="featureSub">
+    <header class="feature-head">
+      <div>
+        <div class="feature-kicker">FEATURE PACKS</div>
+        <h2 id="featureTitle">功能包</h2>
+        <p id="featureSub">按需开启。关掉的包不会出现在孩子的阅读流程里，也不会占用实时资源。</p>
+      </div>
+      <button class="panel-close" id="closeFeatures" title="关闭功能包">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </header>
+    <div class="feature-summary" id="featureSummary">正在读取本机开关…</div>
+    <div class="feature-list" id="featureList"></div>
+    <div class="feature-foot" id="featureFoot">开关保存在本机，不联网；核心包始终开启。</div>
+  </section>
+</div>
+
+<!-- 翻页检测动画 -->
+<div class="flip-indicator" id="flipIndicator">
+  <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/>
+    <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
+  </svg>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<audio id="audioPlayer"></audio>
+<canvas id="snapCanvas" width="640" height="480" style="display:none"></canvas>
+
+<script>
+/* ==================== 状态 ==================== */
+const API = "";
+let currentPageId = null;
+// 单调递增的页面/UI 版本：A→B→A 时旧 A 的响应也必须失效（R13）。
+let pageVersion = 0;
+// 统一媒体轮询：同一时刻只有一个活动循环（R12/R13）。
+let mediaGen = 0;
+let mediaTimer = null;
+let mediaAbort = null;
+let mediaTicks = 0;
+// 当前页视频状态（由后端状态驱动按钮，而不是本地猜）
+let videoState = 'idle';
+let videoReason = '';
+let badgeTimer = null;
+let recogAbort = null;
+let stream = null;
+let lastFrameHash = null;
+let autoDetectTimer = null;
+let voiceRecording = null;
+// B03：问答/回顾也必须有轮次身份；同页 Q1→Q2、换页、取消都推进 epoch。
+let qaEpoch = 0;
+let qaAbort = null;
+// C06：播放中点击绑定“实际呈现帧”，不取请求处理时的帧。
+let videoFrameMs = 0;
+let videoFrameCb = null;
+// 投影端跟随：只读 /api/live，不重复识别；投影端 8 s 不更新则自动退回本地。
+let liveFresh = false;
+let liveSeq = 0;
+let liveTimer = null;
+let livePageId = null;
+let liveContentSig = '';
+let currentRenderId = '';
+function invalidateQA() {
+  stopVoiceRecording(true);
+  qaEpoch += 1;
+  if (qaAbort) { try { qaAbort.abort(); } catch (e) {} qaAbort = null; }
+  clearVideoBox();
+}
+
+const $ = id => document.getElementById(id);
+
+/* ==================== 摄像头 ==================== */
+async function toggleCamera() {
+  if (projectorFollowing() && !stream) {
+    showToast('网页正在跟随投影端，无需开启摄像头');
+    return;
+  }
+  if (stream) {
+    // 关闭
+    stream.getTracks().forEach(t => t.stop());
+    stream = null;
+    $('cameraVideo').style.display = 'none';
+    $('camPlaceholder').style.display = 'flex';
+    $('camStatusText').textContent = '摄像头已关闭';
+    $('camStatusSub').textContent = '点击按钮重新开启';
+    $('camToggle').innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>开启摄像头`;
+    clearInterval(autoDetectTimer);
+    return;
+  }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false,
+    });
+    $('cameraVideo').srcObject = stream;
+    $('cameraVideo').style.display = 'block';
+    $('camPlaceholder').style.display = 'none';
+    $('camToggle').innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>关闭摄像头`;
+    setStatus('摄像头已开启，对准绘本自动识别');
+    startAutoDetect();
+  } catch (err) {
+    // Fallback: 用占位 + 文件上传
+    $('camStatusText').textContent = '无法打开摄像头';
+    $('camStatusSub').textContent = err.message + ' — 使用手动拍照';
+    showToast('摄像头不可用，请点右侧圆形按钮拍照');
+  }
+}
+$('camToggle').onclick = toggleCamera;
+
+/* ==================== 自动翻页检测（每 2.5s capture 一帧做 hash diff） ==================== */
+function startAutoDetect() {
+  if (!autoDetectToggle.checked) return;  // 开关关了就不启动
+  const canvas = $('snapCanvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  let stableFrames = 0;
+
+  autoDetectTimer = setInterval(() => {
+    if (!stream) return;
+    const video = $('cameraVideo');
+    if (video.readyState !== 4) return;
+
+    // 捕获帧，下采样做 hash
+    ctx.drawImage(video, 0, 0, 160, 120);
+    const data = ctx.getImageData(0, 0, 160, 120).data;
+
+    // 简单 hash：平均亮度向量采样
+    let hash = 0;
+    for (let i = 0; i < data.length; i += 4 * 200) {
+      hash = ((hash << 5) - hash + data[i]) | 0;
+    }
+    const hashStr = Math.abs(hash).toString(16).padStart(8, '0');
+
+    if (hashStr !== lastFrameHash) {
+      stableFrames = 0;
+      lastFrameHash = hashStr;
+      return;
+    }
+    stableFrames++;
+
+    // 稳定 3 帧 ≈ 7.5s 没变化 → 可能翻页了
+    if (stableFrames === 3 && !$('recapBtn').classList.contains('loading')) {
+      // 用户稳定对准了页面，自动识别一次
+      captureAndRecognize('auto');
+    }
+  }, 2500);
+}
+
+/* ==================== 拍照 + 识别 ==================== */
+async function captureAndRecognize(source = 'manual') {
+  // 投影端在线且“跟随投影端”开启时，网页不再重复识别同一页：
+  // 自动检测直接让位；手动按钮给出明确出口（关掉设置里的跟随开关）。
+  if (followEnabled() && liveFresh) {
+    if (source === 'manual') {
+      showToast('网页正在跟随投影端；要本地识别，请先在设置里关闭“跟随投影端”');
+    }
+    return;
+  }
+  // 新识别意图：版本号先递增，旧页在途的 fetch/轮询/坏请求回调立即失效（R13）。
+  const version = ++pageVersion;
+  const isCurrent = () => version === pageVersion;
+  stopMediaPolling();
+  invalidateQA();                   // B03：换页/重新识别，旧问答立即失效
+  currentBookVideoId = '';          // 回到页级阅读，退出整书交互模式
+  if (recogAbort) { try { recogAbort.abort(); } catch (e) {} }
+  const controller = new AbortController();
+  recogAbort = controller;
+  $('recapBtn').classList.add('loading');
+  setStatus(source === 'auto' ? '📖 检测到新页面，识别中...' : '📸 正在识别...', true);
+
+  let imageBlob = null;
+  const video = $('cameraVideo');
+  const fallback = $('cameraFallback');
+
+  try {
+    if (stream && video.readyState === 4) {
+      // 从摄像头捕获
+      const canvas = $('snapCanvas');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext('2d').drawImage(video, 0, 0);
+      imageBlob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.85));
+      if (!isCurrent()) return;
+      // 更新 fallback 背景（让用户看到上一次识别的页面）
+      fallback.style.backgroundImage = `url(${canvas.toDataURL('image/jpeg', 0.7)})`;
+      fallback.classList.add('show');
+    } else {
+      // 没有摄像头 — 允许选文件
+      const input = document.createElement('input');
+      input.type = 'file'; input.accept = 'image/*';
+      await new Promise(resolve => {
+        input.onchange = () => resolve(input.files[0] || null);
+        input.click();
+      });
+      if (!isCurrent()) return;
+      if (!input.files[0]) { setStatus('已取消'); return; }
+      imageBlob = input.files[0];
+      // 更新 fallback
+      const reader = new FileReader();
+      await new Promise(r => { reader.onload = r; reader.readAsDataURL(imageBlob); });
+      if (!isCurrent()) return;
+      fallback.style.backgroundImage = `url(${reader.result})`;
+      fallback.classList.add('show');
+    }
+
+    showFlipIndicator();
+
+    // 发送后端
+    const form = new FormData();
+    form.append('image', imageBlob, 'page.jpg');
+    form.append('source', source);
+
+    const t0 = Date.now();
+    const resp = await fetch(`${API}/api/page`, {
+      method: 'POST', body: form, signal: controller.signal,
+    });
+    let data = {};
+    try { data = await resp.json(); } catch {}
+    if (!isCurrent()) return;
+    if (!resp.ok) throw new Error(data.detail || `服务返回 ${resp.status}`);
+    if (!data.page_id || !data.content) throw new Error('返回内容为空，请重试');
+    const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
+
+    currentPageId = data.page_id;
+    videoState = 'idle';
+    videoReason = '';
+    resetVideoArea();               // 新页面不得继续显示上一页的视频
+    renderContent(data.content);
+    hideFlipIndicator();
+
+    if (data.cached) {
+      setStatus(`✅ 已加载缓存（${elapsed}s）`);
+    } else {
+      setStatus(`✅ 内容已生成（${elapsed}s），音视频生成中...`);
+    }
+    $('playStoryBtn').disabled = false;
+    // 页面一识别成功就允许按需生成动画（VIDEO_PREFETCH=0 也能用，R12）。
+    updateVideoButton(currentPageId);
+    startMediaPolling(version, currentPageId);
+  } catch (e) {
+    if (e.name === 'AbortError' || !isCurrent()) return;
+    hideFlipIndicator();
+    setStatus('❌ 识别失败：' + e.message);
+  } finally {
+    if (isCurrent()) {
+      $('recapBtn').classList.remove('loading');
+      updateVideoButton(currentPageId);
+    }
+    if (recogAbort === controller) recogAbort = null;
+  }
+}
+$('recapBtn').onclick = () => captureAndRecognize('manual');
+
+function showFlipIndicator() {
+  const el = $('flipIndicator');
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 900);
+}
+function hideFlipIndicator() { $('flipIndicator').classList.remove('show'); }
+
+/* ==================== 内容渲染 ==================== */
+// 后端文本来自 VLM/LLM 与书页原文：一律转义后再进 innerHTML，
+// 防止书页里出现 <img onerror=...> 这类文字被当 HTML 执行。
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g,
+    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function renderContent(c) {
+  const area = $('contentArea');
+  let html = '';
+  if (c.scene) html += `<div class="content-line"><span class="content-label">场景</span><span class="content-value">${esc(c.scene)}</span></div>`;
+  if (c.text)  html += `<div class="content-line"><span class="content-label">文字</span><span class="content-value">${esc(c.text)}</span></div>`;
+
+  if (c.characters?.length) {
+    html += `<div class="tag-group"><div class="tag-label">角色</div><div class="tag-list">${c.characters.map(ch=>`<span class="tag accent">${esc(ch.name)}</span>`).join('')}</div></div>`;
+  }
+  if (c.objects?.length) {
+    html += `<div class="tag-group"><div class="tag-label">物体</div><div class="tag-list">${c.objects.map(o=>`<span class="tag leaf">${esc(o.name)}</span>`).join('')}</div></div>`;
+  }
+  if (c.action) html += `<div class="content-line"><span class="content-label">动作</span><span class="content-value">${esc(c.action)}</span></div>`;
+  if (c.emotion) html += `<div class="content-line"><span class="content-label">情绪</span><span class="content-value">${esc(c.emotion)}</span></div>`;
+
+  if (c.story) {
+    html += `<div class="story-box">${esc(c.story)}</div>`;
+  }
+  area.innerHTML = html || '<div class="content-placeholder"><div>未识别到内容</div></div>';
+}
+
+/* ==================== 媒体状态（单一轮询器 + 页面版本） ==================== */
+function resetVideoArea() {
+  const video = $('videoPlayer');
+  try { video.pause(); } catch (e) {}
+  video.removeAttribute('src');
+  try { video.load(); } catch (e) {}
+  video.style.display = 'none';
+  $('videoPlaceholder').style.display = '';   // 回到 CSS 的 flex 居中
+  $('videoBadge').classList.remove('show');
+  if (badgeTimer) { clearTimeout(badgeTimer); badgeTimer = null; }
+  clearVideoBox();
+  videoFrameMs = 0;
+  currentRenderId = '';
+}
+
+/* F07：只接受浏览器可播放的 URL（/outputs/... 或 http(s)），
+   服务器本地磁盘路径（C:\... 或 /Users/...）永远不能进 video.src。 */
+function pickVideoUrl(data) {
+  if (!data) return '';
+  for (const u of [data.url, data.video_url, data.video_path]) {
+    if (typeof u === 'string' && /\.mp4(\?|$)/i.test(u)
+        && /^(\/outputs\/|https?:\/\/)/i.test(u)) return u;
+  }
+  return '';
+}
+
+function projectorFollowing() {
+  return !!(liveFresh && followEnabled());
+}
+
+function syncPlayButton() {
+  const btn = $('playStoryBtn');
+  if (!btn) return;
+  const blocked = projectorFollowing();
+  btn.disabled = blocked || !currentPageId;
+  btn.title = blocked ? '投影端在线：故事由投影端播放，网页不重复出声' : '';
+}
+
+function syncFollowControls() {
+  const following = projectorFollowing();
+  const mic = $('micBtn');
+  const recap = $('recapBtn');
+  const cam = $('camToggle');
+  if (mic) {
+    mic.disabled = following;
+    mic.title = following ? '投影端在线：语音问答由投影端处理' : '语音提问';
+  }
+  if (recap) {
+    recap.disabled = following;
+    recap.title = following ? '投影端在线：翻页识别由投影端处理' : '识别当前书页';
+  }
+  if (cam) {
+    cam.disabled = following && !stream;
+    cam.title = following && !stream ? '投影端在线：网页无需开启摄像头' : '开启/关闭摄像头';
+  }
+  // 2026-11-18 拍板：跟随时禁用三类写操作，并在面板常驻说明原因（触屏无 hover）。
+  const regen = $('regenVideoBtn');
+  const importBtn = $('bookImportBtn');
+  const bookGen = $('bookGenerateBtn');
+  const notice = $('followNotice');
+  if (notice) notice.hidden = !following;
+  if (regen) {
+    if (following) {
+      regen.disabled = true;
+      regen.title = '跟随投影端：动画生成暂停';
+    } else if (typeof updateVideoButton === 'function') {
+      updateVideoButton(currentPageId);
+    }
+  }
+  if (importBtn) {
+    importBtn.disabled = following;
+    importBtn.title = following ? '跟随投影端：导入绘本暂停' : '导入 PDF 绘本';
+  }
+  if (bookGen) {
+    const blocked = typeof featureEnabled === 'function' && !featureEnabled('imagine_studio');
+    bookGen.disabled = following || blocked || !currentBookId || bookGenerating;
+    bookGen.title = following ? '跟随投影端：整书生成暂停'
+                    : blocked ? '想象创作包已关闭：可在“功能包”里开启'
+                    : '把整本 PDF 生成可交互视频';
+  }
+  if (!stream) {
+    const title = $('camStatusText');
+    const sub = $('camStatusSub');
+    if (title) title.textContent = following ? '正在跟随投影端' : '点击下方按钮开启摄像头';
+    if (sub) sub.textContent = following
+      ? '页面与状态由投影端同步，网页无需再识别一遍'
+      : '摄像头对准绘本，自动识别页面内容';
+  }
+}
+
+function updateVideoButton(pid) {
+  const btn = $('regenVideoBtn');
+  const label = $('regenVideoLabel');
+  if (!btn || !label) return;
+  if (typeof featureEnabled === 'function' && !featureEnabled('imagine_studio')) {
+    btn.disabled = true;
+    btn.title = '想象创作包已关闭：可在“功能包”里开启';
+    label.textContent = '功能包已关闭';
+    return;
+  }
+  if (projectorFollowing()) {
+    // 跟随投影端时网页只读：动画生成会占后端/GPU，可能拖慢投影端实时问答。
+    btn.disabled = true;
+    btn.title = '跟随投影端：动画生成暂停';
+    label.textContent = '跟随中不可生成';
+    return;
+  }
+  if (!pid || pid !== currentPageId) return;
+  const busy = videoState === 'queued' || videoState === 'running'
+               || videoState === 'verifying';
+  btn.title = videoReason || '';
+  if (busy) {
+    btn.disabled = true;
+    label.textContent = '动画生成中…';
+    return;
+  }
+  if (videoState === 'unsupported') {
+    btn.disabled = true;
+    label.textContent = '动画暂不可用';
+    return;
+  }
+  btn.disabled = false;
+  label.textContent = videoState === 'ready' ? '重新生成动画'
+                    : videoState === 'failed' ? '重试动画'
+                    : '生成动画';
+}
+
+function stopMediaPolling() {
+  mediaGen += 1;
+  if (mediaTimer) { clearTimeout(mediaTimer); mediaTimer = null; }
+  if (mediaAbort) {
+    try { mediaAbort.abort(); } catch (e) {}
+    mediaAbort = null;
+  }
+}
+
+/* 兼容旧调用名：统一走受控轮询器，不再各自维护 while 循环。 */
+function pollMediaStatus(version = pageVersion, pid = currentPageId) {
+  startMediaPolling(version, pid);
+}
+
+function startMediaPolling(version, pid) {
+  if (!pid || pid !== currentPageId || version !== pageVersion) return;
+  stopMediaPolling();                 // 翻页/重识别后旧循环必须停止
+  const run = mediaGen;
+  mediaTicks = 0;
+  const still = () => run === mediaGen && version === pageVersion
+                     && pid === currentPageId;
+
+  const applyState = (s) => {
+    if (!still()) return;
+    if (s.audio_ready) syncPlayButton();
+    const state = s.video_state || 'idle';
+    if (state === 'ready' && (s.video_url || s.video_path)) {
+      videoState = 'ready';
+      videoReason = '';
+      currentRenderId = s.render_id || '';
+      applyVideo(pickVideoUrl(s), version, pid);
+      updateVideoButton(pid);          // F08：ready 后必须恢复按钮，不能停在“生成中”
+      setStatus('✅ AI 动画已就绪！');
+      return true;
+    }
+    if (state === 'verification_required') {
+      // 孤立旧片：需要用户 POST 触发补检，不能一直等一个不存在的任务。
+      videoState = 'failed';
+      videoReason = s.reason || '动画待补检';
+      updateVideoButton(pid);
+      setStatus('⚠️ 动画需要补检，可以点「重试动画」');
+      return true;                    // 停止空转轮询
+    }
+    videoState = state;
+    videoReason = s.reason || '';
+    updateVideoButton(pid);
+    if (state === 'unsupported') {
+      setStatus('📖 ' + (videoReason || '这一页更适合静态阅读，已保留配音'));
+      return true;                    // 终态，停止轮询
+    }
+    if (state === 'failed') {
+      setStatus('⚠️ 动画这次没画成，可以点「重试动画」');
+      return true;                    // 等用户显式重试，不再空转
+    }
+    return false;
+  };
+
+  const schedule = () => {
+    if (!still()) return;
+    mediaTicks += 1;
+    const slow = videoState === 'queued' || videoState === 'running'
+                 || videoState === 'verifying';
+    const interval = slow ? 5000 : 2500;   // 生成中 5s，空档 2.5s
+    const maxTicks = slow ? 240 : 120;     // 最长约 20 分钟 / 5 分钟
+    if (mediaTicks > maxTicks) {
+      // F08：轮询超时只代表本客户端不再自动查，后台任务可能仍在跑；
+      // 恢复按钮让用户能重新查询（POST 会复用后端任务，不会重复提交）。
+      videoState = 'idle';
+      videoReason = '动画仍在后台生成，可再查一次';
+      updateVideoButton(pid);
+      setStatus('⚠️ 动画还在生成，可以先听故事；点「生成动画」可再查一次');
+      return;
+    }
+    if (mediaTicks % 8 === 0) setStatus('🎬 动画生成中…可以先听故事', true);
+    mediaTimer = setTimeout(tick, interval);
+  };
+
+  const tick = async () => {
+    if (!still()) return;
+    const controller = new AbortController();
+    mediaAbort = controller;
+    try {
+      const resp = await fetch(`${API}/api/status/${pid}`,
+                               { signal: controller.signal });
+      if (!still()) return;
+      if (!resp.ok) { schedule(); return; }
+      const s = await resp.json();
+      if (!still()) return;
+      if (applyState(s)) return;
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+      // 网络抖动：保留当前状态，下一轮继续
+    } finally {
+      if (mediaAbort === controller) mediaAbort = null;
+    }
+    schedule();
+  };
+
+  tick();
+}
+
+/* ==================== 播放故事 ==================== */
+/* B04：唯一旁白所有者。有声成片由 video 播放，静态降级才由 audio 播 WAV；
+   切换所有者时先停旧的，避免“视频 TTS + 独立 WAV”双读。 */
+let narrationOwner = '';
+// 浏览器拦掉“无用户手势的带声音自动播放”时置真：下一次点画面＝开始播放，
+// 而不是被当成“点对象”返回“这里没有可识别的对象”。
+let videoNeedsTap = false;
+let ttsStreamToken = 0;
+let ttsStreamQueue = [];
+let ttsStreamPlaying = false;
+let ttsStreamCurrent = null;
+
+function stopNarration(exceptOwner = '') {
+  if (exceptOwner !== 'audio') {
+    try { $('audioPlayer').pause(); } catch (e) {}
+  }
+  if (exceptOwner !== 'video') {
+    try { $('videoPlayer').pause(); } catch (e) {}
+  }
+  stopTtsStream();
+  if (exceptOwner) narrationOwner = exceptOwner;
+}
+
+$('playStoryBtn').onclick = async () => {
+  if (!currentPageId) {
+    // 整书模式：点过的画面会暂停，这个按钮就是“继续播放”的可见入口，
+    // 不再静默返回（之前点了没反应，孩子只能靠说话“继续”）。
+    if (currentBookVideoId) {
+      const v = $('videoPlayer');
+      videoNeedsTap = false;
+      clearClarifyChips();
+      stopNarration('video');
+      v.play().catch(() => {});
+    }
+    return;
+  }
+  const version = pageVersion, pid = currentPageId;
+  const still = () => version === pageVersion && pid === currentPageId;
+  try {
+    const resp = await fetch(`${API}/api/status/${pid}`);
+    if (!still()) return;
+    if (!resp.ok) { setStatus('这一页还没准备好，稍等一下'); return; }
+    const s = await resp.json();
+    if (!still()) return;
+    const v = $('videoPlayer');
+    if (s.video_ready && v.src) {
+      // 有声成片优先：停掉独立 WAV，只让 video 出声。
+      stopNarration('video');
+      v.muted = false;
+      v.play().catch(() => {});
+      return;
+    }
+    if (s.audio_path) {
+      stopNarration('audio');
+      $('audioPlayer').src = s.audio_path;
+      const p = $('audioPlayer').play();
+      if (p && p.catch) p.catch(() => {});
+      return;
+    }
+    if (v.src) {
+      stopNarration('video');
+      v.muted = false;
+      v.play().catch(() => {});
+    }
+  } catch (e) {
+    if (e.name !== 'AbortError' && still()) setStatus('播放失败：' + e.message);
+  }
+};
+
+/* 只有确认是当前页面版本时才允许换片；TTS 降级 URL 永远不交给视频元素。 */
+function applyVideo(url, version = pageVersion, pid = currentPageId) {
+  if (!url || version !== pageVersion || pid !== currentPageId) return false;
+  if (/\.wav(\?|$)/i.test(String(url))) return false;
+  stopNarration('video');           // B04：切到成片前停掉降级旁白
+  const video = $('videoPlayer');
+  video.src = url;
+  video.muted = false;              // 成片自带受控 TTS，网页播放要出声
+  clearVideoBox();
+  clearClarifyChips();
+  startVideoFrameTracking();
+  video.style.display = 'block';
+  $('videoPlaceholder').style.display = 'none';
+  $('videoBadge').classList.add('show');
+  if (badgeTimer) clearTimeout(badgeTimer);
+  badgeTimer = setTimeout(() => {
+    if (version === pageVersion) $('videoBadge').classList.remove('show');
+    badgeTimer = null;
+  }, 3000);
+  syncPlayButton();
+  videoNeedsTap = false;
+  video.play().catch(() => {});
+  updatePlayUI();
+  return true;
+}
+
+function playAudioUrl(url, version, pid) {
+  if (!url || version !== pageVersion || pid !== currentPageId) return;
+  stopNarration('audio');           // B04：WAV 降级时停掉视频声
+  $('audioPlayer').src = url;
+  $('audioPlayer').play().catch(() => {});
+}
+
+/* 分句流式 TTS：边收 NDJSON 边排队播放，首句合成完就出声。 */
+function stopTtsStream() {
+  ttsStreamToken += 1;
+  ttsStreamQueue = [];
+  ttsStreamPlaying = false;
+  if (ttsStreamCurrent) {
+    try { ttsStreamCurrent.pause(); } catch (e) {}
+    ttsStreamCurrent = null;
+  }
+}
+
+async function playTtsStream(text, language, onFirst) {
+  const token = ++ttsStreamToken;
+  if (ttsStreamCurrent) {
+    try { ttsStreamCurrent.pause(); } catch (e) {}
+  }
+  ttsStreamQueue = [];
+  ttsStreamPlaying = false;
+  ttsStreamCurrent = null;
+  let firstPlayed = false;
+  const playNext = () => {
+    if (ttsStreamPlaying || token !== ttsStreamToken) return;
+    const item = ttsStreamQueue.shift();
+    if (!item) return;
+    ttsStreamPlaying = true;
+    const a = new Audio(item.url);
+    ttsStreamCurrent = a;
+    const done = () => {
+      if (ttsStreamCurrent === a) ttsStreamCurrent = null;
+      if (token !== ttsStreamToken) return;
+      ttsStreamPlaying = false;
+      playNext();
+    };
+    a.onended = done;
+    a.onerror = done;
+    a.play().then(() => {
+      if (!firstPlayed && token === ttsStreamToken) {
+        firstPlayed = true;
+        if (onFirst) onFirst(a);
+      }
+    }).catch(done);
+  };
+  const form = new FormData();
+  form.append('text', text);
+  form.append('language', language || '');
+  try {
+    const resp = await fetch(`${API}/api/tts/stream`, { method: 'POST', body: form });
+    if (!resp.ok || !resp.body) throw new Error(`TTS 流 ${resp.status}`);
+    const reader = resp.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    const takeLine = line => {
+      if (!line.trim()) return;
+      let obj = null;
+      try { obj = JSON.parse(line); } catch (e) { return; }
+      if (obj && obj.url && token === ttsStreamToken) {
+        ttsStreamQueue.push({ url: obj.url });
+        playNext();
+      }
+    };
+    while (true) {
+      const { value, done } = await reader.read();
+      if (token !== ttsStreamToken) { try { reader.cancel(); } catch (e) {} break; }
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        takeLine(buf.slice(0, i));
+        buf = buf.slice(i + 1);
+      }
+    }
+    takeLine(buf);
+  } catch (e) {
+    if (token === ttsStreamToken) setStatus('语音播放失败：' + e.message);
+  }
+}
+
+/* ==================== C06：播放中点击 / 动作执行 ==================== */
+function videoDisplayRect() {
+  const v = $('videoPlayer');
+  const stage = v.parentElement;
+  const cw = stage.clientWidth || 0, ch = stage.clientHeight || 0;
+  const vw = v.videoWidth || 16, vh = v.videoHeight || 9;
+  if (!cw || !ch) return null;
+  const scale = Math.min(cw / vw, ch / vh);
+  const w = vw * scale, h = vh * scale;
+  return { left: (cw - w) / 2, top: (ch - h) / 2, width: w, height: h,
+           cw, ch };
+}
+
+function clearVideoBox() {
+  const c = $('videoOverlay');
+  if (!c) return;
+  const ctx = c.getContext && c.getContext('2d');
+  if (!ctx || typeof ctx.clearRect !== 'function') return;
+  ctx.clearRect(0, 0, c.width || 0, c.height || 0);
+}
+
+function drawVideoBoxes(items) {
+  const c = $('videoOverlay');
+  if (!c) return;
+  const r = videoDisplayRect();
+  if (!r) return;
+  const dpr = window.devicePixelRatio || 1;
+  c.width = Math.round(r.cw * dpr);
+  c.height = Math.round(r.ch * dpr);
+  c.style.width = r.cw + 'px';
+  c.style.height = r.ch + 'px';
+  const ctx = c.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, r.cw, r.ch);
+  // 多目标一起画：清屏只做一次，循环里只描边，否则后一个框会擦掉前一个。
+  for (const it of (items || [])) {
+    const box = (it && it.box_xywh_norm) || [];
+    if (box.length < 4) continue;
+    const label = String((it && it.label) || '');
+    const x = r.left + box[0] * r.width;
+    const y = r.top + box[1] * r.height;
+    const w = box[2] * r.width, h = box[3] * r.height;
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x, y, w, h);
+    if (label) {
+      ctx.font = '16px sans-serif';
+      const tw = ctx.measureText(label).width;
+      ctx.fillStyle = 'rgba(0,0,0,.65)';
+      ctx.fillRect(x, Math.max(0, y - 24), tw + 12, 22);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(label, x + 6, Math.max(16, y - 8));
+    }
+  }
+}
+
+function drawVideoBox(box, label = '') {
+  drawVideoBoxes(box && box.length >= 4
+    ? [{ box_xywh_norm: box, label }] : []);
+}
+
+function clearClarifyChips() {
+  const box = $('clarifyChips');
+  if (box) { box.innerHTML = ''; box.style.display = 'none'; }
+}
+
+function showClarifyChips(options) {
+  const box = $('clarifyChips');
+  if (!box || !options || !options.length) return;
+  box.innerHTML = '';
+  options.slice(0, 2).forEach((opt) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = String((opt && opt.label) || '');
+    b.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      clearClarifyChips();
+      // 直接报出名字，比“第二个”更稳（也能被语音说中）。
+      askFromChip(String((opt && opt.label) || ''));
+    };
+    box.appendChild(b);
+  });
+  box.style.display = 'flex';
+}
+
+/* 候选按钮按当前模式走整书或单页的文字提问入口。 */
+function askFromChip(label) {
+  if (!label) return;
+  if (currentBookVideoId) { sendBookText(label); return; }
+  sendPageText(label);
+}
+
+/* 播放/暂停按钮 + 进度条：点画面仍是“点对象”，这里只负责看和拖。 */
+function updatePlayUI() {
+  const v = $('videoPlayer');
+  const icon = $('videoPlayIcon');
+  const fill = $('videoProgressFill');
+  const toggle = $('videoPlayToggle');
+  const bar = $('videoProgress');
+  const has = !!(v && v.src);
+  if (toggle) toggle.classList.toggle('show', has);
+  if (bar) bar.classList.toggle('show', has);
+  if (icon) icon.textContent = (v && !v.paused) ? '❚❚' : '▶';
+  if (fill && v && Number.isFinite(v.duration) && v.duration > 0) {
+    fill.style.width = `${Math.min(100, (v.currentTime / v.duration) * 100)}%`;
+  }
+}
+
+$('videoPlayToggle').onclick = (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  const v = $('videoPlayer');
+  if (!v || !v.src) return;
+  if (v.paused) {
+    clearClarifyChips();
+    stopNarration('video');
+    v.play().catch(() => {});
+  } else {
+    v.pause();
+  }
+};
+
+function seekFromProgress(e) {
+  const v = $('videoPlayer');
+  const bar = $('videoProgress');
+  if (!v || !bar || !v.src
+      || !Number.isFinite(v.duration) || v.duration <= 0) return;
+  const r = bar.getBoundingClientRect();
+  const ratio = Math.min(1, Math.max(0, (e.clientX - r.left) / (r.width || 1)));
+  v.currentTime = ratio * v.duration;
+  updatePlayUI();
+}
+
+// 按下即定位，并支持按住拖动（标题写着“拖动”，就得真的能拖）。
+$('videoProgress').addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  seekFromProgress(e);
+  const move = (ev) => seekFromProgress(ev);
+  // 指针被系统取消（触摸被浏览器接管、窗口失焦）时也要收尾，否则监听器
+  // 留在 window 上，之后鼠标移动会继续拖动进度条。
+  const end = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', end);
+    window.removeEventListener('pointercancel', end);
+    window.removeEventListener('blur', end);
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
+  window.addEventListener('blur', end);
+});
+
+['play', 'pause', 'timeupdate', 'loadedmetadata', 'ended', 'seeking']
+  .forEach(ev => $('videoPlayer').addEventListener(ev, updatePlayUI));
+
+function startVideoFrameTracking() {
+  const v = $('videoPlayer');
+  if (!v) return;
+  if (v.requestVideoFrameCallback) {
+    const cb = (now, meta) => {
+      videoFrameMs = Math.round((meta.mediaTime || 0) * 1000);
+      if (!v.paused) v.requestVideoFrameCallback(cb);
+    };
+    v.requestVideoFrameCallback(cb);
+  } else {
+    v.ontimeupdate = () => { videoFrameMs = Math.round(v.currentTime * 1000); };
+  }
+}
+
+async function executeActions(actions, epoch, txn) {
+  const v = $('videoPlayer');
+  if (!actions || !actions.length || !v.src) return;
+  for (const a of actions) {
+    if (epoch !== qaEpoch) return;     // 新交互/换页，旧动作停止
+    if (a.type === 'pause') {
+      v.pause();
+    } else if (a.type === 'seek') {
+      const t = Math.max(0, (a.time_ms || 0) / 1000);
+      v.currentTime = t;
+      await new Promise(resolve => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          v.removeEventListener('seeked', finish);
+          resolve();
+        };
+        v.addEventListener('seeked', finish);
+        setTimeout(finish, 600);
+      });
+      videoFrameMs = Math.round((a.time_ms || 0));
+    } else if (a.type === 'highlight_entity' || a.type === 'highlight_text') {
+      // 标签优先用中文名：以前回落到 entity_id，画面顶上会出现“ent:积木”。
+      drawVideoBox(a.box_xywh_norm || [], a.label || a.text || a.name || '');
+    } else if (a.type === 'highlight_many') {
+      drawVideoBoxes((a.boxes || []).slice(0, 6));
+    } else if (a.type === 'rate') {
+      // “慢一点/快一点”：按当前倍速相对调整，保留孩子已经选过的速度。
+      const cur = Number(v.playbackRate) || 1;
+      v.playbackRate = Math.min(2, Math.max(0.5, cur * (a.factor || 1)));
+    } else if (a.type === 'volume') {
+      // “大声点/小声点/静音”：相对调整音量；调大时顺手解除静音。
+      const cur = typeof a.volume === 'number' ? a.volume
+                                               : (Number(v.volume) || 0) + (a.delta || 0);
+      v.volume = Math.min(1, Math.max(0, cur));
+      v.muted = v.volume <= 0;
+    } else if (a.type === 'stop') {
+      // 说“别放了”时，上一句讲解也不该继续响。
+      clearClarifyChips();
+      stopNarration('');
+      v.pause();
+      if (Number.isFinite(v.duration)) v.currentTime = v.duration;
+    } else if (a.type === 'play') {
+      if ((a.resume_policy || 'resume') !== 'locate_and_highlight') {
+        clearClarifyChips();
+        stopNarration('video');         // 故事接上，上一句回答让位
+        videoNeedsTap = false;
+        // “结束播放”停在片尾，这时说“继续”要从头放，而不是原地结束。
+        if (v.ended || (Number.isFinite(v.duration) && v.duration > 0
+            && v.currentTime >= v.duration - 0.2)) {
+          v.currentTime = 0;
+        }
+        v.play().catch(() => {});
+      }
+    }
+  }
+}
+
+// 继续播放或手动拖动进度时清掉上一次的框，避免高亮框停在旧位置挡画面。
+$('videoPlayer').addEventListener('play', clearVideoBox);
+$('videoPlayer').addEventListener('seeking', clearVideoBox);
+
+$('videoPlayer').addEventListener('pointerdown', async (e) => {
+  const v = $('videoPlayer');
+  if (!v.src || (!currentPageId && !currentBookVideoId)) return;
+  e.preventDefault();
+  const r = videoDisplayRect();
+  if (!r) return;
+  const stage = v.parentElement;
+  const sr = stage.getBoundingClientRect ? stage.getBoundingClientRect()
+                                         : { left: 0, top: 0 };
+  const px = e.clientX - sr.left, py = e.clientY - sr.top;
+  // 点在黑边上不算“点画面”：之前会先暂停再静默返回，看起来像播放器卡住。
+  if (px < r.left || px > r.left + r.width
+      || py < r.top || py > r.top + r.height) return;
+  if (videoNeedsTap) {                  // 首次点画面：这是在授权播放，不是点对象
+    videoNeedsTap = false;
+    v.play().catch(() => {});
+    setStatus('▶️ 播放中');
+    return;
+  }
+  clearClarifyChips();                  // 点新位置＝放弃上一轮候选
+  v.pause();                            // 点在画面上才立即暂停，不先等网络
+  const nx = (px - r.left) / r.width;
+  const ny = (py - r.top) / r.height;
+  lastVideoPoint = { x: nx, y: ny, frameMs: Math.round(videoFrameMs || v.currentTime * 1000), t: Date.now() };
+  const frameMs = Math.round(videoFrameMs || v.currentTime * 1000);
+  const version = pageVersion, pid = currentPageId, epoch = ++qaEpoch;
+  const bookVid = currentBookVideoId;
+  const still = () => epoch === qaEpoch && version === pageVersion
+                     && pid === currentPageId && bookVid === currentBookVideoId;
+  setStatus('🎯 正在识别你点的位置…', true);
+  try {
+    const form = new FormData();
+    form.append('frame_time_ms', frameMs);
+    form.append('x', nx);
+    form.append('y', ny);
+    form.append('session_id', bookSessionId);
+    const endpoint = currentBookVideoId
+      ? `${API}/api/videos/${encodeURIComponent(currentBookVideoId)}/touch`
+      : `${API}/api/page/${pid}/video/touch`;
+    const resp = await fetch(endpoint, { method: 'POST', body: form });
+    if (!still()) return;
+    let data = {};
+    try { data = await resp.json(); } catch (err) {}
+    if (!still()) return;
+    if (!resp.ok) throw new Error(data.detail || `服务返回 ${resp.status}`);
+    if (!data.matched) {
+      setStatus('这里没有可识别的对象，再点点看？');
+      return;
+    }
+    // 点新目标先停掉上一句讲解，避免两段声音叠在一起。
+    stopNarration(data.audio_url ? 'audio' : '');
+    drawVideoBox(data.box_xywh_norm || [], data.name || '');
+    setStatus(`🎯 ${data.name}：${data.description || ''}`);
+    if (data.audio_url && still()) {
+      stopNarration('audio');
+      $('audioPlayer').src = data.audio_url;
+      $('audioPlayer').play().catch(() => {});
+    }
+  } catch (err) {
+    if (still()) setStatus('点击识别失败：' + err.message);
+  }
+});
+
+$('regenVideoBtn').onclick = async () => {
+  if (typeof featureEnabled === 'function' && !featureEnabled('imagine_studio')) {
+    showToast('想象创作包已关闭，可在“功能包”里开启');
+    return;
+  }
+  if (projectorFollowing()) {
+    showToast('跟随投影端时不生成动画；点顶部“同步”可切到独立模式');
+    return;
+  }
+  if (!currentPageId) return;
+  // 锁住当前页面版本：请求返回/失败/超时都不能改到新页面的按钮（R12/R13）。
+  const version = pageVersion, pid = currentPageId;
+  const still = () => version === pageVersion && pid === currentPageId;
+  setStatus('🎨 正在安排这一页的动画…', true);
+  // F08：POST 发出即进入提交态，防止返回前重复点击（后端另有同页互斥）。
+  const rerender = videoState === 'ready';
+  videoState = 'running';
+  videoReason = '';
+  updateVideoButton(pid);
+  try {
+    // B06：ready 时按钮语义是“重新生成” → 走 rerender 端点，产生新 render_id；
+    // idle/failed 仍走查询/重试入口，不会把“查询现状”误当成重做。
+    const endpoint = rerender
+      ? `${API}/api/page/${encodeURIComponent(pid)}/video/rerender`
+      : `${API}/api/page/${encodeURIComponent(pid)}/video`;
+    const body = new FormData();
+    body.append('idempotency_key',
+                `rr_${pid}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+    const resp = await fetch(endpoint, { method: 'POST', body });
+    let data = {};
+    try { data = await resp.json(); } catch (e) {}
+    if (!still()) return;
+    if (!resp.ok) throw new Error(data.detail || `服务返回 ${resp.status}`);
+
+    if (data.pending) {
+      videoState = data.state || 'queued';
+      videoReason = data.reason || '';
+      updateVideoButton(pid);
+      setStatus('🎨 动画正在后台画，先听故事吧');
+      playAudioUrl(data.audio_url || (data.url && /\.wav(\?|$)/i.test(data.url)
+                                      ? data.url : ''), version, pid);
+      startMediaPolling(version, pid);
+      return;
+    }
+    if (data.state === 'unsupported') {
+      videoState = 'unsupported';
+      videoReason = data.reason || '';
+      updateVideoButton(pid);
+      setStatus('📖 ' + (videoReason || '这一页更适合静态阅读，已为你保留配音'));
+      playAudioUrl(data.audio_url || data.url, version, pid);
+      return;
+    }
+    if (data.degraded) {
+      videoState = data.retryable === false ? 'unsupported' : 'failed';
+      videoReason = data.reason || '';
+      updateVideoButton(pid);
+      setStatus(videoState === 'unsupported'
+        ? '📖 ' + (videoReason || '这一页更适合静态阅读，已为你保留配音')
+        : '⚠️ 动画暂时做不了，可以稍后点「重试动画」');
+      playAudioUrl(data.audio_url || data.url, version, pid);
+      return;
+    }
+    // 只有带视频路径/视频 URL 才算就绪；降级返回的 WAV 不能当视频播放。
+    // F07：优先使用契约里的 /outputs URL，绝不把服务器本地磁盘路径交给 video。
+    const videoUrl = pickVideoUrl(data);
+    if (videoUrl && applyVideo(videoUrl, version, pid)) {
+      videoState = 'ready';
+      updateVideoButton(pid);
+      setStatus('✅ AI 动画已就绪');
+      return;
+    }
+    startMediaPolling(version, pid);
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    if (still()) {
+      videoState = 'failed';
+      setStatus('重试失败：' + e.message + '，可以再点一次');
+    }
+  } finally {
+    if (still()) updateVideoButton(pid);
+  }
+};
+
+/* 兼容旧调用名：后台渲染轮询也走同一个受控轮询器。 */
+function pollVideoStatus(pid, version = pageVersion) {
+  if (pid !== currentPageId) return;
+  startMediaPolling(version, pid);
+}
+
+/* ==================== C02：整本 PDF → 整书视频 ==================== */
+let currentBookId = '';
+let currentBookVideoId = '';
+let bookGenerating = false;
+let lastVideoPoint = null;   // 最近一次点击的成片归一化坐标，供“这个/那个”指代
+let bookPollTimer = null;
+// C09：视频交互也进同一会话历史（指代“这句话/它”需要上一轮）。
+let bookSessionId = 'web_' + Math.random().toString(36).slice(2, 10);
+
+$('bookImportBtn').onclick = async () => {
+  if (projectorFollowing()) {
+    showToast('跟随投影端时不导入绘本；点顶部“同步”可切到独立模式');
+    return;
+  }
+  const f = $('bookPdf').files && $('bookPdf').files[0];
+  if (!f) { showToast('先选择一个 PDF 绘本'); return; }
+  setStatus('📚 正在导入整本 PDF（逐页渲染/提取全文）…', true);
+  const form = new FormData();
+  form.append('file', f, f.name);
+  form.append('language', 'auto');
+  try {
+    const resp = await fetch(`${API}/api/books/import`, { method: 'POST', body: form });
+    let data = {};
+    try { data = await resp.json(); } catch (e) {}
+    if (!resp.ok) throw new Error(data.detail || `服务返回 ${resp.status}`);
+    currentBookId = data.book_id;
+    $('bookGenerateBtn').disabled = false;
+    $('bookJobText').textContent =
+      `《${data.title}》${data.page_count} 页（正文 ${data.body_page_count}）`;
+    setStatus(`📚 已导入《${data.title}》，可以生成整书视频`);
+  } catch (e) {
+    setStatus('导入失败：' + e.message);
+    showToast('导入失败：' + e.message);
+  }
+};
+
+$('bookGenerateBtn').onclick = async () => {
+  if (!currentBookId) return;
+  if (typeof featureEnabled === 'function' && !featureEnabled('imagine_studio')) {
+    showToast('想象创作包已关闭，可在“功能包”里开启');
+    return;
+  }
+  if (projectorFollowing()) {
+    showToast('跟随投影端时不生成整书视频；点顶部“同步”可切到独立模式');
+    return;
+  }
+  bookGenerating = true;
+  $('bookGenerateBtn').disabled = true;
+  $('bookJobText').textContent = '正在启动整书生成…';
+  const form = new FormData();
+  form.append('idempotency_key',
+              `gen_${currentBookId}_${Date.now()}`);
+  try {
+    const resp = await fetch(
+      `${API}/api/books/${encodeURIComponent(currentBookId)}/generate`,
+      { method: 'POST', body: form });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || `服务返回 ${resp.status}`);
+    pollBookJob(data.job_id);
+  } catch (e) {
+    bookGenerating = false;
+    $('bookGenerateBtn').disabled = false;
+    setStatus('整书生成失败：' + e.message);
+  }
+};
+
+async function pollBookJob(jobId) {
+  if (bookPollTimer) { clearTimeout(bookPollTimer); bookPollTimer = null; }
+  try {
+    const resp = await fetch(`${API}/api/jobs/${encodeURIComponent(jobId)}`);
+    const job = await resp.json();
+    if (!resp.ok) throw new Error(job.detail || `服务返回 ${resp.status}`);
+    const pct = Math.round((job.progress || 0) * 100);
+    $('bookJobText').textContent = `${job.stage || job.state} ${pct}%`;
+    setStatus(`📚 整书生成：${job.stage || job.state} ${pct}%`);
+    if (job.state === 'ready') {
+      const r = await fetch(`${API}/api/books/${encodeURIComponent(currentBookId)}/video`);
+      const rec = await r.json();
+      if (r.ok && rec.state === 'ready') {
+        bookGenerating = false;
+        loadBookVideo(rec);
+        $('bookJobText').textContent = '整书视频已就绪';
+        return;
+      }
+    }
+    if (job.state === 'failed' || job.state === 'incomplete') {
+      bookGenerating = false;
+      $('bookGenerateBtn').disabled = false;
+      $('bookJobText').textContent = `未完成：${job.state}`;
+      setStatus(`⚠️ 整书生成未完成：${job.state}，可查看任务详情后重试`);
+      return;
+    }
+    bookPollTimer = setTimeout(() => pollBookJob(jobId), 2000);
+  } catch (e) {
+    $('bookJobText').textContent = '轮询失败：' + e.message;
+    bookPollTimer = setTimeout(() => pollBookJob(jobId), 5000);
+  }
+}
+
+function loadBookVideo(rec) {
+  currentBookVideoId = rec.video_id || '';
+  lastVideoPoint = null;
+  currentPageId = null;             // 整书模式下页级按钮/问答不假装有效
+  pageVersion += 1;
+  stopMediaPolling();
+  invalidateQA();
+  clearClarifyChips();
+  stopNarration('video');
+  const v = $('videoPlayer');
+  v.src = rec.video_url;
+  v.muted = false;
+  v.style.display = 'block';
+  $('videoPlaceholder').style.display = 'none';
+  $('videoBadge').classList.add('show');
+  syncPlayButton();   // 整书模式也能用这个按钮继续播放（投影端跟随时保持禁用）
+  startVideoFrameTracking();
+  videoNeedsTap = false;
+  v.play().catch(() => {
+    // 整书视频是在轮询回调里才就绪的，不属于用户手势，带声音播放常被拦截。
+    videoNeedsTap = true;
+    setStatus('▶️ 点一下画面开始播放');
+  });
+  updatePlayUI();
+  setStatus('✅ 整书视频已就绪，可直接点画面或说话提问');
+  // 基线延时统计不计冷启动：视频就绪后先把 ASR/TTS 预热好。
+  fetch(`${API}/api/warmup`, { method: 'POST' }).catch(() => {});
+}
+
+async function sendBookAudio(blob) {
+  const version = pageVersion, vid = currentBookVideoId, epoch = ++qaEpoch;
+  const t0 = Date.now();
+  const still = () => epoch === qaEpoch && version === pageVersion
+                     && vid === currentBookVideoId;
+  if (qaAbort) { try { qaAbort.abort(); } catch (e) {} }
+  const controller = new AbortController();
+  qaAbort = controller;
+  setStatus('🎤 识别语音中...', true);
+  const form = new FormData();
+  appendQuestionAudio(form, blob);
+  form.append('frame_time_ms', Math.round(videoFrameMs || 0));
+  form.append('interaction_epoch', String(epoch));
+  form.append('session_id', bookSessionId);
+  form.append('language', '');   // 服务端按问题文本判语言，跨语言也答对
+  form.append('stream_audio', '1');
+  if (lastVideoPoint && Date.now() - (lastVideoPoint.t || 0) < 30000) {
+    form.append('x', String(lastVideoPoint.x));
+    form.append('y', String(lastVideoPoint.y));
+  }
+  try {
+    const resp = await fetch(
+      `${API}/api/videos/${encodeURIComponent(vid)}/interact`,
+      { method: 'POST', body: form, signal: controller.signal });
+    if (!still()) return;
+    let data = {};
+    try { data = await resp.json(); } catch (e) {}
+    if (!still()) return;
+    if (!resp.ok) throw new Error(data.detail || `服务返回 ${resp.status}`);
+    applyBookAnswer(data, t0, epoch, still);
+  } catch (e) {
+    if (e.name !== 'AbortError' && still()) setStatus('整书提问失败：' + e.message);
+  } finally {
+    if (qaAbort === controller) qaAbort = null;
+  }
+}
+
+/* 语音与文字问答共用：文字/动作/TTS 的执行顺序必须完全一致。 */
+function applyBookAnswer(data, t0, epoch, still) {
+  setStatus(`💬 「${data.query || ''}」→ ${data.answer || ''}`);
+  if (data.clarify && data.clarify.options && data.clarify.options.length) {
+    showClarifyChips(data.clarify.options);
+  } else {
+    clearClarifyChips();
+  }
+  if (data.actions && data.actions.length) {
+    executeActions(data.actions, epoch, data.action_transaction_id);
+  }
+  if (data.tts_stream && still()) {
+    stopNarration('audio');
+    playTtsStream(data.tts_stream.text, data.tts_stream.language,
+                  a => reportFirstAudio(t0, data, epoch, a));
+  } else if (data.audio_url && still()) {
+    stopNarration('audio');
+    $('audioPlayer').src = data.audio_url;
+    $('audioPlayer').play().catch(() => {});
+    reportFirstAudio(t0, data, epoch);
+  }
+}
+
+/* 点澄清候选时走文字提问：不依赖麦克风，也不必再说一遍。 */
+async function sendBookText(text) {
+  const q = String(text || '').trim();
+  const vid = currentBookVideoId;
+  if (!q || !vid) return;
+  const version = pageVersion, epoch = ++qaEpoch;
+  const t0 = Date.now();
+  const still = () => epoch === qaEpoch && version === pageVersion
+                     && vid === currentBookVideoId;
+  if (qaAbort) { try { qaAbort.abort(); } catch (e) {} }
+  const controller = new AbortController();
+  qaAbort = controller;
+  const v = $('videoPlayer');
+  if (v && v.src && !v.paused) { try { v.pause(); } catch (e) {} }
+  const form = new FormData();
+  form.append('text', q);
+  form.append('frame_time_ms', Math.round(videoFrameMs || 0));
+  form.append('interaction_epoch', String(epoch));
+  form.append('session_id', bookSessionId);
+  form.append('stream_audio', '1');
+  try {
+    const resp = await fetch(
+      `${API}/api/videos/${encodeURIComponent(vid)}/interact`,
+      { method: 'POST', body: form, signal: controller.signal });
+    if (!still()) return;
+    let data = {};
+    try { data = await resp.json(); } catch (e) {}
+    if (!still()) return;
+    if (!resp.ok) throw new Error(data.detail || `服务返回 ${resp.status}`);
+    applyBookAnswer(data, t0, epoch, still);
+  } catch (e) {
+    if (e.name !== 'AbortError' && still()) setStatus('提问失败：' + e.message);
+  } finally {
+    if (qaAbort === controller) qaAbort = null;
+  }
+}
+
+/* 单页模式的文字提问：候选按钮用，不需要 ASR 令牌。 */
+async function sendPageText(text) {
+  const q = String(text || '').trim();
+  const pid = currentPageId;
+  if (!q || !pid) return;
+  const version = pageVersion, epoch = ++qaEpoch;
+  const t0 = Date.now();
+  const still = () => epoch === qaEpoch && version === pageVersion
+                     && pid === currentPageId;
+  if (qaAbort) { try { qaAbort.abort(); } catch (e) {} }
+  const controller = new AbortController();
+  qaAbort = controller;
+  const v = $('videoPlayer');
+  if (v && v.src && !v.paused) { try { v.pause(); } catch (e) {} }
+  const form = new FormData();
+  form.append('text', q);
+  form.append('frame_time_ms', Math.round(videoFrameMs || 0));
+  form.append('session_id', bookSessionId || 'default');
+  try {
+    const resp = await fetch(`${API}/api/page/${encodeURIComponent(pid)}/ask`,
+      { method: 'POST', body: form, signal: controller.signal });
+    if (!still()) return;
+    let data = {};
+    try { data = await resp.json(); } catch (e) {}
+    if (!still()) return;
+    if (!resp.ok) throw new Error(data.detail || `服务返回 ${resp.status}`);
+    setStatus(`💬 「${data.query || ''}」→ ${data.answer || ''}`);
+    if (data.clarify && data.clarify.options && data.clarify.options.length) {
+      showClarifyChips(data.clarify.options);
+    } else {
+      clearClarifyChips();
+    }
+    if (data.actions && data.actions.length) {
+      executeActions(data.actions, epoch, data.action_transaction_id);
+    }
+    const qaSrc = data.url || (data.audio_url || '');
+    if (qaSrc && still()) {
+      stopNarration('audio');
+      $('audioPlayer').src = qaSrc;
+      $('audioPlayer').play().catch(() => {});
+      reportFirstAudio(t0, data, epoch);
+    }
+  } catch (e) {
+    if (e.name !== 'AbortError' && still()) setStatus('提问失败：' + e.message);
+  } finally {
+    if (qaAbort === controller) qaAbort = null;
+  }
+}
+
+/* ==================== 语音提问 ==================== */
+function releaseMic(recording) {
+  if (!recording.stream) return;
+  recording.stream.getTracks().forEach(track => track.stop());
+  recording.stream = null;
+}
+
+function stopVoiceRecording(discard = false) {
+  const recording = voiceRecording;
+  if (!recording) return;
+  if (discard || !recording.recorder) voiceRecording = null;
+  $('micBtn').classList.remove('recording');
+  try {
+    if (recording.recorder?.state === 'recording') recording.recorder.stop();
+  } finally {
+    releaseMic(recording);
+  }
+}
+
+window.addEventListener('pagehide', () => stopVoiceRecording(true));
+
+$('micBtn').onclick = async () => {
+  if (voiceRecording) { stopVoiceRecording(); return; }
+  if (!currentPageId && !currentBookVideoId) {
+    showToast('请先识别书页或生成整书视频'); return;
+  }
+  const version = pageVersion, pid = currentPageId, vid = currentBookVideoId;
+  const recording = { stream: null, recorder: null };
+  const current = () => voiceRecording === recording && pageVersion === version
+                     && currentPageId === pid && currentBookVideoId === vid;
+  const chunks = [];
+  voiceRecording = recording;
+  try {
+    recording.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (!current()) { releaseMic(recording); return; }
+    const recorder = new MediaRecorder(recording.stream);
+    recording.recorder = recorder;
+    recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    recorder.onstop = () => {
+      const submit = current();
+      releaseMic(recording);
+      if (voiceRecording === recording) {
+        voiceRecording = null;
+        $('micBtn').classList.remove('recording');
+      }
+      if (submit && chunks.length) {
+        const blob = new Blob(chunks, { type: recorder.mimeType || chunks[0].type });
+        sendAudio(blob);
+      }
+    };
+    recorder.onerror = () => {
+      if (current()) {
+        stopVoiceRecording(true);
+        showToast('录音失败，请再试一次');
+      }
+    };
+    clearClarifyChips();
+    const v = $('videoPlayer');
+    if (v && v.src && !v.paused) { try { v.pause(); } catch (e) {} }
+    recorder.start();
+    $('micBtn').classList.add('recording');
+  } catch (err) {
+    releaseMic(recording);
+    if (voiceRecording === recording) {
+      voiceRecording = null;
+      showToast('无法访问麦克风');
+    }
+  }
+};
+
+function appendQuestionAudio(form, blob) {
+  const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm';
+  form.append('audio', blob, 'q.' + ext);
+}
+
+function reportFirstAudio(t0, data, epoch, el) {
+  const a = el || $('audioPlayer');
+  if (!a || !a.addEventListener) return;
+  const send = () => {
+    try { a.removeEventListener('playing', onPlay); } catch (e) {}
+    if (epoch !== qaEpoch) return;
+    const form = new FormData();
+    form.append('session_id', currentBookVideoId ? bookSessionId : 'web');
+    form.append('event', 'client_audio_first_sample');
+    form.append('turn_id', data.turn_id || '');
+    form.append('trace_id', data.trace_id || '');
+    form.append('latency_ms', String(Date.now() - t0));
+    form.append('server_latency_ms', String(data.latency_ms || 0));
+    form.append('timing', JSON.stringify(data.timing || {}));
+    form.append('language', data.answer_language || '');
+    fetch(`${API}/api/telemetry`, { method: 'POST', body: form })
+      .catch(() => {});
+  };
+  const onPlay = send;
+  // 流式播放时元素可能在挂监听前就已经开始出声，直接补报。
+  if (!a.paused && a.currentTime > 0) { send(); return; }
+  a.addEventListener('playing', onPlay);
+}
+
+async function sendAudio(blob) {
+  if (currentBookVideoId) { await sendBookAudio(blob); return; }
+  if (!currentPageId) { showToast('请先识别书页'); $('micBtn').classList.remove('recording'); return; }
+  const version = pageVersion, pid = currentPageId, epoch = ++qaEpoch;
+  const still = () => epoch === qaEpoch && version === pageVersion && pid === currentPageId;
+  if (qaAbort) { try { qaAbort.abort(); } catch (e) {} }
+  const controller = new AbortController();
+  qaAbort = controller;
+  setStatus('🎤 识别语音中...', true);
+  const form = new FormData();
+  appendQuestionAudio(form, blob);
+  form.append('page_id', pid);
+  form.append('frame_time_ms', Math.round(videoFrameMs || 0));
+  try {
+    const t0 = Date.now();
+    const resp = await fetch(`${API}/api/qa`,
+                             { method: 'POST', body: form, signal: controller.signal });
+    if (!still()) return;                       // B03：旧轮结果不得改新页
+    let data = {};
+    try { data = await resp.json(); } catch (e) {}
+    if (!still()) return;
+    if (!resp.ok) throw new Error(data.detail || `服务返回 ${resp.status}`);
+    const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
+    setStatus(`💬 「${data.query}」→ ${data.answer}  (${elapsed}s)`);
+    if (data.clarify && data.clarify.options && data.clarify.options.length) {
+      showClarifyChips(data.clarify.options);
+    } else {
+      clearClarifyChips();
+    }
+    if (data.actions && data.actions.length) {
+      executeActions(data.actions, epoch, data.action_transaction_id);
+    }
+    // 回答音频只用 Web URL；WAV 只进 audioPlayer，且先停掉故事旁白（B04）。
+    const qaSrc = data.url || (data.audio_url || '');
+    if (qaSrc && still()) {
+      stopNarration('audio');
+      $('audioPlayer').src = qaSrc;
+      $('audioPlayer').play().catch(() => {});
+      reportFirstAudio(t0, data, epoch);
+    }
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    if (still()) setStatus('语音识别失败：' + e.message);
+  } finally {
+    if (qaAbort === controller) qaAbort = null;
+  }
+}
+
+/* ==================== 读后回顾 ==================== */
+$('recallBtn').onclick = async () => {
+  if (!currentPageId) { showToast('先识别一页，我就记得刚才的故事啦'); return; }
+  const version = pageVersion, pid = currentPageId, epoch = ++qaEpoch;
+  const still = () => epoch === qaEpoch && version === pageVersion && pid === currentPageId;
+  setStatus('回忆刚才读过的几页...', true);
+  try {
+    const form = new FormData();
+    form.append('page_id', pid);
+    const resp = await fetch(`${API}/api/recall`, { method: 'POST', body: form });
+    if (!still()) return;
+    let data = {};
+    try { data = await resp.json(); } catch (e) {}
+    if (!still()) return;
+    if (!resp.ok) throw new Error(data.detail || `服务返回 ${resp.status}`);
+    setStatus(`回顾：${data.answer || '还没开始读呢'}`);
+    const src = data.url || data.audio_url || '';
+    if (src && still()) {
+      stopNarration('audio');
+      $('audioPlayer').src = src;
+      $('audioPlayer').play().catch(() => {});
+    }
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    if (still()) {
+      setStatus('回顾失败：' + e.message);
+      showToast('回顾失败：' + e.message);
+    }
+  }
+};
+
+/* ==================== 面板显示/隐藏 ==================== */
+$('closeContent').onclick = () => $('panelContent').classList.add('hidden-left');
+$('closeVideo').onclick = () => $('panelVideo').classList.add('hidden-right');
+$('toggleContent').onclick = () => $('panelContent').classList.toggle('hidden-left');
+$('toggleVideo').onclick = () => $('panelVideo').classList.toggle('hidden-right');
+
+/* ==================== Status ==================== */
+/* ==================== 小纸 · 伴读伙伴 ==================== */
+/* 八视图做状态切帧：正面待机/开心，左右 45° 张望与思考，背面留给转身。
+   只改前端呈现，不碰状态机、不新增依赖。 */
+const MASCOT_VIEWS = {
+  hero:'assets/mascot-hero.png', front:'assets/mascot-front.png',
+  left:'assets/mascot-left45.png', right:'assets/mascot-right45.png',
+  back:'assets/mascot-back.png'
+};
+function setMascot(mood = 'idle', view = 'front', line = '') {
+  const img = $('mascotHero');
+  if (img) {
+    img.src = MASCOT_VIEWS[view] || MASCOT_VIEWS.front;
+    img.className = 'mascot-hero mood-' + mood;
+  }
+  const bubble = $('mascotBubble');
+  if (bubble && line) bubble.textContent = line;
+  const top = $('mascotLine');
+  if (top && line) top.textContent = '小纸：' + line;
+}
+function mascotFromStatus(text, loading) {
+  const t = String(text || '');
+  if (/失败|错误|超时|没听清|听不清|暂时做不了|不可用/.test(t))
+    return ['sad', 'right', '小纸没看清，再试一次好吗？'];
+  if (/动画|视频|生成中|正在|准备/.test(t))
+    return ['thinking', 'left', '小纸正在准备动画…'];
+  if (/已就绪|已加载|已生成|完成|✅/.test(t))
+    return ['happy', 'front', '好啦，我们一起看吧！'];
+  if (/识别|拍照|摄像头|对准|提问|语音/.test(t))
+    return ['listening', 'right', '我在看这一页啦'];
+  if (loading) return ['thinking', 'left', '小纸想一想…'];
+  return ['idle', 'front', '嗨，我是小纸，把书翻开吧'];
+}
+
+function setStatus(text, loading = false) {
+  const pill = $('statusPill');
+  const el = $('statusText');
+  pill.classList.remove('loading', 'error');
+  if (loading) pill.classList.add('loading');
+  el.textContent = text;
+  const veil = $('loadingVeil');
+  if (veil) veil.classList.toggle('show', !!loading);
+  setMascot(...mascotFromStatus(text, loading));
+}
+
+/* ==================== 投影端跟随（只读 /api/live） ==================== */
+const STATE_LABELS = {
+  S0: '等待放书', S1: '找书中', S2: '确认书页', S3: '讲故事',
+  S4: '等你开口', S4a: '指认反馈', S5: '回答问题', S6: '进入想象',
+  S7: '想象中', S8: '想象选择', S9: '回到书', S10: '识字卡',
+};
+function stateLabel(s) { return STATE_LABELS[s] || s || '未知状态'; }
+
+function setSyncChip(online, text) {
+  const chip = $('syncChip');
+  if (!chip) return;
+  chip.classList.toggle('online', !!online);
+  chip.classList.toggle('offline', !online && !!text);
+  $('syncText').textContent = text;
+}
+
+function followEnabled() {
+  return !!($('followProjectorToggle')?.checked);
+}
+
+function clearLivePage() {
+  // 只清理由投影端接管出来的页面；网页本地识别的页面不能被误删。
+  if (!livePageId || currentPageId !== livePageId) return;
+  pageVersion++;
+  invalidateQA();
+  currentPageId = null;
+  livePageId = null;
+  liveContentSig = '';
+  stopNarration('');
+  resetVideoArea();
+  $('contentArea').innerHTML =
+    '<div class="content-placeholder"><div>投影端已断开，等待重新连接<br>也可以开启摄像头本地识别一页</div></div>';
+  $('playStoryBtn').disabled = true;
+  updateVideoButton(null);
+}
+
+function adoptLivePage(live) {
+  const pid = live.page_id || null;
+  livePageId = pid;
+  // 只有“投影端有页、且和网页当前页相同”才走轻量更新；
+  // page_id 为空（S0/S1 还没放书）也必须刷新占位与状态，否则会出现
+  // 顶部“同步”、内容区却写“投影端未连接”的矛盾。
+  const same = !!pid && (pid === currentPageId);
+  if (same) {
+    // 同一页只更新顶部状态，不重渲染、不重置媒体轮询；但如果投影端
+    // 后续补全/修正了页内容（同 page_id、content 变化），必须跟着重渲染，
+    // 否则网页会永远停在最早那份稀疏内容。
+    const content = live.content || {};
+    const sig = JSON.stringify(content);
+    if (Object.keys(content).length && sig !== liveContentSig) {
+      liveContentSig = sig;
+      renderContent(content);
+    }
+    if (pid) setStatus(`已同步 · ${stateLabel(live.state)}`);
+    syncPlayButton();
+    syncFollowControls();
+    return;
+  }
+  pageVersion++;
+  invalidateQA();
+  currentPageId = pid;
+  resetVideoArea();
+  stopNarration('');           // 投影端切页/接管：网页本地旁白必须让位
+  if (!pid) {
+    liveContentSig = '';
+    $('contentArea').innerHTML =
+      '<div class="content-placeholder"><div>投影端已连接，等待放书</div></div>';
+    $('playStoryBtn').disabled = true;
+    updateVideoButton(null);
+    syncFollowControls();
+    setStatus(`已同步 · ${stateLabel(live.state)}`);
+    return;
+  }
+  const content = live.content || {};
+  if (Object.keys(content).length) {
+    liveContentSig = JSON.stringify(content);
+    renderContent(content);
+  } else {
+    liveContentSig = '';
+    $('contentArea').innerHTML =
+      '<div class="content-placeholder"><div>投影端已识别这一页，内容同步中…</div></div>';
+  }
+  syncPlayButton();
+  syncFollowControls();
+  updateVideoButton(pid);
+  startMediaPolling(pageVersion, pid);
+  setStatus(`已同步 · ${stateLabel(live.state)}`);
+}
+
+async function refreshLive() {
+  try {
+    const res = await fetch(`${API}/api/live`, { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    const live = data.live && !data.stale ? data.live : null;
+    const wasLive = liveFresh;
+    liveFresh = !!live;
+    if (!live) {
+      const hadLivePage = !!livePageId;
+      setSyncChip(false, followEnabled()
+        ? (data.live ? '离线' : '未连接')
+        : '未跟随');
+      if (data.live) {
+        // 投影端在线过但心跳超时：保留最后一页快照，明确标注不是实时状态。
+        if (wasLive) setStatus('投影端已离线 · 显示最后一页快照');
+      } else {
+        // 后端重启或投影端从未上线：旧的投影页内容已经不可信，必须清掉。
+        clearLivePage();
+        if (hadLivePage) setStatus('投影端未连接');
+      }
+      if (!currentPageId && !wasLive) {
+        $('contentArea').innerHTML =
+          '<div class="content-placeholder"><div>投影端未连接<br>开启摄像头或手动识别一页</div></div>';
+      }
+      syncPlayButton();
+      syncFollowControls();
+      return;
+    }
+    if (!followEnabled()) {
+      setSyncChip(true, '未跟随');
+      syncPlayButton();
+      syncFollowControls();
+      return;
+    }
+    setSyncChip(true, '同步');
+    if (live.seq === liveSeq) return;
+    liveSeq = live.seq;
+    // 投影端已在线：网页不再抢着识别同一页，直接复用它的 page_id/内容。
+    adoptLivePage(live);
+  } catch (e) {
+    // 能力层没起：保持本地模式，不弹错。
+    liveFresh = false;
+    setSyncChip(false, '投影端未连接');
+  }
+}
+
+function startLiveSync() {
+  if (liveTimer) return;
+  refreshLive();
+  liveTimer = setInterval(refreshLive, 1000);
+}
+
+// 开机动画：首屏资源就绪后停留 1.6s 再淡出，避免一闪而过。
+window.addEventListener('load', () => {
+  const splash = $('bootSplash');
+  if (!splash) return;
+  setTimeout(() => splash.classList.add('hide'), 1600);
+  setTimeout(() => splash.remove(), 2400);
+});
+
+function showToast(msg, duration = 2200) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => t.classList.remove('show'), duration);
+}
+
+/* ==================== 设置面板逻辑 ==================== */
+const settingsPanel = $('settingsPanel');
+$('settingsBtn').onclick = () => settingsPanel.classList.toggle('hidden');
+$('closeSettings').onclick = () => settingsPanel.classList.add('hidden');
+
+// 点击面板外关闭
+document.addEventListener('click', e => {
+  if (!settingsPanel.classList.contains('hidden') &&
+      !settingsPanel.contains(e.target) &&
+      !$('settingsBtn').contains(e.target)) {
+    settingsPanel.classList.add('hidden');
+  }
+});
+
+// 镜像开关（CSS 变量 + 持久化）
+const mirrorToggle = $('mirrorToggle');
+const savedMirror = localStorage.getItem('mirror_video');
+if (savedMirror !== null) mirrorToggle.checked = savedMirror === '1';
+document.documentElement.style.setProperty('--mirror-video', mirrorToggle.checked ? '1' : '0');
+mirrorToggle.onchange = () => {
+  document.documentElement.style.setProperty('--mirror-video', mirrorToggle.checked ? '1' : '0');
+  localStorage.setItem('mirror_video', mirrorToggle.checked ? '1' : '0');
+  showToast(mirrorToggle.checked ? '已开启镜像' : '已关闭镜像');
+};
+
+// 自动检测开关
+const autoDetectToggle = $('autoDetectToggle');
+const savedAuto = localStorage.getItem('auto_detect');
+if (savedAuto !== null) autoDetectToggle.checked = savedAuto === '1';
+autoDetectToggle.onchange = () => {
+  localStorage.setItem('auto_detect', autoDetectToggle.checked ? '1' : '0');
+  if (autoDetectToggle.checked && stream) {
+    startAutoDetect();
+    showToast('自动翻页检测已开启');
+  } else {
+    clearInterval(autoDetectTimer);
+    showToast('自动翻页检测已关闭');
+  }
+};
+
+// 跟随投影端开关（默认开：网页做投影端的只读镜像，不重复识别）
+const followToggle = $('followProjectorToggle');
+const savedFollow = localStorage.getItem('follow_projector');
+if (savedFollow !== null) followToggle.checked = savedFollow === '1';
+
+function setFollowEnabled(on, toast = true) {
+  followToggle.checked = !!on;
+  localStorage.setItem('follow_projector', on ? '1' : '0');
+  if (on) {
+    if (toast) showToast('已开启跟随投影端');
+    refreshLive();
+  } else {
+    if (toast) showToast('已关闭跟随，网页可本地识别');
+    setSyncChip(false, '未跟随');
+    syncPlayButton();
+    syncFollowControls();
+  }
+  const chip = $('syncChip');
+  if (chip) chip.setAttribute('aria-pressed', on ? 'true' : 'false');
+}
+
+followToggle.onchange = () => setFollowEnabled(followToggle.checked);
+// 顶部同步 chip 也可切换：把“为什么网页不识别”这件事做成一个可见开关，
+// 而不是藏在设置里。键盘 Enter/Space 同样可用。
+const syncChip = $('syncChip');
+if (syncChip) {
+  const toggleFollow = () => setFollowEnabled(!followEnabled());
+  syncChip.addEventListener('click', toggleFollow);
+  syncChip.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleFollow(); }
+  });
+  syncChip.setAttribute('aria-pressed', followEnabled() ? 'true' : 'false');
+}
+
+/* ==================== 初始状态 ==================== */
+setStatus('等待开启摄像头');
+setMascot('idle', 'hero', '嗨，我是小纸，把书翻开吧');
+startLiveSync();
+</script>
+
+<!-- ==================== 后端诊断面板 ====================
+     独立命名空间（dbg-）与 IIFE 隔离，不触碰上面的页面逻辑。
+     只读 /api/debug，不发送任何数据；面板里不出现儿童语音或问题原文。 -->
+<style>
+  #dbgBtn {
+    position: fixed; right: 16px; bottom: 16px; z-index: 99998;
+    padding: 8px 14px; border-radius: 18px; cursor: pointer;
+    background: rgba(24, 26, 30, .82); color: #e6e6e6;
+    font: 600 13px/1 -apple-system, "Segoe UI", "PingFang SC", sans-serif;
+    border: 1px solid rgba(255, 255, 255, .14);
+    backdrop-filter: blur(10px); user-select: none;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .22);
+  }
+  #dbgBtn:hover { background: rgba(24, 26, 30, .95); }
+  #dbgPanel {
+    position: fixed; right: 16px; bottom: 108px; z-index: 99999;
+    width: 420px; max-height: calc(100vh - 96px); display: none; flex-direction: column;
+    background: rgba(18, 20, 24, .96); color: #e6e6e6;
+    border: 1px solid rgba(255, 255, 255, .12); border-radius: 14px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, .42);
+    font: 12px/1.5 "SF Mono", Consolas, "PingFang SC", monospace;
+    backdrop-filter: blur(14px); overflow: hidden;
+  }
+  #dbgPanel.on { display: flex; }
+  #dbgPanel .dbg-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 12px; border-bottom: 1px solid rgba(255, 255, 255, .1);
+    font-weight: 700; font-size: 13px;
+  }
+  #dbgPanel .dbg-x { cursor: pointer; opacity: .6; padding: 0 4px; }
+  #dbgPanel .dbg-x:hover { opacity: 1; }
+  #dbgPanel .dbg-body { overflow-y: auto; padding: 10px 12px; }
+  #dbgPanel .dbg-sec { margin-bottom: 12px; }
+  #dbgPanel .dbg-t {
+    color: #8ab4f8; font-size: 11px; letter-spacing: .04em;
+    text-transform: uppercase; margin-bottom: 4px;
+  }
+  #dbgPanel .dbg-kv { display: grid; grid-template-columns: 92px 1fr; gap: 2px 8px; }
+  #dbgPanel .dbg-k { color: #9aa0a6; }
+  #dbgPanel .dbg-v { color: #e6e6e6; word-break: break-all; }
+  #dbgPanel .dbg-ok { color: #3ddc84; }
+  #dbgPanel .dbg-off { color: #7a7f87; }
+  #dbgPanel .dbg-warn { color: #f5c451; }
+  #dbgPanel table { width: 100%; border-collapse: collapse; }
+  #dbgPanel th {
+    text-align: left; color: #9aa0a6; font-weight: 500;
+    padding: 2px 4px; font-size: 11px;
+  }
+  #dbgPanel td { padding: 2px 4px; border-top: 1px solid rgba(255, 255, 255, .06); }
+  #dbgPanel td.dbg-r { text-align: right; color: #b8bec7; }
+  #dbgPanel .dbg-err { color: #ff6b6b; padding: 8px 0; }
+  #dbgPanel .dbg-foot {
+    padding: 6px 12px; border-top: 1px solid rgba(255, 255, 255, .1);
+    color: #7a7f87; font-size: 11px;
+  }
+  #dbgPanel .dbg-pill {
+    display: inline-block; padding: 0 6px; border-radius: 8px;
+    background: rgba(255, 255, 255, .08); margin-right: 4px;
+  }
+</style>
+<div id="dbgBtn">诊断</div>
+<div id="dbgPanel">
+  <div class="dbg-head"><span>后端诊断</span><span class="dbg-x" id="dbgX">✕</span></div>
+  <div class="dbg-body" id="dbgBody"></div>
+  <div class="dbg-foot">只读技术信息 · 不含儿童语音与问题原文</div>
+</div>
+<script>
+(function () {
+  const btn = document.getElementById('dbgBtn');
+  const panel = document.getElementById('dbgPanel');
+  const body = document.getElementById('dbgBody');
+  const xBtn = document.getElementById('dbgX');
+  let timer = null;
+
+  const esc = (s) => String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  const onoff = (v) => v
+    ? '<span class="dbg-ok">开</span>'
+    : '<span class="dbg-off">关</span>';
+
+  function kv(rows) {
+    return '<div class="dbg-kv">' + rows.map(
+      ([k, v]) => `<div class="dbg-k">${esc(k)}</div><div class="dbg-v">${v}</div>`
+    ).join('') + '</div>';
+  }
+
+  function render(d) {
+    const it = d.instance || {};
+    const en = d.engines || {};
+    const sw = d.switches || {};
+    const ca = d.cache || {};
+    const tts = en.tts_cpu || {};
+    const asr = en.asr_cpu || {};
+    const up = Number(it.uptime_s || 0);
+    const upTxt = up > 3600
+      ? (up / 3600).toFixed(1) + ' h'
+      : (up > 60 ? (up / 60).toFixed(0) + ' min' : up.toFixed(0) + ' s');
+
+    let html = '';
+
+    html += '<div class="dbg-sec"><div class="dbg-t">服务</div>' + kv([
+      ['状态', '<span class="dbg-ok">● 运行中</span>'],
+      ['运行', upTxt],
+      ['PID', esc(it.pid)],
+      ['Python', esc(it.python)],
+    ]) + '</div>';
+
+    html += '<div class="dbg-sec"><div class="dbg-t">引擎</div>' + kv([
+      ['TTS', tts.loaded
+        ? `<span class="dbg-ok">已加载</span> ${esc((tts.voices || []).join(' / '))}`
+        : '<span class="dbg-warn">未加载</span>'],
+      ['音色目录', esc(tts.default_voice || '-')],
+      ['ASR', asr.loaded
+        ? `<span class="dbg-ok">已加载</span> ${esc(asr.model || '')}`
+        : '<span class="dbg-warn">未加载</span>'],
+      ['OCR', en.ocr ? '<span class="dbg-ok">可用</span>' : '<span class="dbg-off">不可用</span>'],
+      ['VLM', esc(en.vlm_model)],
+      ['LLM', esc(en.llm_model)],
+      ['Ollama', esc(en.ollama)],
+    ]) + '</div>';
+
+    html += '<div class="dbg-sec"><div class="dbg-t">开关</div>' + kv([
+      ['角色活化', onoff(sw.character_alive)],
+      ['角色配音', onoff(sw.character_voice)],
+      ['首句分段', onoff(sw.qa_segment_tts)],
+      ['等待语', onoff(sw.qa_filler)],
+      ['GUIDE_V2', onoff(sw.guide_v2)],
+    ]) + '</div>';
+
+    html += '<div class="dbg-sec"><div class="dbg-t">页缓存</div>' + kv([
+      ['页数', esc(ca.pages)],
+      ['命中', `<span class="dbg-ok">${esc(ca.hits)}</span> / 未命中 ${esc(ca.misses)}`],
+      ['命中率', esc(((ca.hit_rate || 0) * 100).toFixed(0)) + '%'],
+    ]) + '</div>';
+
+    const tfa = d.tfa || {};
+    if (tfa.n) {
+      html += '<div class="dbg-sec"><div class="dbg-t">端到端首声（提交→出声）</div>';
+      Object.entries(tfa.by_kind || {}).forEach(function (pair) {
+        const k = pair[0], v = pair[1];
+        html += '<div class="dbg-kv">'
+          + '<div class="dbg-k">' + esc(k) + '</div>'
+          + '<div class="dbg-v"><span class="dbg-ok">p50 ' + esc(v.p50) + ' ms</span>'
+          + ' · p95 ' + esc(v.p95) + ' ms · n=' + esc(v.n) + '</div></div>';
+      });
+      html += '</div>';
+    }
+
+    const eps = d.endpoints || [];
+    if (eps.length) {
+      html += '<div class="dbg-sec"><div class="dbg-t">端点耗时（本次启动）</div>'
+        + '<table><tr><th>端点</th><th class="dbg-r">n</th>'
+        + '<th class="dbg-r">p50</th><th class="dbg-r">p95</th></tr>'
+        + eps.slice(0, 10).map(e =>
+          `<tr><td>${esc(e.endpoint.replace('/api/', ''))}</td>`
+          + `<td class="dbg-r">${esc(e.n)}</td>`
+          + `<td class="dbg-r">${esc(e.p50)} ms</td>`
+          + `<td class="dbg-r">${esc(e.p95)} ms</td></tr>`).join('')
+        + '</table></div>';
+    }
+
+    const rec = (d.recent || []).slice(-8).reverse();
+    if (rec.length) {
+      html += '<div class="dbg-sec"><div class="dbg-t">最近请求</div>'
+        + '<table>' + rec.map(r => {
+          const t = new Date(r.t * 1000);
+          const hh = String(t.getHours()).padStart(2, '0');
+          const mm = String(t.getMinutes()).padStart(2, '0');
+          const ss = String(t.getSeconds()).padStart(2, '0');
+          const cls = r.ms > 3000 ? 'dbg-warn' : (r.status >= 400 ? 'dbg-err' : '');
+          return `<tr><td>${hh}:${mm}:${ss}</td>`
+            + `<td>${esc(r.path.replace('/api/', ''))}</td>`
+            + `<td class="dbg-r ${cls}">${esc(r.ms)} ms</td>`
+            + `<td class="dbg-r">${esc(r.status)}</td></tr>`;
+        }).join('') + '</table></div>';
+    }
+
+    body.innerHTML = html;
+  }
+
+  async function refresh() {
+    try {
+      const res = await fetch('/api/debug', { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      render(await res.json());
+    } catch (e) {
+      body.innerHTML = '<div class="dbg-err">后端不可达：' + esc(e.message)
+        + '<br>先确认后端已在 8000 端口启动。</div>';
+    }
+  }
+
+  function open() {
+    panel.classList.add('on');
+    refresh();
+    timer = setInterval(refresh, 3000);
+  }
+  function close() {
+    panel.classList.remove('on');
+    if (timer) { clearInterval(timer); timer = null; }
+  }
+  btn.onclick = () => (panel.classList.contains('on') ? close() : open());
+  xBtn.onclick = close;
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && panel.classList.contains('on')) close();
+  });
+  // 直接打开调试视图：/?debug=1
+  if (new URLSearchParams(location.search).get('debug') === '1') open();
+})();
+</script>
+<!-- ==================== 家长语音批注 ====================
+     录一句话绑到当前页，孩子翻到这一页会先听见家长的声音再听故事。
+     录音在浏览器内解码并编码成 16-bit PCM WAV 再上传——后端因此不需要
+     ffmpeg，现场少一个依赖。音频只存本机 data/annotations/，不上云。 -->
+<style>
+  #annBtn {
+    position: fixed; right: 16px; bottom: 62px; z-index: 99998;
+    padding: 8px 14px; border-radius: 18px; cursor: pointer;
+    background: rgba(24, 26, 30, .82); color: #e6e6e6;
+    font: 600 13px/1 -apple-system, "Segoe UI", "PingFang SC", sans-serif;
+    border: 1px solid rgba(255, 255, 255, .14);
+    backdrop-filter: blur(10px); user-select: none;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .22);
+  }
+  #annBtn:hover { background: rgba(24, 26, 30, .95); }
+  #annPanel {
+    position: fixed; right: 16px; bottom: 108px; z-index: 99999;
+    width: 380px; max-height: calc(100vh - 150px); display: none;
+    flex-direction: column;
+    background: rgba(18, 20, 24, .96); color: #e6e6e6;
+    border: 1px solid rgba(255, 255, 255, .12); border-radius: 14px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, .42);
+    font: 12px/1.5 "SF Mono", Consolas, "PingFang SC", monospace;
+    backdrop-filter: blur(14px); overflow: hidden;
+  }
+  #annPanel.on { display: flex; }
+  #annPanel .ann-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 12px; border-bottom: 1px solid rgba(255, 255, 255, .1);
+    font-weight: 700; font-size: 13px;
+  }
+  #annPanel .ann-body { padding: 10px 12px; overflow-y: auto; }
+  #annPanel .ann-row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+  #annPanel button {
+    background: #2f3237; color: #e6e6e6; border: 1px solid rgba(255,255,255,.12);
+    border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 12px;
+  }
+  #annPanel button:hover:not(:disabled) { background: #3b3f45; }
+  #annPanel button:disabled { opacity: .45; cursor: not-allowed; }
+  #annPanel .ann-rec { background: #7a2b2b; border-color: #a33; }
+  #annPanel .ann-rec.on { background: #c0392b; animation: annPulse 1s infinite; }
+  @keyframes annPulse { 50% { opacity: .62; } }
+  #annPanel input[type=text] {
+    flex: 1; background: #16171a; color: #e6e6e6; border-radius: 8px;
+    border: 1px solid rgba(255,255,255,.12); padding: 6px 8px; font-size: 12px;
+  }
+  #annPanel .ann-tip { color: #8a9099; font-size: 11px; margin: 4px 0 8px; }
+  #annPanel .ann-item {
+    display: flex; align-items: center; gap: 6px; padding: 6px 0;
+    border-top: 1px solid rgba(255,255,255,.07);
+  }
+  #annPanel .ann-item .ann-meta { flex: 1; color: #b8bec7; }
+  #annPanel .ann-err { color: #ff6b6b; margin-top: 6px; }
+  #annPanel .ann-ok { color: #3ddc84; }
+  #annPanel .ann-tabs { display: flex; gap: 4px; padding: 8px 12px 0; }
+  #annPanel .ann-tab {
+    padding: 5px 12px; border-radius: 8px 8px 0 0; cursor: pointer;
+    color: #9aa0a6; font-size: 12px; border: 1px solid transparent;
+    border-bottom: none; user-select: none;
+  }
+  #annPanel .ann-tab.on {
+    color: #e6e6e6; background: rgba(255, 255, 255, .07);
+    border-color: rgba(255, 255, 255, .12);
+  }
+  #annPanel .ann-card {
+    display: inline-flex; flex-direction: column; align-items: center;
+    width: 74px; padding: 10px 6px; margin: 4px; border-radius: 12px;
+    background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .1);
+  }
+  #annPanel .ann-card .ann-ch { font-size: 26px; font-weight: 700; color: #f5e6c8; }
+  #annPanel .ann-card .ann-sub { color: #9aa0a6; font-size: 10px; margin-top: 4px; }
+  #annPanel .ann-card .ann-btns { display: flex; gap: 4px; margin-top: 6px; }
+  #annPanel .ann-card button { padding: 3px 6px; font-size: 11px; }
+  #annPanel .ann-bar { height: 5px; border-radius: 3px; background: rgba(255,255,255,.08); margin-top: 6px; overflow: hidden; }
+  #annPanel .ann-bar i { display: block; height: 100%; background: #3ddc84; }
+
+  /* ============== 功能包管理页 ============== */
+  .feature-overlay {
+    position:fixed; inset:0; z-index:80;
+    display:flex; align-items:center; justify-content:center;
+    padding:24px;
+    background:rgba(24,18,10,.36);
+    backdrop-filter:blur(16px) saturate(130%);
+    -webkit-backdrop-filter:blur(16px) saturate(130%);
+    transition:opacity .22s var(--ease);
+  }
+  .feature-overlay.hidden { opacity:0; pointer-events:none; visibility:hidden; }
+  .feature-sheet {
+    width:min(760px, calc(100vw - 32px));
+    max-height:min(84vh, 760px);
+    display:flex; flex-direction:column;
+    border-radius:26px;
+    background:linear-gradient(160deg, rgba(255,252,246,.97), rgba(250,243,230,.94));
+    border:1px solid rgba(255,255,255,.8);
+    box-shadow:0 28px 80px rgba(38,25,10,.25), 0 1px 0 rgba(255,255,255,.9) inset;
+    overflow:hidden;
+    color:var(--c-ink);
+  }
+  .feature-head {
+    display:flex; align-items:flex-start; justify-content:space-between; gap:16px;
+    padding:26px 28px 16px;
+  }
+  .feature-kicker {
+    font-size:10px; font-weight:800; letter-spacing:.16em;
+    color:var(--c-accent); margin-bottom:6px;
+  }
+  .feature-head h2 { font-size:24px; letter-spacing:-.02em; margin:0 0 6px; }
+  .feature-head p { margin:0; max-width:540px; font-size:12.5px; line-height:1.6; color:var(--c-ink-soft); }
+  .feature-head .panel-close { position:static; flex:0 0 auto; width:34px; height:34px; }
+  .feature-summary {
+    margin:0 28px 14px; padding:11px 14px;
+    border-radius:14px; background:rgba(180,116,28,.09);
+    border:1px solid rgba(180,116,28,.16);
+    font-size:12px; color:#6d4d22; line-height:1.55;
+  }
+  .feature-list {
+    padding:0 20px 18px; overflow:auto;
+    display:flex; flex-direction:column; gap:10px;
+  }
+  .feature-group-label {
+    padding:8px 8px 2px; font-size:10.5px; font-weight:800;
+    letter-spacing:.12em; color:#9b7a54;
+  }
+  .feature-card {
+    display:flex; gap:13px; align-items:flex-start;
+    padding:14px 15px 14px 13px;
+    border-radius:18px;
+    background:rgba(255,255,255,.7);
+    border:1px solid rgba(120,92,55,.12);
+    box-shadow:0 1px 0 rgba(255,255,255,.8) inset;
+  }
+  .feature-card.is-core { background:linear-gradient(120deg, rgba(180,116,28,.10), rgba(255,255,255,.66)); }
+  .feature-card.is-off { opacity:.78; }
+  .feature-glyph {
+    flex:0 0 38px; width:38px; height:38px; border-radius:13px;
+    display:grid; place-items:center;
+    font-size:16px; font-weight:800; color:#fff;
+    background:linear-gradient(145deg, #c98b35, #8f5a12);
+    box-shadow:0 5px 14px rgba(143,90,18,.22);
+  }
+  .feature-card.is-core .feature-glyph { background:linear-gradient(145deg, #5f8f75, #3f6955); box-shadow:0 5px 14px rgba(63,105,85,.22); }
+  .feature-card.is-off .feature-glyph { filter:saturate(.55); opacity:.82; }
+  .feature-main { flex:1; min-width:0; }
+  .feature-title-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .feature-name { font-size:14px; font-weight:800; letter-spacing:-.01em; }
+  .feature-badge {
+    font-size:10px; font-weight:700; padding:3px 7px; border-radius:999px;
+    background:rgba(120,92,55,.09); color:#84684a;
+  }
+  .feature-badge.core { background:rgba(63,105,85,.12); color:#3f6955; }
+  .feature-badge.planned { background:rgba(130,104,72,.10); color:#8a6c4a; }
+  .feature-desc { margin:5px 0 8px; font-size:12px; line-height:1.6; color:#77644f; }
+  .feature-tags { display:flex; flex-wrap:wrap; gap:5px; }
+  .feature-tag {
+    font-size:10.5px; padding:3px 7px; border-radius:7px;
+    background:rgba(180,116,28,.08); color:#8b6125;
+    border:1px solid rgba(180,116,28,.10);
+  }
+  .feature-control { flex:0 0 auto; padding-top:2px; }
+  .feature-control .switch { display:block; }
+  .feature-control .switch input:disabled + .slider { opacity:.45; cursor:not-allowed; }
+  .feature-control .switch input:disabled:checked + .slider { opacity:.78; }
+  .feature-note { font-size:10px; color:#9b8468; text-align:right; margin-top:4px; }
+  .feature-foot { padding:12px 28px 16px; font-size:10.5px; color:#9b8468; border-top:1px solid rgba(120,92,55,.10); }
+  @media (max-width:640px) {
+    .feature-overlay { padding:10px; align-items:flex-end; }
+    .feature-sheet { max-height:92vh; border-radius:22px; }
+    .feature-head { padding:20px 18px 12px; }
+    .feature-summary { margin:0 18px 12px; }
+    .feature-list { padding:0 12px 14px; }
+    .feature-foot { padding:10px 18px 14px; }
+  }
+
+  /* 睡前安静包：整体降亮度、降低对比，不改变布局 */
+  body.soft-night { filter:brightness(.84) saturate(.82); }
+  body.soft-night .camera-layer { background:#0c0b09; }
+</style>
+<div id="annBtn">家长</div>
+<div id="annPanel">
+  <div class="ann-head"><span>家长中心</span><span class="dbg-x" id="annX">✕</span></div>
+  <div class="ann-tabs">
+    <span class="ann-tab on" data-atab="ann">批注</span>
+    <span class="ann-tab" data-atab="vocab">字词</span>
+    <span class="ann-tab" data-atab="plan">计划</span>
+    <span class="ann-tab" data-atab="report">报告</span>
+  </div>
+  <div class="ann-body" id="tab-ann">
+    <div class="ann-tip" id="annPage">当前未上传书页</div>
+    <div class="ann-row">
+      <button id="annRec" class="ann-rec">● 开始录音</button>
+      <span id="annTimer" style="color:#8a9099">00:00</span>
+    </div>
+    <div class="ann-row">
+      <input type="text" id="annText" maxlength="60" placeholder="一句话说明（可选）">
+    </div>
+    <div style="color:#8a9099;font-size:11px;margin-top:6px">
+      单条最长 30 秒，每页最多 5 条。孩子翻到这一页会先听到它，再听故事。
+    </div>
+    <div id="annMsg"></div>
+    <div id="annList" style="margin-top:10px"></div>
+  </div>
+  <div class="ann-body" id="tab-vocab" style="display:none">
+    <div id="vocabStats" class="ann-tip"></div>
+    <div class="ann-tip">到期该复习的字。「认识」=以后少来，「还不熟」=早点再见。</div>
+    <div id="vocabCards"></div>
+    <div class="ann-tip" style="margin-top:14px">生字本（越靠前越不熟）</div>
+    <div id="vocabList"></div>
+  </div>
+  <div class="ann-body" id="tab-plan" style="display:none">
+    <div id="planBody" class="ann-tip">加载中…</div>
+  </div>
+  <div class="ann-body" id="tab-report" style="display:none">
+    <div id="reportBody" class="ann-tip">加载中…</div>
+  </div>
+</div>
+<script>
+(function () {
+  const btn = document.getElementById('annBtn');
+  const panel = document.getElementById('annPanel');
+  const xBtn = document.getElementById('annX');
+  const recBtn = document.getElementById('annRec');
+  const timerEl = document.getElementById('annTimer');
+  const textEl = document.getElementById('annText');
+  const listEl = document.getElementById('annList');
+  const pageEl = document.getElementById('annPage');
+  const msgEl = document.getElementById('annMsg');
+
+  let recorder = null, chunks = [], timer = null, t0 = 0, stream = null;
+  const MAX_MS = 30000;
+
+  const esc = (s) => String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  function msg(html, cls) {
+    msgEl.innerHTML = html ? '<div class="' + (cls || 'ann-err') + '">' + html + '</div>' : '';
+  }
+
+  // ---- WAV 编码：浏览器内解码 → 单声道 16k → 16-bit PCM ----
+  async function toWav(blob, targetSr) {
+    targetSr = targetSr || 16000;
+    const raw = await blob.arrayBuffer();
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new Ctx();
+    const audio = await ctx.decodeAudioData(raw.slice(0));
+    let ch;
+    if (audio.numberOfChannels > 1) {
+      const a = audio.getChannelData(0), b = audio.getChannelData(1);
+      ch = new Float32Array(a.length);
+      for (let i = 0; i < a.length; i++) ch[i] = (a[i] + b[i]) / 2;
+    } else {
+      ch = audio.getChannelData(0);
+    }
+    const ratio = audio.sampleRate / targetSr;
+    const len = Math.max(1, Math.floor(ch.length / ratio));
+    const pcm = new Int16Array(len);
+    for (let i = 0; i < len; i++) {
+      const v = ch[Math.min(ch.length - 1, Math.floor(i * ratio))] || 0;
+      pcm[i] = Math.max(-1, Math.min(1, v)) * 0x7fff;
+    }
+    try { ctx.close(); } catch (e) { }
+    return encodeWav(pcm, targetSr);
+  }
+
+  function encodeWav(samples, sr) {
+    const buf = new ArrayBuffer(44 + samples.length * 2);
+    const v = new DataView(buf);
+    const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    w(0, 'RIFF'); v.setUint32(4, 36 + samples.length * 2, true);
+    w(8, 'WAVE'); w(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true);
+    v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    w(36, 'data'); v.setUint32(40, samples.length * 2, true);
+    let o = 44;
+    for (let i = 0; i < samples.length; i++, o += 2) v.setInt16(o, samples[i], true);
+    return new Blob([v], { type: 'audio/wav' });
+  }
+
+  // ---- 列表 ----
+  async function refresh() {
+    const pid = (typeof currentPageId !== 'undefined') ? currentPageId : null;
+    pageEl.textContent = pid ? ('当前页：' + pid) : '当前未上传书页';
+    recBtn.disabled = !pid;
+    if (!pid) { listEl.innerHTML = ''; return; }
+    try {
+      const r = await fetch('/api/annotations/' + encodeURIComponent(pid),
+        { cache: 'no-store' });
+      const d = await r.json();
+      const items = d.items || [];
+      if (!items.length) {
+        listEl.innerHTML = '<div style="color:#8a9099">还没有批注。</div>';
+        return;
+      }
+      listEl.innerHTML = items.map(it =>
+        '<div class="ann-item">'
+        + '<span class="ann-meta">' + esc(it.title || '家长的话')
+        + ' · ' + esc(Number(it.duration_s || 0).toFixed(1)) + 's</span>'
+        + '<button data-play="' + esc(it.url) + '">试听</button>'
+        + '<button data-del="' + esc(it.id) + '">删除</button>'
+        + '</div>').join('');
+      listEl.querySelectorAll('[data-play]').forEach(b => {
+        b.onclick = () => { new Audio(b.getAttribute('data-play')).play(); };
+      });
+      listEl.querySelectorAll('[data-del]').forEach(b => {
+        b.onclick = async () => {
+          if (!confirm('删除这条批注？')) return;
+          await fetch('/api/annotation/' + encodeURIComponent(pid) + '/'
+            + encodeURIComponent(b.getAttribute('data-del')), { method: 'DELETE' });
+          refresh();
+        };
+      });
+    } catch (e) {
+      listEl.innerHTML = '<div class="ann-err">读取失败：' + esc(e.message) + '</div>';
+    }
+  }
+
+  // ---- 录音 ----
+  async function start() {
+    const pid = (typeof currentPageId !== 'undefined') ? currentPageId : null;
+    if (!pid) { msg('先上传一页再录。'); return; }
+    msg('');
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (e) {
+      msg('拿不到麦克风：' + esc(e.message) + '（浏览器地址栏要有麦克风权限）');
+      return;
+    }
+    chunks = [];
+    recorder = new MediaRecorder(stream);
+    recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    recorder.onstop = () => finish(pid);
+    recorder.start();
+    t0 = Date.now();
+    recBtn.classList.add('on');
+    recBtn.textContent = '■ 停止';
+    timer = setInterval(() => {
+      const ms = Date.now() - t0;
+      timerEl.textContent = '00:' + String(Math.floor(ms / 1000)).padStart(2, '0');
+      if (ms >= MAX_MS) stop();
+    }, 200);
+  }
+
+  function stop() {
+    if (recorder && recorder.state !== 'inactive') recorder.stop();
+    if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+    if (timer) { clearInterval(timer); timer = null; }
+    recBtn.classList.remove('on');
+    recBtn.textContent = '● 开始录音';
+  }
+
+  async function finish(pid) {
+    if (!chunks.length) { msg('没录到声音。'); return; }
+    msg('<span class="ann-ok">正在处理录音…</span>', 'ann-ok');
+    try {
+      const blob = new Blob(chunks, { type: chunks[0].type || 'audio/webm' });
+      const wav = await toWav(blob, 16000);
+      const fd = new FormData();
+      fd.append('page_id', pid);
+      fd.append('audio', wav, 'annotation.wav');
+      fd.append('text', textEl.value || '');
+      const r = await fetch('/api/annotation', { method: 'POST', body: fd });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail || ('HTTP ' + r.status));
+      msg('<span class="ann-ok">已保存（' + d.annotation.duration_s + ' 秒）</span>', 'ann-ok');
+      textEl.value = '';
+      refresh();
+    } catch (e) {
+      msg('保存失败：' + esc(e.message));
+    }
+  }
+
+  recBtn.onclick = () => (recorder && recorder.state === 'recording') ? stop() : start();
+
+  // 面板只在"打开那一刻"刷一次是不够的：家长常是先点开面板、再开摄像头拍照，
+  // 页识别回来时 currentPageId 变了，面板却还显示"当前未上传书页"、录音键仍是灰的，
+  // 于是卡在这一步以为坏了（浏览器实测就是这样）。
+  // 打开面板期间用 800 ms 轮询比较 pageId，变了才真正去请求列表——开销可忽略。
+  let watchTimer = null, lastPid = null;
+  function watchPage() {
+    if (watchTimer) return;
+    watchTimer = setInterval(() => {
+      const pid = (typeof currentPageId !== 'undefined') ? currentPageId : null;
+      if (pid !== lastPid) { lastPid = pid; refresh(); }
+    }, 800);
+  }
+  function unwatchPage() {
+    if (watchTimer) { clearInterval(watchTimer); watchTimer = null; }
+  }
+
+  btn.onclick = () => {
+    const on = panel.classList.toggle('on');
+    if (on) {
+      lastPid = (typeof currentPageId !== 'undefined') ? currentPageId : null;
+      refresh();
+      watchPage();
+    } else {
+      unwatchPage();
+    }
+  };
+  xBtn.onclick = () => {
+    panel.classList.remove('on');
+    unwatchPage();
+    if (recorder) stop();
+  };
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && panel.classList.contains('on')) xBtn.onclick();
+  });
+  // ---- 子 tab：批注 / 字词 / 计划 ----
+  const vocabCards = document.getElementById('vocabCards');
+  const vocabList = document.getElementById('vocabList');
+  const vocabStats = document.getElementById('vocabStats');
+  const planBody = document.getElementById('planBody');
+  const reportBody = document.getElementById('reportBody');
+
+  function switchTab(name) {
+    document.querySelectorAll('#annPanel .ann-tab').forEach(function (el) {
+      el.classList.toggle('on', el.getAttribute('data-atab') === name);
+    });
+    ['ann', 'vocab', 'plan', 'report'].forEach(function (k) {
+      const el = document.getElementById('tab-' + k);
+      if (el) el.style.display = (k === name) ? '' : 'none';
+    });
+    if (name === 'vocab') loadVocab();
+    if (name === 'plan') loadPlan();
+    if (name === 'report') loadReport();
+  }
+  document.querySelectorAll('#annPanel .ann-tab').forEach(function (el) {
+    el.onclick = function () { switchTab(el.getAttribute('data-atab')); };
+  });
+
+  async function loadVocab() {
+    try {
+      const dueR = fetch('/api/vocab/due', { cache: 'no-store' });
+      const allR = fetch('/api/vocab', { cache: 'no-store' });
+      const due = await (await dueR).json();
+      const all = await (await allR).json();
+      const s = all.stats || {};
+      vocabStats.textContent = '已学 ' + (s.total || 0) + ' 字 · 待复习 '
+        + (s.due || 0) + ' · 不熟 ' + (s.weak || 0);
+      const items = due.items || [];
+      vocabCards.innerHTML = items.length ? items.map(function (it) {
+        return '<div class="ann-card"><div class="ann-ch">' + esc(it.ch) + '</div>'
+          + '<div class="ann-sub">第 ' + (it.stage + 1) + ' 阶</div>'
+          + '<div class="ann-btns"><button data-vok="' + esc(it.ch) + '">认识</button>'
+          + '<button data-vng="' + esc(it.ch) + '">还不熟</button></div></div>';
+      }).join('') : '<div style="color:#8a9099">今天没有到期的字。</div>';
+      async function review(ch, ok) {
+        await fetch('/api/vocab/review', { method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: 'ch=' + encodeURIComponent(ch) + '&passed=' + (ok ? 'true' : 'false') });
+        loadVocab();
+      }
+      vocabCards.querySelectorAll('[data-vok]').forEach(function (b) {
+        b.onclick = function () { review(b.getAttribute('data-vok'), true); };
+      });
+      vocabCards.querySelectorAll('[data-vng]').forEach(function (b) {
+        b.onclick = function () { review(b.getAttribute('data-vng'), false); };
+      });
+      const items2 = all.items || [];
+      vocabList.innerHTML = items2.length ? items2.slice(0, 40).map(function (it) {
+        return '<div class="ann-item"><span class="ann-meta">' + esc(it.ch)
+          + ' · 第 ' + (it.stage + 1) + ' 阶 · 指过 ' + it.touches + ' 次'
+          + (it.fail_n ? ' · 卡过 ' + it.fail_n + ' 次' : '')
+          + '</span></div>';
+      }).join('') : '<div style="color:#8a9099">还没有记录，先读几页吧。</div>';
+    } catch (e) {
+      vocabCards.innerHTML = '<div class="ann-err">读取失败：' + esc(e.message) + '</div>';
+    }
+  }
+
+  async function loadPlan() {
+    try {
+      const r = await fetch('/api/plan', { cache: 'no-store' });
+      const d = await r.json();
+      let html = '<div class="ann-tip">' + esc(d.label) + ' · 每天 '
+        + esc(d.daily_minutes) + ' 分钟 · 一页问 ' + esc(d.max_turns) + ' 轮</div>';
+      html += '<div class="ann-tip">提问顺序：' + esc((d.crowd_order || []).join(' → ')) + '</div>';
+      if (d.week && d.week.book_title) {
+        html += '<div class="ann-tip">本周书目：《' + esc(d.week.book_title) + '》'
+          + esc(d.week.pages || '') + (d.week.goal ? ' · ' + esc(d.week.goal) : '') + '</div>';
+      }
+      html += '<div class="ann-tip"><b>给家长的建议</b><br>' + esc(d.advice || '') + '</div>';
+      planBody.innerHTML = html;
+    } catch (e) {
+      planBody.innerHTML = '<div class="ann-err">读取失败：' + esc(e.message) + '</div>';
+    }
+  }
+
+  async function loadReport() {
+    try {
+      const r = await fetch('/api/report?hours=168', { cache: 'no-store' });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail || ('服务返回 ' + r.status));
+      const t = (d.report && d.report.totals) || {};
+      let html = '<div class="ann-tip"><b>最近 7 天</b> · '
+        + esc(t.books || 0) + ' 本书 · ' + esc(t.pages || 0) + ' 页 · '
+        + esc(t.qa || 0) + ' 次提问 · ' + esc(t.words || 0) + ' 个生字</div>'
+        + '<div class="ann-tip">阅读时长约 ' + esc(t.duration_min || 0) + ' 分钟（首末页时间跨度）</div>';
+      const tips = (d.report && d.report.tips) || [];
+      if (tips.length) {
+        html += '<div class="ann-tip" style="margin-top:10px"><b>亲子小贴士</b></div>';
+        tips.slice(0, 4).forEach(function (tip) {
+          const tipText = typeof tip === 'string' ? tip : (tip && tip.tip) || '';
+          if (!tipText) return;
+          html += '<div class="ann-item"><span class="ann-meta">' + esc(tipText) + '</span></div>';
+        });
+      }
+      reportBody.innerHTML = html;
+    } catch (e) {
+      reportBody.innerHTML = '<div class="ann-err">读取失败：' + esc(e.message)
+        + '（若关闭了“亲子报告包”，可在“功能包”里开启）</div>';
+    }
+  }
+
+  // 直接打开批注视图：/?ann=1
+  if (new URLSearchParams(location.search).get('ann') === '1') {
+    panel.classList.add('on');
+    lastPid = (typeof currentPageId !== 'undefined') ? currentPageId : null;
+    refresh();
+    watchPage();
+  }
+})();
+</script>
+<script>
+/* ==================== 功能包管理页 ====================
+   独立脚本，放在所有面板之后：这样初始化时能拿到 #annPanel 的 tab。
+   开关状态由后端 /api/features 持久化；这里只做展示与即时应用。 */
+(function () {
+  const overlay = document.getElementById('featureOverlay');
+  const openBtn = document.getElementById('featureBtn');
+  const closeBtn = document.getElementById('closeFeatures');
+  const listEl = document.getElementById('featureList');
+  const summaryEl = document.getElementById('featureSummary');
+  const footEl = document.getElementById('featureFoot');
+  if (!overlay || !openBtn || !listEl) return;
+
+  let packs = {};
+  let lastData = null;
+  const GLYPH = {
+    book: '读', moon: '静', letters: '字', sparkles: '创',
+    chart: '报', globe: '双', medal: '励', shield: '管',
+    download: '离', mic: '声'
+  };
+
+  function featureEnabled(id) {
+    return packs[id] !== false;
+  }
+  // 主脚本的 updateVideoButton 会读这个全局函数；未加载完成时按“全部开启”处理。
+  window.featureEnabled = featureEnabled;
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function badge(p) {
+    if (p.status === 'core') return '<span class="feature-badge core">核心 · 锁定</span>';
+    if (p.status === 'planned') return '<span class="feature-badge planned">规划中</span>';
+    return p.enabled
+      ? '<span class="feature-badge core">已开启</span>'
+      : '<span class="feature-badge">已关闭</span>';
+  }
+
+  function card(p) {
+    const off = p.status === 'available' && !p.enabled;
+    const disabled = p.status !== 'available';
+    const note = p.status === 'core' ? '始终开启'
+      : p.status === 'planned' ? '开发中'
+      : (p.enabled ? '已开启' : '已关闭');
+    return '<div class="feature-card' + (p.status === 'core' ? ' is-core' : '')
+      + (off ? ' is-off' : '') + '">'
+      + '<div class="feature-glyph">' + (GLYPH[p.icon] || '包') + '</div>'
+      + '<div class="feature-main">'
+      + '<div class="feature-title-row"><span class="feature-name">' + esc(p.name)
+      + '</span>' + badge(p) + '</div>'
+      + '<div class="feature-desc">' + esc(p.summary) + '</div>'
+      + '<div class="feature-tags">' + (p.features || []).map(function (f) {
+          return '<span class="feature-tag">' + esc(f) + '</span>';
+        }).join('') + '</div>'
+      + '</div>'
+      + '<div class="feature-control">'
+      + '<label class="switch"><input type="checkbox" data-pack="' + esc(p.id) + '"'
+      + (p.enabled ? ' checked' : '') + (disabled ? ' disabled' : '') + '>'
+      + '<span class="slider"></span></label>'
+      + '<div class="feature-note">' + note + '</div>'
+      + '</div></div>';
+  }
+
+  function render(data) {
+    lastData = data;
+    packs = {};
+    (data.packs || []).forEach(function (p) { packs[p.id] = !!p.enabled; });
+    const core = (data.packs || []).filter(function (p) { return p.status === 'core'; });
+    const available = (data.packs || []).filter(function (p) { return p.status === 'available'; });
+    const planned = (data.packs || []).filter(function (p) { return p.status === 'planned'; });
+    const onCount = available.filter(function (p) { return p.enabled; }).length;
+    summaryEl.textContent = '共 ' + (data.packs || []).length + ' 个功能包 · 可选包已开启 '
+      + onCount + '/' + available.length + ' · 核心包锁定开启';
+    let html = '';
+    if (core.length) html += '<div class="feature-group-label">始终开启</div>' + core.map(card).join('');
+    if (available.length) html += '<div class="feature-group-label">可以开关</div>' + available.map(card).join('');
+    if (planned.length) html += '<div class="feature-group-label">正在规划</div>' + planned.map(card).join('');
+    listEl.innerHTML = html;
+    listEl.querySelectorAll('input[data-pack]').forEach(function (input) {
+      input.onchange = function () {
+        toggle(input.getAttribute('data-pack'), input.checked, input);
+      };
+    });
+    apply();
+  }
+
+  function apply() {
+    const softNight = !!packs.quiet_bedtime;
+    document.body.classList.toggle('soft-night', softNight);
+
+    // 识字复习包：关掉后家长中心的“字词”页签不再出现；
+    // 如果正停在该页签，自动切回“批注”，避免空白。
+    const vocabTab = document.querySelector('#annPanel .ann-tab[data-atab="vocab"]');
+    if (vocabTab) {
+      vocabTab.style.display = featureEnabled('lit_learning') ? '' : 'none';
+      if (!featureEnabled('lit_learning') && vocabTab.classList.contains('on')) {
+        const annTab = document.querySelector('#annPanel .ann-tab[data-atab="ann"]');
+        if (annTab) annTab.click();
+      }
+    }
+
+    // 亲子报告包：关掉后“报告”页签隐藏，相关接口也会 403。
+    const reportTab = document.querySelector('#annPanel .ann-tab[data-atab="report"]');
+    if (reportTab) {
+      reportTab.style.display = featureEnabled('family_report') ? '' : 'none';
+      if (!featureEnabled('family_report') && reportTab.classList.contains('on')) {
+        const annTab = document.querySelector('#annPanel .ann-tab[data-atab="ann"]');
+        if (annTab) annTab.click();
+      }
+    }
+
+    // 想象创作包：网页侧的生成入口即时禁用/恢复。
+    const regen = document.getElementById('regenVideoBtn');
+    const bookGen = document.getElementById('bookGenerateBtn');
+    if (!featureEnabled('imagine_studio')) {
+      if (regen) {
+        regen.disabled = true;
+        regen.title = '想象创作包已关闭：可在“功能包”里开启';
+        const label = document.getElementById('regenVideoLabel');
+        if (label) label.textContent = '功能包已关闭';
+      }
+      if (bookGen) {
+        bookGen.disabled = true;
+        bookGen.title = '想象创作包已关闭：可在“功能包”里开启';
+      }
+    } else {
+      if (typeof syncFollowControls === 'function') syncFollowControls();
+      if (typeof updateVideoButton === 'function' && typeof currentPageId !== 'undefined') {
+        updateVideoButton(currentPageId);
+      }
+    }
+    if (footEl) {
+      footEl.textContent = '开关保存在本机（data/feature_packs.json），不联网；核心包始终开启。'
+        + (softNight ? ' 当前为柔光界面。' : '');
+    }
+  }
+
+  async function loadFeatures() {
+    try {
+      const r = await fetch('/api/features', { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      render(await r.json());
+    } catch (e) {
+      summaryEl.textContent = '读取失败：' + e.message + '（请确认后端在 8000 端口运行）';
+      footEl.textContent = '功能包状态未加载；已按默认设置继续，不阻塞阅读。';
+    }
+  }
+
+  async function toggle(packId, enabled, input) {
+    input.disabled = true;
+    try {
+      const r = await fetch('/api/features', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pack_id: packId, enabled: !!enabled }),
+      });
+      const data = await r.json().catch(function () { return {}; });
+      if (!r.ok) throw new Error(data.detail || ('HTTP ' + r.status));
+      render(data);
+      if (typeof showToast === 'function') {
+        showToast(enabled ? '已开启功能包' : '已关闭功能包', 1600);
+      }
+    } catch (e) {
+      input.checked = !enabled;
+      input.disabled = false;
+      if (typeof showToast === 'function') showToast('切换失败：' + e.message, 2400);
+      if (lastData) render(lastData);
+    }
+  }
+
+  openBtn.onclick = function () {
+    overlay.classList.remove('hidden');
+    loadFeatures();
+  };
+  closeBtn.onclick = function () { overlay.classList.add('hidden'); };
+  overlay.addEventListener('click', function (e) {
+    if (e.target === overlay) overlay.classList.add('hidden');
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !overlay.classList.contains('hidden')) {
+      overlay.classList.add('hidden');
+    }
+  });
+
+  // 首屏静默加载：应用“柔光界面”等无需打开的开关；失败不影响阅读。
+  loadFeatures();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+split,image,kind,x,y,target,accept,owner_target,owner_accept
+owner_known,000000000285.jpg,part,0.349,0.650,熊的鼻子,鼻子|鼻头|鼻尖|熊鼻|熊鼻子|鼻孔,熊,熊|棕熊|熊类|灰熊
+owner_known,000000000285.jpg,part,0.712,0.243,熊耳朵,耳朵|耳廓|熊耳|耳部|熊耳朵,熊,熊|棕熊|熊类|灰熊
+owner_known,000000039769.jpg,object,0.169,0.181,猫旁遥控器,遥控器|电视遥控器|遥控|按键|按钮|遥控器按键,遥控器,遥控器|电视遥控器|遥控

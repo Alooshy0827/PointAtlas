@@ -1,0 +1,344 @@
+{
+  "books": [
+    {
+      "id": "A-book-1",
+      "title": "The House That Jack Built",
+      "author": "Randolph Caldecott",
+      "illustrator": "Randolph Caldecott",
+      "year": 1878,
+      "style": "细笔线描、淡彩与排线",
+      "source": "https://www.gutenberg.org/ebooks/12109",
+      "rights": "Public domain in the USA (Project Gutenberg catalogue).",
+      "version": "9eb038121a5d49bcffcd38530b89a86049de1aea",
+      "archive": "https://github.com/GITenberg/The-House-That-Jack-BuiltOne-of-R.-Caldecott-s-Picture-Books_12109/tree/9eb038121a5d49bcffcd38530b89a86049de1aea",
+      "images": [
+        {
+          "image": "book-a-01.jpg",
+          "original": "11.jpg",
+          "url": "https://raw.githubusercontent.com/GITenberg/The-House-That-Jack-BuiltOne-of-R.-Caldecott-s-Picture-Books_12109/9eb038121a5d49bcffcd38530b89a86049de1aea/12109-h/images/11.jpg",
+          "sha256": "aa0e6e4f5b369f826f9cad011461b4bca5c040e6fddbc01c42c4f9ad93ab0591",
+          "width": 346,
+          "height": 400
+        },
+        {
+          "image": "book-a-02.jpg",
+          "original": "25.jpg",
+          "url": "https://raw.githubusercontent.com/GITenberg/The-House-That-Jack-BuiltOne-of-R.-Caldecott-s-Picture-Books_12109/9eb038121a5d49bcffcd38530b89a86049de1aea/12109-h/images/25.jpg",
+          "sha256": "db8c9163512ecedfe2baf7923dfb64cc17dee805230ea9ec974367da62e1db53",
+          "width": 346,
+          "height": 400
+        },
+        {
+          "image": "book-a-03.jpg",
+          "original": "34.jpg",
+          "url": "https://raw.githubusercontent.com/GITenberg/The-House-That-Jack-BuiltOne-of-R.-Caldecott-s-Picture-Books_12109/9eb038121a5d49bcffcd38530b89a86049de1aea/12109-h/images/34.jpg",
+          "sha256": "7008d00b2ae17248127bb2dd100f8eeec0af12ae79b91285246ec0eba630a298",
+          "width": 343,
+          "height": 400
+        }
+      ]
+    },
+    {
+      "id": "A-book-2",
+      "title": "Denslow's Three Bears",
+      "author": "W. W. Denslow",
+      "illustrator": "W. W. Denslow",
+      "year": 1903,
+      "style": "大幅平涂、轮廓和墨色剪影",
+      "source": "https://www.gutenberg.org/ebooks/19772",
+      "rights": "Public domain in the USA (Project Gutenberg catalogue).",
+      "version": "b2350cd9282c9ae86a9d4d42bbddd00ddb0fa751",
+      "archive": "https://github.com/GITenberg/Denslow-s-Three-Bears_19772/tree/b2350cd9282c9ae86a9d4d42bbddd00ddb0fa751",
+      "images": [
+        {
+          "image": "book-a-04.jpg",
+          "original": "i006.jpg",
+          "url": "https://raw.githubusercontent.com/GITenberg/Denslow-s-Three-Bears_19772/b2350cd9282c9ae86a9d4d42bbddd00ddb0fa751/19772-h/images/i006.jpg",
+          "sha256": "09d8ce52b187f83692ae5498ea8ede2396e3259878f84e6d1c43a768333809bd",
+          "width": 446,
+          "height": 601
+        },
+        {
+          "image": "book-a-05.jpg",
+          "original": "i009.jpg",
+          "url": "https://raw.githubusercontent.com/GITenberg/Denslow-s-Three-Bears_19772/b2350cd9282c9ae86a9d4d42bbddd00ddb0fa751/19772-h/images/i009.jpg",
+          "sha256": "8fe633c43926e40a103f6de801073db8c9adf55f6a0f0d45b7549e11deeb7e96",
+          "width": 518,
+          "height": 703
+        },
+        {
+          "image": "book-a-06.jpg",
+          "original": "i011.jpg",
+          "url": "https://raw.githubusercontent.com/GITenberg/Denslow-s-Three-Bears_19772/b2350cd9282c9ae86a9d4d42bbddd00ddb0fa751/19772-h/images/i011.jpg",
+          "sha256": "ddda40880a15aff061795affb1e6506cf9218dde27c5e390e658f3c43252b06d",
+          "width": 594,
+          "height": 788
+        }
+      ]
+    }
+  ],
+  "points": [
+    {
+      "id": "A01",
+      "book": "A-book-1",
+      "image": "book-a-01.jpg",
+      "x": 0.364162,
+      "y": 0.6325,
+      "box": [
+        0.254335,
+        0.5,
+        0.453757,
+        0.6775
+      ],
+      "target": "猫的头",
+      "accept": [
+        "猫头",
+        "头",
+        "头部",
+        "猫的头部",
+        "猫咪的头",
+        "猫的脑袋",
+        "脑袋",
+        "猫脸",
+        "猫的脸",
+        "猫咪的脸"
+      ]
+    },
+    {
+      "id": "A02",
+      "book": "A-book-1",
+      "image": "book-a-01.jpg",
+      "x": 0.465318,
+      "y": 0.8775,
+      "box": [
+        0.387283,
+        0.805,
+        0.575145,
+        0.94
+      ],
+      "target": "下方单个红黄苹果",
+      "accept": [
+        "苹果",
+        "苹果果实",
+        "红苹果"
+      ]
+    },
+    {
+      "id": "A03",
+      "book": "A-book-1",
+      "image": "book-a-02.jpg",
+      "x": 0.653179,
+      "y": 0.905,
+      "box": [
+        0.598266,
+        0.7925,
+        0.751445,
+        0.935
+      ],
+      "target": "姑娘脚边的木桶",
+      "accept": [
+        "桶",
+        "水桶",
+        "木桶",
+        "牛奶桶",
+        "奶桶",
+        "提桶"
+      ]
+    },
+    {
+      "id": "A04",
+      "book": "A-book-1",
+      "image": "book-a-02.jpg",
+      "x": 0.621387,
+      "y": 0.1975,
+      "box": [
+        0.557803,
+        0.16,
+        0.693642,
+        0.24
+      ],
+      "target": "男人头上的高顶帽",
+      "accept": [
+        "高顶帽",
+        "高帽",
+        "礼帽",
+        "高顶礼帽",
+        "帽子",
+        "帽"
+      ]
+    },
+    {
+      "id": "A05",
+      "book": "A-book-1",
+      "image": "book-a-03.jpg",
+      "x": 0.883382,
+      "y": 0.4425,
+      "box": [
+        0.784257,
+        0.4025,
+        0.930029,
+        0.53
+      ],
+      "target": "右侧较远的白马",
+      "accept": [
+        "马",
+        "白马",
+        "马匹",
+        "马儿",
+        "小马"
+      ]
+    },
+    {
+      "id": "A06",
+      "book": "A-book-1",
+      "image": "book-a-03.jpg",
+      "x": 0.594752,
+      "y": 0.905,
+      "box": [
+        0.507289,
+        0.87,
+        0.655977,
+        0.9475
+      ],
+      "target": "男人向前迈出的鞋",
+      "accept": [
+        "鞋",
+        "鞋子",
+        "皮鞋",
+        "男鞋"
+      ]
+    },
+    {
+      "id": "A07",
+      "book": "A-book-2",
+      "image": "book-a-04.jpg",
+      "x": 0.591928,
+      "y": 0.610649,
+      "box": [
+        0.338565,
+        0.400998,
+        0.934978,
+        0.712146
+      ],
+      "target": "大熊身上系着的白围裙",
+      "accept": [
+        "围裙",
+        "白围裙",
+        "白色围裙",
+        "围裙裙身"
+      ]
+    },
+    {
+      "id": "A08",
+      "book": "A-book-2",
+      "image": "book-a-04.jpg",
+      "x": 0.118834,
+      "y": 0.735441,
+      "box": [
+        0.087444,
+        0.710483,
+        0.154709,
+        0.760399
+      ],
+      "target": "左下方的毛线球",
+      "accept": [
+        "毛线球",
+        "线团",
+        "毛线团",
+        "线球",
+        "纱线球"
+      ]
+    },
+    {
+      "id": "A09",
+      "book": "A-book-2",
+      "image": "book-a-05.jpg",
+      "x": 0.260618,
+      "y": 0.403983,
+      "box": [
+        0.166023,
+        0.320057,
+        0.359073,
+        0.499289
+      ],
+      "target": "小熊脚下的木桶",
+      "accept": [
+        "桶",
+        "木桶",
+        "木制桶",
+        "圆木桶",
+        "木桶子"
+      ]
+    },
+    {
+      "id": "A10",
+      "book": "A-book-2",
+      "image": "book-a-05.jpg",
+      "x": 0.169884,
+      "y": 0.704125,
+      "box": [
+        0.148649,
+        0.687055,
+        0.196911,
+        0.719772
+      ],
+      "target": "下方大熊的鼻子",
+      "accept": [
+        "鼻子",
+        "鼻",
+        "鼻头",
+        "鼻尖",
+        "熊鼻子",
+        "熊鼻",
+        "鼻端"
+      ]
+    },
+    {
+      "id": "A11",
+      "book": "A-book-2",
+      "image": "book-a-06.jpg",
+      "x": 0.681818,
+      "y": 0.186548,
+      "box": [
+        0.6633,
+        0.172589,
+        0.698653,
+        0.201777
+      ],
+      "target": "女孩上衣左上方的纽扣",
+      "accept": [
+        "纽扣",
+        "钮扣",
+        "扣子",
+        "衣扣",
+        "衣服扣子",
+        "衣服纽扣"
+      ]
+    },
+    {
+      "id": "A12",
+      "book": "A-book-2",
+      "image": "book-a-06.jpg",
+      "x": 0.531987,
+      "y": 0.859137,
+      "box": [
+        0.424242,
+        0.812183,
+        0.686869,
+        0.889594
+      ],
+      "target": "大熊前脚冰鞋下的金属刀刃",
+      "accept": [
+        "冰刀",
+        "冰刀片",
+        "刀刃",
+        "冰刀刃",
+        "冰鞋刀刃",
+        "冰鞋刀片",
+        "滑冰刀",
+        "刀片",
+        "冰刀鞋的刀刃"
+      ]
+    }
+  ]
+}

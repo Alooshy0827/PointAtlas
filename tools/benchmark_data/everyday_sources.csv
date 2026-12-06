@@ -1,0 +1,10 @@
+image,sha256,url
+000000000139.jpg,ffe0f0cec3b2e27aab1967229cdf0a0d7751dcdd5800322f0b8ac0dffb3b8a8d,https://s3.amazonaws.com/images.cocodataset.org/val2017/000000000139.jpg
+000000000285.jpg,f3a2974ce3686332609124c70e3e6a2e3aca43fccf1cd1bd7c5c03820977f57d,https://s3.amazonaws.com/images.cocodataset.org/val2017/000000000285.jpg
+000000000724.jpg,5c0e559c75d3969c8e3e297b61f61063f78045c9d4802b526ba616361f3823fd,https://s3.amazonaws.com/images.cocodataset.org/val2017/000000000724.jpg
+000000000785.jpg,83981537a7baeafbeb9c8cb67b3484dc26433f574b3685d021fa537e277e4726,https://s3.amazonaws.com/images.cocodataset.org/val2017/000000000785.jpg
+000000000885.jpg,1c67b783f78b18ddb5dd20aaba4d4aacaf98e5277051688a96da096afa9cdf1f,https://s3.amazonaws.com/images.cocodataset.org/val2017/000000000885.jpg
+000000001268.jpg,8e85a2e71ee512fe748a3a3be9bb40b8591e8c501c0f3896efcb5be5999ec236,https://s3.amazonaws.com/images.cocodataset.org/val2017/000000001268.jpg
+000000001296.jpg,34a98da7c11bc8811e6eec445145bb16f3d5f4338945ba116edcc1fe554d181b,https://s3.amazonaws.com/images.cocodataset.org/val2017/000000001296.jpg
+000000037777.jpg,fe513b68ba46bc146114c469fdff52c288226073f03d73d3300d4fa739937369,https://s3.amazonaws.com/images.cocodataset.org/val2017/000000037777.jpg
+000000039769.jpg,dea9e7ef97386345f7cff32f9055da4982da5471c48d575146c796ab4563b04e,https://s3.amazonaws.com/images.cocodataset.org/val2017/000000039769.jpg

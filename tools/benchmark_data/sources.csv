@@ -1,0 +1,16 @@
+image,sha256,url
+motorcycle_left.png,db18e9c4157617403c3537a6ba355dfeafe9a7eabb6b9b94cb33f6525dd49179,https://raw.githubusercontent.com/scikit-image/scikit-image/v0.24.0/skimage/data/motorcycle_left.png
+butterfly.jpg,34a99716b78ded10eae87b4880de739d3e68cc7dd1a96812bb28f469d5eeaea8,https://raw.githubusercontent.com/opencv/opencv/4.10.0/samples/data/butterfly.jpg
+camera.png,b0793d2adda0fa6ae899c03989482bff9a42d3d5690fc7e3648f2795d730c23a,https://raw.githubusercontent.com/scikit-image/scikit-image/v0.24.0/skimage/data/camera.png
+coins.png,f8d773fc9cfa6f4d8e5942dc34d0a0788fcaed2a4fefbbed0aef5398d7ef4cba,https://raw.githubusercontent.com/scikit-image/scikit-image/v0.24.0/skimage/data/coins.png
+rocket.jpg,c2dd0de7c538df8d111e479619b129464d0269d0ae5fd18ca91d33a7fdfea95c,https://raw.githubusercontent.com/scikit-image/scikit-image/v0.24.0/skimage/data/rocket.jpg
+blox.jpg,11115aa2cac174b7b01f907196e077ce19dd164145b82dd68129f92bdcae6884,https://raw.githubusercontent.com/opencv/opencv/4.10.0/samples/data/blox.jpg
+field-notes.png,4099a15a0103bd9f1b872caa02eb5960650ec4b2abf997d18bff3b0726f11deb,
+fruits.jpg,9c031d80a1c52da5eca790db896baffec6a7e52bf786cdb7bbfca5c7f880e6a1,https://raw.githubusercontent.com/opencv/opencv/4.10.0/samples/data/fruits.jpg
+building.jpg,742a1baad62ac82e91e718e77eedf7e85c2eddc4badfb8c87c6cbc86c45a8b07,https://raw.githubusercontent.com/opencv/opencv/4.10.0/samples/data/building.jpg
+basketball1.png,ba06f6701f7260998b430c39b6557f775497e6ce7b1a74f0b7ea6af371bf54a6,https://raw.githubusercontent.com/opencv/opencv/4.10.0/samples/data/basketball1.png
+horse.png,c7fb60789fe394c485f842291ea3b21e50d140f39d6dcb5fb9917cc178225455,https://raw.githubusercontent.com/scikit-image/scikit-image/v0.24.0/skimage/data/horse.png
+brick.png,7966caf324f6ba843118d98f7a07746d22f6a343430add0233eca5f6eaaa8fcf,https://raw.githubusercontent.com/scikit-image/scikit-image/v0.24.0/skimage/data/brick.png
+grass.png,b6b6022426b38936c43a4ac09635cd78af074e90f42ffa8227ac8b7452d39f89,https://raw.githubusercontent.com/scikit-image/scikit-image/v0.24.0/skimage/data/grass.png
+moon.png,78739619d11f7eb9c165bb5d2efd4772cee557812ec847532dbb1d92ef71f577,https://raw.githubusercontent.com/scikit-image/scikit-image/v0.24.0/skimage/data/moon.png
+city-map.png,7a84ddfc8bf7078118ad147ffc632dac84152ffabf2b90d42c1654f0e1e57c59,

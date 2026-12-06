@@ -1,0 +1,10 @@
+# Standalone judge-facing web demo, Python 3.12+. Uses macOS Vision when available.
+# The official Zhihu CLI is installed and authenticated separately.
+fastapi==0.162.0
+uvicorn==0.54.0
+pydantic==2.14.2
+python-multipart==0.0.33
+python-dotenv==1.2.4
+pillow==12.3.0
+httpx==0.28.1
+jieba==0.42.1

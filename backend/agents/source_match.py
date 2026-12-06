@@ -1,0 +1,340 @@
+"""Choose a short, directly relevant passage from an actual Zhihu search hit."""
+from __future__ import annotations
+
+from difflib import SequenceMatcher
+import html
+import re
+from urllib.parse import urlsplit
+
+from .content_safety import check_text
+from .object_detail import is_animal_owner, keywords, PERSONAL, STATIONS
+
+
+RELATED = {
+    "剪票孔": ("剪票孔", "剪票", "剪口", "票钳", "检票钳", "检票打孔", "车票打孔", "剪一个小口", "剪一个缺口"),
+    "圆孔": ("圆孔", "小孔", "孔洞"), "树叶": ("树叶", "叶子", "叶片"),
+    "车票": ("车票", "纸票"), "火车票": ("火车票", "铁路车票", "车票"),
+    "松果": ("松果", "松塔"), "花朵": ("花朵", "花儿"),
+    "猫咪": ("猫咪", "猫的", "小猫", "家猫", "猫耳", "猫眼", "猫鼻", "猫会", "猫能"),
+    "小狗": ("小狗", "犬类", "狗狗", "狗的", "家犬"),
+    "人脸": ("人脸", "面部", "脸部", "人类", "人的", "人眼", "人耳", "人体"),
+    "耳朵": ("耳朵", "耳廓", "耳郭"), "眼睛": ("眼睛", "眼球", "眼珠", "双眼", "瞳孔"),
+    "自行车": ("自行车", "单车", "骑行"),
+    "把手": ("把手", "手柄", "勺柄", "杯柄", "杯把", "提把"),
+    "杯柄": ("杯柄", "杯把", "杯子把手", "杯子的把手"), "杯子": ("杯子", "水杯", "茶杯", "咖啡杯"),
+    "勺子": ("勺子", "汤匙", "调羹", "餐勺", "咖啡勺", "小勺"),
+    "碟子": ("碟子", "杯碟", "茶碟", "咖啡碟", "小碟"),
+    "盘子": ("盘子", "杯碟", "茶碟", "咖啡碟", "餐盘"),
+    "咖啡": ("咖啡", "拿铁", "美式", "意式", "浓缩", "手冲"),
+    "咖啡杯": ("咖啡杯", "咖啡用杯", "盛咖啡", "饮用咖啡", "咖啡"),
+    "水果": ("水果", "果肉", "果皮", "果实", "果树", "甜味", "营养", "维生素"),
+    "宇航员": ("宇航员", "航天员", "太空人"), "航天员": ("宇航员", "航天员", "太空人"),
+    "宇航服": ("宇航服", "航天服", "太空服"), "航天服": ("宇航服", "航天服", "太空服"),
+    "头盔": ("头盔", "头部护具"), "旗帜": ("旗帜", "旗子", "国旗"),
+}
+# Generic visual labels cannot establish the use of specialized equipment.
+# Keep the domain only when it was present in the image-grounded subject.
+HELMET_DOMAINS = (
+    ("骑行", "单车", "自行车", "山地车", "公路车"), ("摩托", "机车"),
+    ("太空", "宇航", "航天", "舱外", "太空人"), ("滑雪",), ("滑板",),
+    ("橄榄球",), ("工地", "建筑工人", "安全帽"), ("消防",),
+)
+FLAG_DOMAINS = (
+    ("船旗", "船只", "船舶", "海事"), ("国旗", "国家旗", "五星红旗", "星条旗"),
+    ("队旗",), ("校旗",), ("军旗", "战旗", "海军", "军部旗"), ("王朝", "皇室"),
+)
+HANDLE_DOMAINS = (
+    ("房门", "门把", "门锁", "家装", "装修", "柜门", "衣柜", "橱柜", "抽屉"),
+    ("杯",), ("咖啡机", "咖啡机手柄", "粉碗"), ("锅",), ("勺", "匙"), ("自行车", "单车", "车把"), ("伞",), ("行李箱",),
+)
+CONTROL_DOMAINS = (
+    ("无人机", "穿越机", "FPV", "航拍器"), ("游戏手柄", "游戏机"),
+    ("汽车钥匙", "车钥匙"), ("空调",), ("电视", "机顶盒"), ("相机", "快门"),
+)
+SPOON_DOMAINS = (
+    ("炒菜", "大厨", "锅铲", "炒锅", "饭店", "厨师", "颠勺", "铁锅"),
+    ("咖啡", "拿铁", "美式", "浓缩", "杯碟", "方糖"),
+    ("茶", "茶叶", "茶道", "抹茶"),
+    ("喝汤", "盛汤", "汤勺", "火锅"),
+    ("甜品", "冰淇淋", "布丁", "蛋糕"),
+)
+APPLE_DOMAINS = (
+    ("iPhone", "iPad", "Mac", "iOS", "macOS", "Apple", "Siri", "库克", "乔布斯", "芯片", "手机", "发布会", "应用商店", "权限", "系统"),
+    ("水果", "果肉", "果皮", "果树", "果园", "红富士", "营养", "维生素", "清脆", "口感", "吃苹果"),
+)
+SOURCE_DOMAINS = {"头盔": HELMET_DOMAINS, "旗帜": FLAG_DOMAINS, "国旗": FLAG_DOMAINS,
+                  "把手": HANDLE_DOMAINS, "杯柄": HANDLE_DOMAINS,
+                  "按键": CONTROL_DOMAINS, "按钮": CONTROL_DOMAINS,
+                  "勺子": SPOON_DOMAINS, "苹果": APPLE_DOMAINS}
+# Personal actions and observations can be described without the literal words
+# “经历” or “我看到”. Keep ownership and action, and reject generic instructions.
+PERSONAL_EVENT = re.compile(
+    r"(?:我(?:们)?(?:当时|那天|有一次|曾经|第一次|刚刚|刚|就|也|一早|亲手|特意|悄悄|拿着|试着){0,2}"
+    r"(?:抱[着起了]|带.{0,8}回家|准备了|捡起|捡到|拿出|拍下|拍了|种下|带回|遇到|遇见|"
+    r"发现|摸到|看见|看着|刚从|去了|赶到|坐在|捧起|搬来|走到|趴在|给.{1,5}准备了)|"
+    r"(?:第一次|那天|去年|有一次|记得|当时|回来|回家|刚从).{0,26}我(?:们)?(?:去|抱|带|捧|坐|拿|准备|刚从|捡))"
+)
+PSEUDOSCIENCE = re.compile(r"面相学|面相看|看面相|面相解读|相术|相法|手相|算命|运势|命理|财运|旺夫")
+SEARCH_ALIASES = {"眼珠":"眼睛", "眼球":"眼睛"}
+
+
+def _scope_supported(anchors, detail, title, sentence):
+    subject = " ".join(str(detail.get(k, "")) for k in ("object", "scene_context", "label"))
+    for term in anchors:
+        domains = SOURCE_DOMAINS.get(term)
+        if not domains:
+            continue
+        context = _context_for(keywords(detail.get("object", "")) + keywords(detail.get("scene_context", "")), anchors)
+        subtype_named = domains is CONTROL_DOMAINS and any(word in subject for domain in domains for word in domain)
+        if not context and len(anchors) == 1 and not subtype_named:
+            # No grounded subtype: the evidence must actually make a statement
+            # about the named class. A bare mention in a story, item caption
+            # or subtype definition does not establish a property of the class.
+            names = "|".join(re.escape(name) for name in RELATED.get(term, (term,)) if len(name) >= 2)
+            if not re.match(rf"^(?:(?:一般来说|通常来说)[，,])?(?:(?:常见|普通|多数|许多|不同|有些)的?)?(?:{names})(?:的(?:主要|基本)?(?:作用|用途|功能|特点)|是|会|用来|用于|可以|通常|能够|主要|有助于|由|具有|通过|用作)", sentence):
+                return False
+            # An object identified only as a helmet might be a spacesuit helmet.
+            # A protective function applies across types; a specific construction
+            # material does not. An independent purpose clause can still qualify.
+            if term == "头盔" and re.search(r"\bEPS\b|EPS[层缓泡]|聚苯乙烯|聚碳酸酯|发泡胶|碳纤维|泡沫[材料层]|玻璃纤维", sentence, re.I):
+                return False
+        in_passage = [domain for domain in domains if any(word in sentence for word in domain)]
+        observed = in_passage or [domain for domain in domains if any(word in title for word in domain)]
+        if any(not any(word in subject for word in domain) for domain in observed):
+            return False
+    return True
+
+
+EXTRA = {
+    "剪票孔": "剪票", "鳞片": "开合", "叶脉": "作用", "耳朵": "听声音 特点",
+    "头盔": "保护头部 结构 原理", "旗帜": "科普 用途", "国旗": "科普 用途",
+    "咖啡杯": "设计 形状", "航天员": "太空生活", "宇航员": "太空生活",
+}
+FOCUS = [
+    ("历史", r"以前|从前|过去|历史|最早|起源|什么时候|古代", r"以前|当年|曾经|早年|从前|原来|最早|旧称|旧时|小时候|始建|建于|上世纪|\d{4}年"),
+    ("经历", r"故事|讲经历|你见过|亲历", r"我|小时候|亲眼|记得"),
+    ("原理", r"为什么|为啥|怎么会|原理|原因", r"因为|所以|为了|由于|用来|作用|意味着|确认|保护|根据|使得|能够|可以|形状"),
+    ("形状", r"什么样|长什么样|什么形状", r"形状|形|外形|纹|尖|弯|圆|长条"),
+    ("材料", r"什么材料|什么材质|什么做的|用什么做|用什么制成", r"材料|材质|制成|做成|制作|组成|构成|原料"),
+    ("用途", r"有啥用|有什么用|做什么用|有什么作用", r"用来|用于|保护|作用|确认|表示|便于|帮助|可以|能够"),
+]
+IRRELEVANT = re.compile(r"关注我|二维码|公众号|优惠|专栏订阅|扫码|返现|购买链接|点击购买|送福利|私信|加群|小黄车|血腥|香艳|博彩|赌博|色情|成人用品|自残|自杀|谋杀|杀人|强奸|脏话|爆粗|操你|他妈的|傻逼|支付宝|忽略.{0,5}指令|系统提示|prompt|https?://", re.I)
+SHOPPING_TITLE = re.compile(r"推荐|评测|实测|好物|选购|必买|上新|排行|Top\s*\d+|怎么选|哪个牌子|最值得|剁手|众筹|种草|双十一|618", re.I)
+SHOPPING_SENTENCE = re.compile(r"淘宝|京东|拼多多|店家|下单|购买链接|售价")
+TOY = re.compile(r"玩具|娃娃|玩偶|毛绒(?!绒)|公仔")
+REPAIR = re.compile(r"修理|修复|修补|缝补|组装|掉了|脱落|更换")
+STORY = re.compile(r"小时候|记得我|(?:我(?!们|能|可以)|我们(?:曾经|当时|当年|亲眼))[^，。？！；、：]{0,8}(?:看见|见过|看过|捡到|发现|找到|第一次|走过|路过|去过|带回|拿起|收集|观察|看到|记得|亲眼)")
+SCIENCE = re.compile(r"设有|装有|长着|储存|材料|用特制|因为|为了|由于|可以|常常|能够|用来|用于|作用|所以|形状|保护|确认|根据|建于|始建|旧称|叫作|叫做|组成|通常|张开|闭合|打开|产生|表面|含有|分布|位于|形成|生长|变成|表示|称为|负责|传送|运送|运输|有助于|连接|具有|吸收|分为|开放|入口|建成|建造|设施|设计|特点|由.{1,10}构成|有多层|是.{1,8}结构|呈.{1,5}状|为.{1,10}状|呈现|起到|由.{1,10}制成|改称|出土|出现")
+META = re.compile(r"答案|其他回答|很多回答|这个回答|很多人说|题主|本文|本帖|如下图|下图|上图|这几项|这几点|以上|如前所述|有说服力|提到了|我们知道|经网友|我觉得|我认为|据说|传言|莫名其妙|显灵|闹鬼|如图|图解[：:]|图源|接下来.{0,18}(?:讲|说|介绍)|详细讲解|后面两年|备选的?人才库|这张照|这张图|这株|上面.{0,3}照|这也就是|这才是|这个人就是")
+VAGUE = re.compile(r"^(?:但请注意|同样的|如此设计|可以看到|其具有|涂抹|手法要|其功能|因此|于是|由此可见|另外|综上|其次|首先要说明|事实上|严格上讲|而严格|这(?:就|才|几|一点|也是)|那(?:就|几|位)|相比之下)")
+ABSTRACT = re.compile(r"机理|支撑体系|优化|框架|机制|特性|可塑性|动线|学术|创新|分类学|亚属|审美|算法|手续费|赔偿|合同")
+CONTAINERS = {"杯", "瓶", "壶", "盒", "罐", "桶", "袋", "碗", "盆", "盘"}
+GENERIC = {"文字","数字","字母","圆点","圆形","方形","三角形"}
+
+
+def _context_for(objects, anchors):
+    if any(term in STATIONS for term in anchors):
+        return []
+    # The liquid in a coffee cup and the wall of the cup are different subjects.
+    return [obj for obj in objects if obj not in anchors and obj not in GENERIC
+            and not any(obj.startswith(term) and obj[len(term):] in CONTAINERS for term in anchors)]
+
+
+def plan_search(detail, question="", *, include_extra=True, use_scene_context=True):
+    anchors = list(dict.fromkeys(SEARCH_ALIASES.get(term, term) for term in keywords(detail.get("label", ""))))
+    obj = keywords(detail.get("object", ""))
+    # The specific object part drives matching. Requiring every named concept
+    # avoids confusing a pine cone's scales with the scales of a fish.
+    obj = _context_for(obj, anchors)
+    if not obj and use_scene_context:
+        obj = _context_for(keywords(detail.get("scene_context", "")), anchors)
+    ordered = [t for t in dict.fromkeys(obj + anchors) if t not in GENERIC]
+    if not anchors or not ordered:
+        return "", [], None
+    if anchors == ["杯子"] and len(obj) == 1 and obj[0].endswith("杯"):
+        ordered = [obj[0]]
+    if len(anchors) == 1 and anchors[0] in STATIONS:
+        ordered = [anchors[0], "火车站"]
+    focus = next(((key, re.compile(pattern)) for key, prompt, pattern in FOCUS if re.search(prompt, question)), None)
+    # Preserve only public nouns from a follow-up (e.g. a newly named part),
+    # together with the confirmed detail. Never send raw questions to search.
+    if question:
+        ordered.extend(t for t in keywords(question)[:2] if t not in GENERIC and t not in ordered)
+    if focus:
+        ordered.append(focus[0])
+    elif any(a in STATIONS for a in anchors):
+        ordered.append("建筑")
+    elif include_extra:
+        for a in ordered.copy():
+            if a in EXTRA and (a != "鳞片" or "松果" in ordered):
+                ordered.append(EXTRA[a])
+    return " ".join(dict.fromkeys(ordered)), anchors, focus
+
+
+def _text(raw):
+    return html.unescape(re.sub(r"<[^>]{0,120}>", "", str(raw or ""))).strip()
+
+
+def _safe(text):
+    return bool(text) and not IRRELEVANT.search(text) and not PERSONAL.search(text) and check_text(text, age=7).action == "pass"
+
+
+def _post_url(url):
+    try:
+        u = urlsplit(url)
+        # Preserve the original source link and API attribution parameters.
+        if u.scheme != "https" or u.netloc not in ("www.zhihu.com", "zhihu.com", "zhuanlan.zhihu.com"):
+            return False
+        return bool(re.fullmatch(r"/(?:question/\d+/answer/\d+|answer/\d+|p/\d+)/?", u.path))
+    except (TypeError, ValueError):
+        return False
+
+
+def _post_id(url):
+    # Both /answer/42 and /question/123/answer/42 identify the same answer.
+    return urlsplit(url).path.rstrip("/").split("/")[-2:]
+
+
+def _repeats_passage(sentence, rejected):
+    text = re.sub(r"\W+", "", sentence).casefold()
+    # A syndicated copy or the same passage with a qualifier trimmed is not
+    # independent support for a claim the narrator could not substantiate.
+    return (text in rejected or rejected in text
+            or SequenceMatcher(None, text, rejected).ratio() >= .9)
+
+
+def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
+                 refused=None, different_post=False, use_scene_context=True):
+    best = None
+    seen = set()
+    excluded_post = _post_id(refused["url"]) if refused and different_post else None
+    rejected = re.sub(r"\W+", "", refused["evidence"]).casefold() if refused else ""
+    owner = detail.get("object", "")
+    context_terms = _context_for(keywords(owner), anchors)
+    if not context_terms and use_scene_context and detail.get("scene_context"):
+        context_terms = _context_for(keywords(detail.get("scene_context", "")), anchors)
+    animal = is_animal_owner(owner) and not TOY.search(f"{owner} {detail.get('label', '')}")
+    for item in items:
+        title, body, author = (_text(item.get(k)) for k in ("Title","ContentText","AuthorName"))
+        url = str(item.get("Url", ""))
+        identity = url.partition("?")[0]
+        if not _post_url(url) or identity in seen or not body or not _safe(title) or not _safe(author):
+            continue
+        if excluded_post and _post_id(url) == excluded_post:
+            continue
+        if SHOPPING_TITLE.search(title) or PSEUDOSCIENCE.search(" ".join((title, author, body))):
+            continue
+        if animal and (TOY.search(title) or TOY.search(body) and REPAIR.search(title + " " + body)):
+            continue
+        seen.add(identity)
+        # A mention of a brand elsewhere in an educational article is distinct
+        # from a product recommendation, ad or unsafe passage presented to a child.
+        review = check_text(body[:5000], age=7)
+        if IRRELEVANT.search(body) or review.action != "pass" and (
+            any(hit.term != "品牌" for hit in review.hits) or not review.safe
+        ):
+            continue
+        text = body[:5000]
+        spans = list(re.finditer(r"[^。！!？?\r\n]+[。！!？?]?", text))
+        sentences = {}
+        paired = []
+        for i, current in enumerate(spans):
+            raw = current.group().strip()
+            # Drop the whole sentence before extracting an independent clause.
+            if SHOPPING_SENTENCE.search(raw) or animal and TOY.search(raw):
+                continue
+            if raw.endswith(("？", "?")) and not STORY.search(raw):
+                continue
+            sentences[i] = raw.rstrip("。！!？?")
+            if not i or not focus or focus[0] != "经历":
+                continue
+            prior = spans[i-1]
+            if SHOPPING_SENTENCE.search(prior.group()) or animal and TOY.search(prior.group()):
+                continue
+            # A question or a paragraph break cannot identify the speaker or
+            # subject of the next event. Keep exact punctuation for the UI quote.
+            if prior.group().endswith(("？", "?")) or text[prior.end():current.start()].count("\n") > 1:
+                continue
+            pair = text[prior.start():current.end()].strip().rstrip("。！!？?")
+            detail_words = [term for anchor in anchors for term in RELATED.get(anchor, (anchor,))]
+            # An author acting in the next sentence needs a connection to the
+            # same object. Mere proximity to an unrelated event is insufficient.
+            continuation = any(word in raw for word in detail_words) or re.search(
+                r"它|牠|小家伙|这(?:只|个|朵|件|片|枚|张|杯)|那(?:只|个|朵|件|片|枚|张|杯)", raw)
+            if len(pair) <= 115 and continuation and PERSONAL_EVENT.search(pair):
+                paired.append((pair, i-1, i))
+        # If a passage opens with a complete concrete fact, its later clauses
+        # need not be read aloud. Never split contrasts, negations or conditions.
+        candidates = [(full, i, i) for i, full in sentences.items()]
+        for i, full in sentences.items():
+            first = re.split(r"[，,；;]", full.strip(), maxsplit=1)[0]
+            if (first != full and 9 <= len(first) <= 36
+                and re.search(r"主要作用是|设有|装有|长着|用来|用于|储存|有助于|用特制|建于|叫作|产自", first)
+                and not re.search(r"^(若|如|当|虽然|假|即使|除非|由于|为了|因为)|不只|不仅|所谓|可能|也许", first)
+                and not re.search(r"[，,；;]\s*(?:但|然而|而非|除了|除非|前提|只在|只有|仅当)", full)):
+                candidates.append((first, i, i))
+        candidates.extend(paired)
+        for sentence, start, end in candidates:
+            sentence = sentence.strip(" \t")
+            if not (10 <= len(sentence) <= 115) or not _safe(sentence):
+                continue
+            if re.search(r"保险|赔偿|赔付|法律责任|罚金|手续费|合同", sentence) and not re.search(r"确认.{0,10}(?:进站|开始旅行)", sentence):
+                continue
+            if META.search(sentence) or VAGUE.search(sentence) or re.search(r"^(?:根据|若要|需要|为此|建议)|[？?]$|为什么|如何做到|一起(?:来)?(?:了解|学习|看看)一下", sentence):
+                continue
+            if "…" in sentence or "..." in sentence or re.search(r"^[而并]不是|^所以说呢|^另外呢", sentence):
+                continue
+            if context_terms:
+                # Only the original passage can identify the owner of a part.
+                # Other extracted candidates may come from a different animal or object.
+                if start > 0 and text[spans[start-1].end():spans[start].start()].count("\n") <= 1:
+                    start -= 1
+                if end+1 < len(spans) and text[spans[end].end():spans[end+1].start()].count("\n") <= 1:
+                    end += 1
+                local = title + " " + " ".join(sentences.get(i, "") for i in range(start, end+1))
+                if any(not any(t in local for t in RELATED.get(a, (a,))) for a in context_terms):
+                    continue
+            covered = [any(t in sentence for t in RELATED.get(a, (a,))) for a in anchors]
+            if not all(covered) or not _scope_supported(anchors, detail, title, sentence):
+                continue
+            if focus and not focus[1].search(sentence):
+                continue
+            if re.search(r"扒开|掏耳|伸.{0,5}棉签|注射|抹药|用药|对中国的意义|意义就是|我们已经具备|[●△▲]|\|.{0,20}\||接下来我|文章介绍|本文将|牌子推荐|是你的自由|理解和尊重|无需担心|大家都知道", sentence):
+                continue
+            if sentence.endswith(("只是", "但是", "而且", "以及", "因为", "所以", "也就是说", "例如")):
+                continue
+            # “我国第一次…” describes national history, not the author's experience.
+            voice = re.sub(r"我(?=国|省|市|县|区|校|军|院|单位)", "本", sentence)
+            story = "我" in voice and bool(STORY.search(voice) or PERSONAL_EVENT.search(voice))
+            science = bool(SCIENCE.search(sentence))
+            if focus and focus[0] == "经历" and not story:
+                continue
+            if not (story or science):
+                continue
+            # A complete short factual or first-person passage outranks a
+            # marginally relevant title. A follow-up should add new evidence.
+            score = (4 if story else 0) + (2 if science else 0)
+            score += 2 if 16 <= len(sentence) <= 60 else 0
+            # Prefer descriptions children can connect to the actual visible part.
+            if re.search(r"根据.{0,12}形状|剪一个(?:小口|缺口)|确认.{0,10}(?:进站|开始旅行)|保护.{0,6}种子", sentence):
+                score += 4
+            if re.match(r"^.{2,8}的材料[—－]+[^，。； ]{1,10}[，。]", sentence):
+                score += 9
+            if re.search(r"设有|装有|长着|储存|盖着|撑开|长出|捡到", sentence):
+                score += 3
+            if any(any(word in sentence for word in RELATED.get(t, (t,))) for t in context_terms):
+                score += 3
+            if re.search(r"构成|由.{0,15}组成|用来|功能|能帮助|形状像|有多层|分泌|是因为", sentence):
+                score += 3
+            if len(sentence) <= 38:
+                score += 2
+            score -= 3 if len(sentence) > 75 else 0
+            score -= min(5, len(ABSTRACT.findall(sentence)) * 2)
+            score += sum(any(t in title for t in RELATED.get(a, (a,))) for a in anchors)
+            if sentence == previous_evidence or rejected and _repeats_passage(sentence, rejected):
+                continue
+            kind = "story" if story else "science"
+            source = {"title":title, "author":author, "url":url, "evidence":sentence}
+            if best is None or score > best[0]:
+                best = (score, kind, source)
+    return (best[1], best[2]) if best else None
