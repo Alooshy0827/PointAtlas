@@ -2,12 +2,15 @@
 from io import BytesIO
 from contextlib import contextmanager
 import asyncio
+import json
 import os
 import threading
+from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, patch
+import wave
 
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, MockTransport, Response
 from PIL import Image
 
 from backend.agents import point_vision
@@ -19,6 +22,13 @@ def png(size=(40, 25), color="red"):
     image = BytesIO()
     Image.new("RGB", size, color).save(image, "PNG")
     return image.getvalue()
+
+
+BAILIAN_TEST_ENV = {
+    "POINTATLAS_REMOTE_TTS": "1", "POINTATLAS_TTS_PROVIDER": "bailian",
+    "POINTATLAS_BAILIAN_TTS_API_KEY": "test-key", "POINTATLAS_BAILIAN_TTS_VOICE": "test-cloned-voice",
+    "POINTATLAS_BAILIAN_TTS_WORKSPACE": "llm-test",
+}
 
 
 class ExploreWebTests(unittest.IsolatedAsyncioTestCase):
@@ -51,6 +61,15 @@ class ExploreWebTests(unittest.IsolatedAsyncioTestCase):
     async def upload(self, raw, version=1, headers=None):
         return await self.client.post("/api/explore/image", files={"file": ("test.png", raw)},
             data={"version": str(version)}, headers=self.auth if headers is None else headers)
+
+    def completed_speech_answer(self):
+        session = self.app.state.sessions.lookup(self.auth["Authorization"])
+        session.version = session.selection = 1
+        finished = asyncio.Event()
+        finished.set()
+        answer = AsyncMock(return_value={"status": "ok", "text": "从答复生成语音。"})
+        session.run = SimpleNamespace(terminal=finished, result=answer, cancel=lambda: None)
+        return {"version": 1, "selection": 1}
 
     async def test_public_surface(self):
         page = await self.client.get("/")
@@ -107,16 +126,11 @@ class ExploreWebTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_custom_voice_uses_only_the_current_sessions_answer(self):
         stamp = {"version": 1, "selection": 1}
-        with patch.dict(os.environ, {"POINTATLAS_REMOTE_TTS": "1"}):
+        with patch.dict(os.environ, {"POINTATLAS_REMOTE_TTS": "1", "POINTATLAS_TTS_PROVIDER": "loopback"}):
             self.assertIn('data-remote-tts="true"', (await self.client.get("/")).text)
             self.assertEqual((await self.client.post("/api/explore/speech", json=stamp)).status_code, 401)
             self.assertEqual((await self.client.post("/api/explore/speech", headers=self.auth, json=stamp)).status_code, 409)
-            session = self.app.state.sessions.lookup(self.auth["Authorization"])
-            session.version = session.selection = 1
-            finished = asyncio.Event()
-            finished.set()
-            answer = AsyncMock(return_value={"status": "ok", "text": "从答复生成语音。"})
-            session.run = type("CompletedRun", (), {"terminal": finished, "result": answer})()
+            self.completed_speech_answer()
             with patch("backend.explore_routes.fetch_remote_speech", new_callable=AsyncMock) as synthesize:
                 synthesize.return_value = b"wav fixture"
                 injected = await self.client.post("/api/explore/speech", headers=self.auth,
@@ -126,7 +140,69 @@ class ExploreWebTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(actual.status_code, 200)
                 self.assertEqual(actual.headers["Content-Type"], "audio/wav")
                 synthesize.assert_awaited_once_with("从答复生成语音。")
-            session.run = None
+
+    async def test_bailian_uses_configured_voice_and_returns_standard_wav(self):
+        stamp = self.completed_speech_answer()
+        requests = []
+        pcm = b"\x01\x00\xfe\xff"
+
+        def upstream(request):
+            requests.append(request)
+            if request.method == "POST":
+                return Response(200, json={"output": {"finish_reason": "stop",
+                    "audio": {"url": "http://test.oss-cn-beijing.aliyuncs.com/sample.pcm?signature=test"}}})
+            return Response(200, content=pcm)
+
+        with patch.dict(os.environ, BAILIAN_TEST_ENV), patch(
+            "backend.explore_speech.httpx.AsyncClient",
+            side_effect=lambda **options: AsyncClient(transport=MockTransport(upstream), **options),
+        ):
+            page = (await self.client.get("/")).text
+            self.assertIn('data-remote-tts="true"', page)
+            self.assertIn("讲解文字将发送给阿里云百炼", page)
+            self.assertNotIn("test-key", page)
+            actual = await self.client.post("/api/explore/speech", headers=self.auth, json=stamp)
+
+        self.assertEqual(actual.status_code, 200)
+        self.assertEqual(actual.headers["content-type"], "audio/wav")
+        self.assertEqual(actual.headers["cache-control"], "no-store")
+        with wave.open(BytesIO(actual.content)) as audio:
+            self.assertEqual((audio.getframerate(), audio.getsampwidth(), audio.getnchannels()), (24000, 2, 1))
+            self.assertEqual(audio.readframes(2), pcm)
+        synthesis, download = requests
+        self.assertEqual(synthesis.url.host, "llm-test.cn-beijing.maas.aliyuncs.com")
+        self.assertEqual(synthesis.headers["Authorization"], "Bearer test-key")
+        self.assertEqual(json.loads(synthesis.content), {"model": "qwen-audio-3.1-tts-flash", "input": {
+            "text": "从答复生成语音。", "voice": "test-cloned-voice", "format": "pcm", "sample_rate": 24000,
+            "language_hints": ["zh"],
+        }})
+        self.assertEqual(str(download.url), "https://test.oss-cn-beijing.aliyuncs.com/sample.pcm?signature=test")
+        self.assertNotIn("Authorization", download.headers)
+
+    async def test_bailian_bad_responses_allow_browser_fallback(self):
+        stamp = self.completed_speech_answer()
+        for label, code, url, pcm, expected in (
+            ("限流", 429, "", b"", 1),
+            ("外部下载地址", 200, "http://169.254.169.254/test", b"", 1),
+            ("空音频", 200, "https://test.oss-cn-beijing.aliyuncs.com/sample.pcm", b"", 2),
+            ("音频不完整", 200, "https://test.oss-cn-beijing.aliyuncs.com/sample.pcm", b"\x01", 2),
+        ):
+            requests = []
+
+            def upstream(request):
+                requests.append(request)
+                if request.method == "POST":
+                    return Response(code, json={"output": {"finish_reason": "stop", "audio": {"url": url}}})
+                return Response(200, content=pcm)
+
+            with self.subTest(label=label), patch.dict(os.environ, BAILIAN_TEST_ENV), patch(
+                "backend.explore_speech.httpx.AsyncClient",
+                side_effect=lambda **options: AsyncClient(transport=MockTransport(upstream), **options),
+            ):
+                response = await self.client.post("/api/explore/speech", headers=self.auth, json=stamp)
+                self.assertEqual((response.status_code, response.json()["detail"]),
+                                 (503, "定制语音暂时不可用。"))
+                self.assertEqual(len(requests), expected)
 
     async def test_private_frame_and_token(self):
         raw = png()

@@ -74,7 +74,7 @@ function deferred() {
 const flush = () => new Promise(done => setImmediate(done));
 const jsonResponse = (data, status = 200) => ({ok: status < 300, status, json: async () => data});
 
-async function openDemo({stream, createElement = element, globals = {}} = {}) {
+async function openDemo({stream, customSpeech, Audio, createElement = element, globals = {}} = {}) {
   const elements = new Map();
   const get = id => {
     if (!elements.has(id)) elements.set(id, element());
@@ -86,6 +86,7 @@ async function openDemo({stream, createElement = element, globals = {}} = {}) {
   const requests = [];
   const stops = [];
   const speech = {current: null, getVoices: () => [], cancel() { this.current = null; }, speak(u) { this.current = u; }};
+  if (customSpeech) get("read-aloud").setAttribute("data-remote-tts", "true");
   const fetch = async (url, options = {}) => {
     requests.push(url);
     if (/^\/assets\/sample-(ticket|cat|coffee|astronaut)\.png$/.test(url)) {
@@ -100,6 +101,7 @@ async function openDemo({stream, createElement = element, globals = {}} = {}) {
       return jsonResponse({version, width: 200, height: 100});
     }
     const body = JSON.parse(options.body);
+    if (customSpeech && url.endsWith("/speech")) return customSpeech(body, options);
     if (stream && url.endsWith("/point/stream")) return stream(body, options);
     if (url.endsWith("/stop")) { stops.push(body); return jsonResponse({ok: true}); }
     assert.ok(url.endsWith("/point"));
@@ -110,7 +112,7 @@ async function openDemo({stream, createElement = element, globals = {}} = {}) {
   };
   vm.runInNewContext(fs.readFileSync(scriptPath, "utf8"), {
     document: {getElementById: get, createElement},
-    window: {speechSynthesis: speech, SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } }, addEventListener() {}},
+    window: {Audio, speechSynthesis: speech, SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } }, addEventListener() {}},
     ResizeObserver: class { observe() {} }, fetch, FormData, Blob, URL, AbortController, TypeError,
     ...(stream ? {TextDecoder, ReadableStream} : {}), ...globals
   });
@@ -118,6 +120,48 @@ async function openDemo({stream, createElement = element, globals = {}} = {}) {
   const clickPoint = (x, y) => get("surface").fire("click", {detail: 1, clientX: x, clientY: y});
   return {get, points, uploads, stops, clickPoint, speech, files, requests};
 }
+
+test("定制语音失败时读当前讲解，换点后忽略迟到的语音", async () => {
+  const attempts = [];
+  const players = [];
+  class Audio {
+    constructor() { players.push(this); }
+    async play() { this.playing = true; }
+    pause() { this.playing = false; }
+  }
+  const {get, clickPoint, points, speech} = await openDemo({Audio, customSpeech(body, options) {
+    const pending = deferred();
+    attempts.push({body, signal: options.signal, respond: pending.resolve});
+    return pending.promise;
+  }});
+  get("read-aloud").fire("click");
+  async function answer(x, text) {
+    clickPoint(x, 40);
+    await flush();
+    points.at(-1).resolve({status: "ok", detail: "杯子", mode: "science", text, sources: []});
+    await flush();
+  }
+  await answer(60, "第一段讲解。");
+  assert.deepEqual(Object.keys(attempts[0].body).sort(), ["selection", "version"]);
+  attempts[0].respond(jsonResponse({}, 503));
+  await flush();
+  assert.equal(speech.current.text, "第一段讲解。");
+
+  await answer(80, "第二段讲解。");
+  await answer(100, "第三段讲解。");
+  assert.equal(attempts[1].signal.aborted, true);
+  const success = {ok: true, blob: async () => new Blob(["voice"], {type: "audio/wav"})};
+  attempts[1].respond(success);
+  await flush();
+  assert.equal(players.length, 0);
+  attempts[2].respond(success);
+  await flush();
+  assert.equal(players.length, 1);
+  assert.equal(players[0].playing, true);
+  get("stop").fire("click");
+  await flush();
+  assert.equal(players[0].playing, false);
+});
 
 test("点一下直接讲述，保留追问、朗读与原文出处", async () => {
   const {get, clickPoint, points, speech} = await openDemo();

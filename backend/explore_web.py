@@ -8,6 +8,7 @@ from fastapi import FastAPI, HTTPException
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse
 
 from backend.explore_routes import MAX_FILE_BYTES, Sessions, remote_speech_enabled, router
+from backend.explore_speech import speech_provider
 
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 ASSETS = frozenset({"explore.css", "explore.js", "sample-ticket.png",
@@ -113,6 +114,9 @@ def create_app(*, model_lifespan=nullcontext):
             page = page.replace("<!-- vision-provider-notice -->", notice)
         if custom_voice:
             page = page.replace('id="read-aloud"', 'id="read-aloud" data-remote-tts="true"', 1)
+            if speech_provider() == "bailian":
+                notice = "<p>开启朗读时，讲解文字将发送给阿里云百炼生成语音。</p>"
+                page = page.replace("<!-- speech-provider-notice -->", notice)
         return HTMLResponse(page)
 
     @app.get("/assets/{name}")

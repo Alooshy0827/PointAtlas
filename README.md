@@ -32,7 +32,13 @@ PYTHONPATH=. .venv/bin/python tools/check_deploy.py
 
 讲述使用官方知乎直答模型 `zhida-fast-1p5`。直答收到所选原文片段、细节名称和追问所需的文字上下文。桌面入口默认在本机识图。比赛网页可以单独开启 DeepSeek 识图，上传入口会提前说明图片的去向。两种模式都用知乎搜索返回的作者和出处。刘看山以第三人称讲述作者亲历，科普中会交代具体设计属于哪件作品。展开“查看知乎出处”可核对作者、原文链接、依据片段和讲述方式。直答暂不可用或输出未通过检查时，会标明采用原文摘述。找不到足以支撑问题的资料时，会提示换个问法或细节。
 
-同一会话里再次点到同一张图的相同物品和部位，会复用已成功生成的首讲。问“刚才是谁说的”会显示出处。继续追问时优先依据当前片段，需要新材料时再搜索。搜索与直答使用服务端 CLI 的相应额度，凭证保存在运行账户的本地配置。页面会区分看不清、找不到合适出处和服务暂不可用。朗读使用浏览器及本机可用的中文声音，首次点“开声音”。网页支持 JPEG、PNG、WebP，最大 8 MB，最多 1600 万像素。
+同一会话里再次点到同一张图的相同物品和部位，会复用已成功生成的首讲。问“刚才是谁说的”会显示出处。继续追问时优先依据当前片段，需要新材料时再搜索。搜索与直答使用服务端 CLI 的相应额度，凭证保存在运行账户的本地配置。页面会区分看不清、找不到合适出处和服务暂不可用。点“朗读”后，默认使用浏览器可用的中文声音。网页支持 JPEG、PNG、WebP，最大 8 MB，最多 1600 万像素。
+
+### 网页定制语音
+
+在运行 `run_explore.py` 的服务器环境或本机 `.env` 中开启 `POINTATLAS_REMOTE_TTS=1`。选择 `POINTATLAS_TTS_PROVIDER=bailian` 时，设置北京地域的 `POINTATLAS_BAILIAN_TTS_API_KEY`，并将刘看山复刻音色的 ID 填入 `POINTATLAS_BAILIAN_TTS_VOICE`。音色须绑定 `qwen-audio-3.1-tts-flash`。可选的 `POINTATLAS_BAILIAN_TTS_WORKSPACE` 用于业务空间专属域名，留空使用北京 DashScope 共享域名。重启后，网页后端将已完成的讲解文字发给百炼，返回 WAV 给浏览器。百炼调用失败时，网页尝试切回浏览器朗读。[百炼语音合成 HTTP API](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-http-api)
+
+选择 `POINTATLAS_TTS_PROVIDER=loopback` 时，探索网页通过 `127.0.0.1:17860` 连接本机或经转发接入的语音服务。将 `POINTATLAS_REMOTE_TTS` 改回 `0` 并重启即可继续使用默认浏览器朗读。
 
 [阅读当前产品说明（PDF）](docs/competition/指间万象-产品说明计划书.pdf) · [查看陌生绘本逐点复验（网页）](docs/competition/陌生绘本单名称复验.html) · [查看首轮识别对比](docs/competition/点选识别对比.html) · [运行记录与验收范围](docs/competition/验收记录.md)
 

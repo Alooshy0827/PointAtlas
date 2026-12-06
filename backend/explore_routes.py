@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.datastructures import UploadFile
 from starlette.responses import StreamingResponse
 from backend.agents.native_cache import FrameVisionCache
+from backend.explore_speech import fetch_bailian_speech, read_limited, speech_provider
 from backend.explore_timing import PointTiming, timed
 
 router = APIRouter(prefix="/api/explore")
@@ -44,14 +45,10 @@ async def fetch_remote_speech(text):
                 source.raise_for_status()
                 if source.headers.get("content-type") != "audio/wav":
                     raise ValueError("invalid audio type")
-                parts = bytearray()
-                async for chunk in source.aiter_bytes():
-                    if len(parts) + len(chunk) > MAX_SPEECH_BYTES:
-                        raise ValueError("audio exceeds response limit")
-                    parts.extend(chunk)
+                parts = await read_limited(source, MAX_SPEECH_BYTES)
                 if not parts.startswith(b"RIFF") or parts[8:12] != b"WAVE":
                     raise ValueError("invalid WAV")
-                return bytes(parts)
+                return parts
     except (httpx.HTTPError, ValueError) as exc:
         raise HTTPException(503, "定制语音暂时不可用。") from exc
 
@@ -564,8 +561,17 @@ async def speak_answer(selection: Selection, request: Request, session: Session 
     gate = request.app.state.remote_speech
     if gate.locked():
         raise HTTPException(429, "定制语音正在为其他访客生成。")
+    provider = speech_provider()
     async with gate:
-        wav = await fetch_remote_speech(text)
+        if provider == "loopback":
+            wav = await fetch_remote_speech(text)
+        elif provider == "bailian":
+            try:
+                wav = await fetch_bailian_speech(text, MAX_SPEECH_BYTES)
+            except (httpx.HTTPError, TimeoutError, ValueError):
+                raise HTTPException(503, "定制语音暂时不可用。") from None
+        else:
+            raise HTTPException(503, "定制语音暂时不可用。")
     if session.run is not run:
         raise stale()
     return Response(wav, media_type="audio/wav")
