@@ -376,6 +376,8 @@
     let busy = false;
     let typingOpen = false;
     let speakEnabled = canUseCustomVoice;
+    let speechNeedsGesture = false;
+    let playbackContext = null;
     let remoteSpeech = null;
     let responseText = "";
     let responseGuide = "";
@@ -1072,6 +1074,56 @@
 
     const SPEECH_SEGMENT_THRESHOLD = 72;
 
+    function activateSpeechOutput() {
+      if (typeof AudioCtx !== "function") return;
+      try {
+        if (!playbackContext || playbackContext.state === "closed") playbackContext = new AudioCtx();
+        if (playbackContext.state !== "running") playbackContext.resume().catch(() => {});
+      } catch {
+        // Browsers without a usable AudioContext can still use the media element.
+      }
+    }
+
+    // Keep the gesture synchronous, before fetching an image, answer, or speech.
+    function activateOnGesture(event) {
+      if (speakEnabled && event.isTrusted) activateSpeechOutput();
+    }
+
+    window.addEventListener("click", activateOnGesture, true);
+    window.addEventListener("keydown", event => {
+      if (event.key === "Enter" || event.key === " ") activateOnGesture(event);
+    }, true);
+
+    function bufferPlayer(context, buffer) {
+      let source = null;
+      return {
+        duration: buffer.duration,
+        play() {
+          if (context.state !== "running") {
+            const error = new Error("Audio context is suspended");
+            error.name = "NotAllowedError";
+            throw error;
+          }
+          source = context.createBufferSource();
+          source.buffer = buffer;
+          source.connect(context.destination);
+          source.onended = () => {
+            source.disconnect();
+            source = null;
+            this.onended?.();
+          };
+          source.start();
+        },
+        pause() {
+          if (!source) return;
+          source.onended = null;
+          source.stop();
+          source.disconnect();
+          source = null;
+        }
+      };
+    }
+
     function discardRemoteSpeech() {
       const active = remoteSpeech;
       if (!active) return;
@@ -1112,8 +1164,10 @@
         if (!current()) return;
         discardRemoteSpeech();
         actions();
-        if (error && error.name === "NotAllowedError") {
-          el("speech-status").textContent = "浏览器拦截了自动发声，点一下底部声音图标就能听看山讲啦。";
+        if (error?.name === "NotAllowedError") {
+          speechNeedsGesture = true;
+          renderSpeechToggle();
+          el("speech-status").textContent = "浏览器拦截了自动发声，点一下「播放朗读」即可重试。";
         } else {
           el("speech-status").textContent = "看山语音暂时不可用，可以先读文字。";
         }
@@ -1127,10 +1181,24 @@
         const chars = Number(response.headers?.get?.("x-pointatlas-speech-chars") || text.length);
         const wav = await response.blob();
         if (!current()) return null;
-        const url = URL.createObjectURL(wav);
-        const audio = new window.Audio(url);
-        audio.preload = "auto";
-        active.urls.push(url);
+        const context = playbackContext;
+        let audio = null;
+        if (context?.state === "running") {
+          try {
+            const buffer = await context.decodeAudioData(await wav.arrayBuffer());
+            audio = bufferPlayer(context, buffer);
+          } catch {
+            // Let the browser's media decoder try if Web Audio could not decode the clip.
+          }
+          if (!current()) return null;
+        }
+        let url = "";
+        if (!audio) {
+          url = URL.createObjectURL(wav);
+          active.urls.push(url);
+          audio = new window.Audio(url);
+          audio.preload = "auto";
+        }
         active.audios.push(audio);
         return {audio, url, total, chars};
       };
@@ -1159,13 +1227,18 @@
             prefetched[idx].then(nextClip => {
               if (!current()) return;
               if (!nextClip) { finish(); return; }
-              playStep(nextClip, idx + 1).catch(() => finish());
+              playStep(nextClip, idx + 1).catch(error => {
+                if (error?.name === "NotAllowedError") fail(error);
+                else finish();
+              });
             }, () => finish());
           };
           clip.audio.onerror = () => (idx === 0 ? fail() : finish());
           await clip.audio.play();
           if (!current()) return;
           if (idx === 0) {
+            speechNeedsGesture = false;
+            renderSpeechToggle();
             active.playing = true;
             el("speech-status").textContent = "";
             actions();
@@ -1195,17 +1268,28 @@
 
     function renderSpeechToggle() {
       speechButton.disabled = !canUseCustomVoice;
-      speechButton.setAttribute("aria-pressed", String(speakEnabled));
-      speechButton.setAttribute("aria-label", !canUseCustomVoice ? "仅文字" : speakEnabled ? "关声音" : "开声音");
-      speechButton.title = !canUseCustomVoice ? "当前未开启看山定制语音" : speakEnabled ? "关闭自动朗读" : "听刘看山朗读";
+      const playingEnabled = speakEnabled && !speechNeedsGesture;
+      speechButton.setAttribute("aria-pressed", String(playingEnabled));
+      if (speechNeedsGesture) {
+        speechButton.setAttribute("aria-label", "播放朗读");
+        speechButton.title = "点击播放当前讲解";
+      } else {
+        speechButton.setAttribute("aria-label", !canUseCustomVoice ? "仅文字" : speakEnabled ? "关声音" : "开声音");
+        speechButton.title = !canUseCustomVoice ? "当前未开启看山定制语音" : speakEnabled ? "关闭自动朗读" : "听刘看山朗读";
+      }
     }
 
     speechButton.addEventListener("click", () => {
       if (!canUseCustomVoice) return;
-      speakEnabled = !speakEnabled;
+      speakEnabled = speechNeedsGesture || !speakEnabled;
+      speechNeedsGesture = false;
       renderSpeechToggle();
-      if (speakEnabled) read(spokenReply());
-      else silence();
+      if (speakEnabled) {
+        activateSpeechOutput();
+        read(spokenReply());
+      } else {
+        silence();
+      }
     });
 
     // ── 背景层 ─────────────────────────────────────────────────

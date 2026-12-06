@@ -79,8 +79,9 @@ const photo = (name = "photo.png") => {
   return file;
 };
 
-async function openDemo({stream, customSpeech, Audio, createElement = element, globals = {}, upload = true} = {}) {
+async function openDemo({stream, customSpeech, Audio, AudioContext, createElement = element, globals = {}, upload = true} = {}) {
   const elements = new Map();
+  const browser = element();
   const get = id => {
     if (!elements.has(id)) elements.set(id, element());
     return elements.get(id);
@@ -114,7 +115,7 @@ async function openDemo({stream, customSpeech, Audio, createElement = element, g
   };
   vm.runInNewContext(fs.readFileSync(scriptPath, "utf8"), {
     document: {getElementById: get, createElement},
-    window: {Audio, speechSynthesis: speech, SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } }, addEventListener() {}},
+    window: {...browser, Audio, AudioContext, speechSynthesis: speech, SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } }},
     ResizeObserver: class { observe() {} }, fetch, FormData, Blob, URL, AbortController, TypeError,
     ...(stream ? {TextDecoder, ReadableStream} : {}), ...globals
   });
@@ -129,7 +130,10 @@ async function openDemo({stream, customSpeech, Audio, createElement = element, g
     choose();
     await flush();
   }
-  const clickPoint = (x, y) => get("surface").fire("click", {detail: 1, clientX: x, clientY: y});
+  const clickPoint = (x, y) => {
+    browser.fire("click", {isTrusted: true});
+    get("surface").fire("click", {detail: 1, clientX: x, clientY: y});
+  };
   return {get, points, uploads, stops, clickPoint, speech, files, requests, choose};
 }
 
@@ -1026,6 +1030,82 @@ test("全程只用定制 TTS（永不回退浏览器朗读），换点后忽略�
   get("stop").fire("click");
   await flush();
   assert.equal(players[0].playing, false);
+});
+
+test("首次点选先激活音频输出，云端返回讲解后自动朗读", async () => {
+  const events = [];
+  class Audio {
+    constructor() { assert.fail("已唤醒的 Web Audio 应复用同一音频上下文"); }
+  }
+  class AudioContext {
+    state = "suspended";
+    destination = {};
+
+    async resume() {
+      events.push("resume");
+      this.state = "running";
+    }
+
+    async decodeAudioData() {
+      events.push("decode");
+      return {duration: 2};
+    }
+
+    createBufferSource() {
+      return {
+        connect() {},
+        disconnect() {},
+        start() { events.push("play"); },
+        stop() { events.push("stop"); },
+      };
+    }
+  }
+  const {get, points, clickPoint} = await openDemo({Audio, AudioContext, customSpeech() {
+    events.push("request");
+    return {ok: true, blob: async () => new Blob(["voice"], {type: "audio/wav"})};
+  }});
+  assert.deepEqual(events, []);
+  clickPoint(60, 40);
+  assert.deepEqual(events, ["resume"]);
+  await flush();
+  points[0].resolve(finding("杯子"));
+  await flush();
+  assert.deepEqual(events, ["resume", "request", "decode", "play"]);
+  assert.equal(get("avatar")["data-speaking"], "true");
+  get("stop").fire("click");
+  assert.equal(events.at(-1), "stop");
+});
+
+test("自动朗读被浏览器拦截后，点一次声音按钮即可重试当前讲解", async () => {
+  let playAttempts = 0;
+  class Audio {
+    async play() {
+      if (++playAttempts === 1) {
+        const error = new Error("play needs a user gesture");
+        error.name = "NotAllowedError";
+        throw error;
+      }
+    }
+
+    pause() {}
+  }
+  const calls = [];
+  const {get, points, clickPoint} = await openDemo({Audio, customSpeech(body) {
+    calls.push(body);
+    return {ok: true, blob: async () => new Blob(["voice"], {type: "audio/wav"})};
+  }});
+  clickPoint(60, 40);
+  await flush();
+  points[0].resolve(finding("杯子"));
+  await flush();
+  assert.equal(get("read-aloud")["aria-label"], "播放朗读");
+  assert.match(get("speech-status").textContent, /点一下/);
+  get("read-aloud").fire("click");
+  await flush();
+  assert.equal(playAttempts, 2);
+  assert.deepEqual(calls[0], calls[1]);
+  assert.equal(get("read-aloud")["aria-label"], "关声音");
+  assert.equal(get("avatar")["data-speaking"], "true");
 });
 
 test("儿童引导语、多条追问芯片与拍暗重拍入口按状态展示", async () => {
