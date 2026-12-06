@@ -2,56 +2,89 @@
 
 **知乎黑客松 S3 · 湾区共创季｜赛道 2「AI × 陪伴与交互」**
 
-孩子拍下一件东西，或带来一张图片，在「我的发现手记」里点出好奇的地方。即使叫不出它的名字，也能让刘看山从知乎找一位写过它的作者，听一段经历或一条解释。讲述旁列出作者和原文标题，可以展开核对原句，也可以接着问。
+孩子拍下眼前的一件实物，或上传一张好奇的照片，只需要伸手点一点看不懂的地方——哪怕叫不出名字——身旁的刘看山就会跑过去看清那一处，从知乎找到写过它的真实作者，用孩子听得懂、不幼稚的口吻讲一段真实经历或有趣原理，并把作者署名与知乎原文清清楚楚留在手记里。
 
-[阅读开发任务书（PDF）](docs/指间万象-Codex开发任务书.pdf) · [交给 Codex 的源稿（Markdown）](docs/指间万象-Codex开发任务书.md) · [本届官方指南](https://hackathon-s3.event.zhihu.com/)
+[阅读产品说明计划书（PDF）](docs/competition/指间万象-产品说明计划书.pdf) · [阅读产品介绍（Markdown）](docs/competition/产品介绍.md) · [开发任务书（PDF）](docs/指间万象-Codex开发任务书.pdf) · [本届官方指南](https://hackathon-s3.event.zhihu.com/)
 
-## 打开我的发现手记
+## 核心体验与最新能力
 
-**本机网页默认在 http://127.0.0.1:18765/ 。** 点一下原创车票上的“北京站”，刘看山就会查找相关知乎原文。车票、小猫、咖啡杯、宇航员共 4 张内置示范图，可一键切换。它们和自己上传或拍摄的照片一样，都按实际落点识别细节并检索知乎，无预置答案。
+- **全屏画布 + 手绘纸感灵动岛**：摄像头实时画面或照片铺满背景，交互控件收拢到底部暖纸墨线灵动岛；采用「语音大麦克风主入口 + 右侧键盘切换（方案 A）」，去重顶栏标题并统一为「实黑交互 / 淡灰阅读」两档边线与 `14px / 999px` 两档圆角。
+- **3D / 线稿双态刘看山**：支持 WebGL 时展示可交互 3D 刘看山，降级环境无缝回退手绘线稿三姿态；点选时跑向落点打量，讲完后回到岛边，引导卡内嵌真实线稿看山头像发起好奇追问。
+- **先大后小 · 逐层聚焦点选**：首次点击优先识别整体物品（如「屋脊兽」「老式打字机」「日晷」）并用通俗语言介绍，同时提供局部细节一键下钻胶囊（如「看看上面的『卷草纹饰』」）；内置开放词表安全过滤，兼顾泛化识别与儿童隐私/品牌安全。
+- **实景拍摄 vs 照片上传差异化引导**：实时摄像头冻结帧模式鼓励动手近距离观察，相册上传照片模式自动屏蔽“凑近闻一闻/摸一摸”等脱离实物的动作引导。
+- **知乎直答首讲 + Qwen 混合多轮追问（全程强溯源）**：首次发现调用知乎搜索 + 官方知乎直答 `zhida-fast-1p5` 基于真实原文生成讲稿，保留作者署名、原文链接与片段核对；多轮追问可开启 `POINTATLAS_FOLLOWUP_PROVIDER=qwen`，结合知乎原文、历史对话与上一句看山提问自然续聊，支持语音说「再试一次」自动重跑失败检索。
+- **分段并行定制语音 + 语音追问**：支持阿里云百炼复刻刘看山音色（`qwen-audio-3.1-tts-flash`），长讲稿自动按句分段并行合成并预取下一段，首声延迟降低约 43%、句间保持约 300ms 自然停顿；内置 16kHz WAV 录音与百炼 `qwen3-asr-flash` 语音转写。
+- **跨图养成记忆 & 本地 PNG 发现手记**：记录孩子的科普/故事偏好与跨图探索足迹（保存在浏览器本地，可一键清空）；点击底部保存按钮即可在浏览器本地用 Canvas 合成带编号图钉、讲述摘录与知乎作者署名的 PNG 发现手记。
 
-图上的编号图钉按发现顺序排列，点图钉可以回访。同一细节的追问和回答会列在讲述下方。点“保存手记”，浏览器会在本地用 Canvas 把图片、编号图钉、讲述摘录和知乎作者署名绘成一张 PNG 发现手记卡片。
+## 快速启动与部署自检
 
-在本副本根目录启动。此开发机已配好项目专用解释器。
+**本机探索网页默认监听 `http://127.0.0.1:18765/`。** 首页直接进入实时镜头或相册/拖拽选图（不依赖预置示范图），所有识物、检索与讲述均按实际落点实时完成。
+
+### 1. 环境准备
+
+使用 Python 3.12+ 创建虚拟环境并安装探索网页依赖：
 
 ```sh
+python3 -m venv .venv
+.venv/bin/pip install -r requirements-explore.txt
+```
+
+在**服务端运行账户**安装并完成官方知乎 CLI 认证（`zhihu-cli`）。复制 `.env.example` 为本地 `.env`（已列入 `.gitignore`，切勿提交真实密钥），按需配置视觉、追问与定制语音项：
+
+```sh
+cp .env.example .env
+```
+
+常用环境变量（均写在本地 `.env` 中）：
+
+| 变量 | 说明 | 默认值 |
+|---|---|---|
+| `POINTATLAS_EXPLORE_HOST` / `PORT` | 探索网页监听地址与端口 | `127.0.0.1` / `18765` |
+| `POINTATLAS_VISION_PROVIDER` | 点选识图：`local` / `qwen` / `deepseek` | `local` |
+| `POINTATLAS_QWEN_VISION_MODEL` | 百炼视觉模型（`qwen` 模式） | `qwen3-vl-plus` |
+| `POINTATLAS_FOLLOWUP_PROVIDER` | 多轮追问：`zhida` / `qwen` | `zhida` |
+| `POINTATLAS_QWEN_TEXT_MODEL` | 百炼文本模型（`qwen` 追问与开场引导） | `qwen-plus` |
+| `POINTATLAS_REMOTE_TTS` | 设为 `1` 开启定制语音朗读 | `0` |
+| `POINTATLAS_TTS_PROVIDER` | `bailian`（百炼复刻音色）或 `loopback` | `bailian` |
+| `POINTATLAS_BAILIAN_TTS_API_KEY` | 阿里云百炼 API Key（服务端私有，禁止入库） | 空 |
+| `POINTATLAS_BAILIAN_TTS_VOICE` | 绑定 `qwen-audio-3.1-tts-flash` 的音色 ID | 空 |
+| `POINTATLAS_BAILIAN_ASR_MODEL` | 语音追问转写模型 | `qwen3-asr-flash` |
+| `POINTATLAS_ZHIHU_CLI` / `TIMEOUT` | 知乎 CLI 绝对路径与搜索超时秒数 | 自动查找 / `10` |
+
+### 2. 启动与一键自检
+
+```sh
+# 启动独立探索网页
 .venv/bin/python run_explore.py
-```
 
-在环境变量或本目录的 `.env` 中，用 `POINTATLAS_EXPLORE_HOST` 和 `POINTATLAS_EXPLORE_PORT` 设置监听地址和端口（默认 `127.0.0.1` 和 `18765`）。通过受信反向代理提供 HTTPS 时，可设置 `POINTATLAS_PROXY_HEADERS=true`，或在启动命令后加 `--proxy-headers` 以接受代理转发头。
-
-部署前在本目录运行自检。命令末尾加 `--json` 可输出机器可读的报告。
-
-```sh
+# 部署前自检（加 --json 输出机器可读报告）
 PYTHONPATH=. .venv/bin/python tools/check_deploy.py
+
+# 运行前后端回归测试
+PYTHONPATH=tests .venv/bin/python -m unittest discover -s tests -p "test_*.py"
+node --test tests/frontend/*.test.cjs
 ```
 
-其他机器用 Python 3.12+ 创建虚拟环境，安装 `requirements-explore.txt`。在**服务端的运行账户**安装并认证官方知乎 CLI。若 CLI 不在默认位置，可在本目录的 .env 里设置 `POINTATLAS_ZHIHU_CLI` 为程序的绝对路径，`POINTATLAS_ZHIHU_TIMEOUT` 为搜索超时秒数。macOS 使用本机 Vision 和 Xcode Command Line Tools。Windows/Linux 服务端想自动读印刷文字还需部署 RapidOCR 和旧工程的 OCR 依赖；无文字细节可选用已配置的本地 Ollama 视觉模型。只安装网页依赖时，各平台的自动识物覆盖会有差异。
+> 通过受信反向代理提供 HTTPS 时，可设置 `POINTATLAS_PROXY_HEADERS=true` 或在启动命令后加 `--proxy-headers`。macOS 使用本机 Vision 框架；Windows/Linux 服务端如需自动读印刷文字可部署 RapidOCR。
 
-探索页使用独立会话。点选时，网页优先调用 `POST /api/explore/point/stream`，通过 SSE 实时显示识图、检索知乎和找到出处的进展，再呈现讲述。浏览器不支持流式读取、接口返回 404 或 405，或成功响应未提供可读的 SSE 流时，网页会自动回退到 `POST /api/explore/point`。认错时可以改名称并重新检索。落点不清楚时，可以填名称或指向别处。匹配依据来自知乎搜索返回的正文片段，页面同时保留标题、作者和原文链接。
+### 3. 探索链路与安全设计
 
-讲述使用官方知乎直答模型 `zhida-fast-1p5`。直答收到所选原文片段、细节名称和追问所需的文字上下文。桌面入口默认在本机识图。比赛网页可以单独开启 DeepSeek 识图，上传入口会提前说明图片的去向。两种模式都用知乎搜索返回的作者和出处。刘看山以第三人称讲述作者亲历，科普中会交代具体设计属于哪件作品。展开“查看知乎出处”可核对作者、原文链接、依据片段和讲述方式。直答暂不可用或输出未通过检查时，会标明采用原文摘述。找不到足以支撑问题的资料时，会提示换个问法或细节。
+- **流式进度与自动降级**：点选时优先调用 `POST /api/explore/point/stream` 通过 SSE 实时反馈「识别细节 → 检索知乎 → 生成讲述」进度，不支持流式时自动回退 `POST /api/explore/point`。
+- **出处透明可核对**：正文中隐藏冗长播报前缀以与语音逐字同步，下方圆角知乎便签卡片完整保留作者署名、原文标题、检索词、依据片段与知乎原站 HTTPS 链接；直答暂不可用或未通过事实核验时明确降级并提示。
+- **隐私与儿童安全**：每标签页独立短期会话，上传图片（JPEG / PNG / WebP，≤ 8 MB、≤ 1600 万像素）自动清除 EXIF 元数据；对提问、原文与讲稿均执行儿童适龄与隐私过滤；所有 API Key 与知乎凭证仅保留在服务端。
 
-同一会话里再次点到同一张图的相同物品和部位，会复用已成功生成的首讲。问“刚才是谁说的”会显示出处。继续追问时优先依据当前片段，需要新材料时再搜索。搜索与直答使用服务端 CLI 的相应额度，凭证保存在运行账户的本地配置。页面会区分看不清、找不到合适出处和服务暂不可用。点“朗读”后，默认使用浏览器可用的中文声音。网页支持 JPEG、PNG、WebP，最大 8 MB，最多 1600 万像素。
-
-### 网页定制语音
-
-在运行 `run_explore.py` 的服务器环境或本机 `.env` 中开启 `POINTATLAS_REMOTE_TTS=1`。选择 `POINTATLAS_TTS_PROVIDER=bailian` 时，设置北京地域的 `POINTATLAS_BAILIAN_TTS_API_KEY`，并将刘看山复刻音色的 ID 填入 `POINTATLAS_BAILIAN_TTS_VOICE`。音色须绑定 `qwen-audio-3.1-tts-flash`。可选的 `POINTATLAS_BAILIAN_TTS_WORKSPACE` 用于业务空间专属域名，留空使用北京 DashScope 共享域名。重启后，网页后端将已完成的讲解文字发给百炼，返回 WAV 给浏览器。百炼调用失败时，网页尝试切回浏览器朗读。[百炼语音合成 HTTP API](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-http-api)
-
-选择 `POINTATLAS_TTS_PROVIDER=loopback` 时，探索网页通过 `127.0.0.1:17860` 连接本机或经转发接入的语音服务。将 `POINTATLAS_REMOTE_TTS` 改回 `0` 并重启即可继续使用默认浏览器朗读。
-
-[阅读当前产品说明（PDF）](docs/competition/指间万象-产品说明计划书.pdf) · [查看陌生绘本逐点复验（网页）](docs/competition/陌生绘本单名称复验.html) · [查看首轮识别对比](docs/competition/点选识别对比.html) · [运行记录与验收范围](docs/competition/验收记录.md)
+[阅读产品说明计划书（PDF）](docs/competition/指间万象-产品说明计划书.pdf) · [查看陌生绘本逐点复验（网页）](docs/competition/陌生绘本单名称复验.html) · [查看首轮识别对比](docs/competition/点选识别对比.html) · [运行记录与验收范围](docs/competition/验收记录.md)
 
 ## 工程入口
 
 | 位置 | 用途 |
 |---|---|
-| app/ | Windows 摄像头与指尖检测、平面标定、投影窗口、音频播放 |
-| backend/ | FastAPI、图文理解、局部视觉、语音及现有阅读服务 |
-| frontend/ | 新探索网页、刘看山素材与旧阅读控制台 |
-| tests/、tools/ | 基线回归、模拟与设备诊断。个别阅读测试夹具只供开发回归 |
-| assets/、third_party/ | 固定提示音、音效资源与第三方组件，保留随附许可 |
-| docs/ | 本届任务书、项目范围以及网页与实物验收说明 |
+| `backend/` | FastAPI 探索服务、层级视觉识别、知乎检索匹配、直答/Qwen 讲述、分段并行 TTS、ASR 与记忆模块 |
+| `frontend/` | 手绘纸感探索网页（`explore.html` / `explore.css` / `explore.js`）、3D/线稿刘看山素材与字体许可 |
+| `app/` | Windows 桌面摄像头、指尖检测、平面标定、投影窗口与音频播放 |
+| `tests/`、`tools/` | 前后端自动化回归测试、部署自检（`check_deploy.py`）与实景评测脚本 |
+| `assets/`、`third_party/` | 官方刘看山原图素材、固定提示音与第三方组件及随附许可 |
+| `docs/` | 参赛产品说明计划书、开发任务书、评测报告与验收记录 |
 
 ## 本地运行基线
 
