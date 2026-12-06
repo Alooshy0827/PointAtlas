@@ -8,6 +8,7 @@ import logging
 import math
 import os
 from pathlib import Path
+import re
 import secrets
 import socket
 import subprocess
@@ -55,6 +56,21 @@ SINGLE_NAME_PROMPT = (
 )
 _NAME_SCHEMA = {"type": "object", "properties": {"label": {"type": "string"}},
                 "required": ["label"], "additionalProperties": False}
+HIERARCHY_PROMPT = (
+    '第一张是场景参考，第二张是用户所指位置的放大图，绿色准星正中央是用户点到的位置。'
+    '请按“先整体大物体、后局部细节”两层来识别：'
+    'object 填准星所在的那整个独立物品、生物或主体最常用的 2 到 5 字中文名词（如 饮料瓶、咖啡杯、猫咪、书包、眼镜、火车票）；'
+    'part 填准星正中央直接落到的一个具体部件、配件或表面元素（2 到 4 字单个名词，如 图案、标签、瓶盖、条形码、泡沫、拉花、杯柄、猫耳朵、拉链、镜片）；'
+    '如果点的是本身不可再分的简单物体，或局部就是整体本身，part 填空字符串。'
+    '严禁出现人名、品牌名、型号、编号，以及“表面、中心、点位、位置、区域、物体、这里”等空泛词。'
+    '确实看不清则都填空字符串。只输出 JSON，格式如 {"object":"","part":""}。'
+)
+_HIERARCHY_SCHEMA = {
+    "type": "object",
+    "properties": {"object": {"type": "string"}, "part": {"type": "string"}},
+    "required": ["object", "part"],
+    "additionalProperties": False,
+}
 SCENE_PROFILE_PROMPT = (
     '请先理解整张照片的整体场景。subject 填画面主角或核心主题（一个简短常见中文名词，'
     '如 咖啡杯、水果、自行车、宇航员、猫咪、火车票、厨房，看不清就留空）；'
@@ -72,6 +88,9 @@ _SCENE_PROFILE_SCHEMA = {
 }
 _DEEPSEEK_KEYS = ("POINTATLAS_DEEPSEEK_API_KEY", "DEEPSEEK_API_KEY")
 _DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
+_QWEN_KEYS = ("POINTATLAS_QWEN_VISION_API_KEY", "POINTATLAS_BAILIAN_TTS_API_KEY", "DASHSCOPE_API_KEY")
+_QWEN_DEFAULT_MODEL = "qwen3-vl-plus"
+_SECRET_ENV_KEYS = set(_DEEPSEEK_KEYS) | set(_QWEN_KEYS) | {"POINTATLAS_BAILIAN_ASR_API_KEY"}
 
 
 class PointNameUnavailable(RuntimeError):
@@ -121,7 +140,7 @@ def local_model():
                      '--host', '127.0.0.1', '--port', str(port), '--parallel', '1',
                      '-c', '4096', '--no-webui', '--no-warmup', '--image-max-tokens', '640'],
                     stdout=stream, stderr=subprocess.STDOUT,
-                    env={**{k: v for k, v in os.environ.items() if k not in _DEEPSEEK_KEYS},
+                    env={**{k: v for k, v in os.environ.items() if k not in _SECRET_ENV_KEYS},
                          'LLAMA_API_KEY': _key})
         except OSError as exc:
             LOG.warning('本地点选模型无法启动 (%s)', type(exc).__name__)
@@ -200,6 +219,17 @@ def _point_message(path, x, y, prompt):
     return scene, content
 
 
+async def read_image_off_thread(read, *args, **kwargs):
+    # Route-owned temporary files must survive until Pillow closes the source,
+    # even if a newer selection has already cancelled this inference.
+    reader = asyncio.create_task(asyncio.to_thread(read, *args, **kwargs))
+    try:
+        return await asyncio.shield(reader)
+    except asyncio.CancelledError:
+        await asyncio.gather(reader, return_exceptions=True)
+        raise
+
+
 def _deepseek_key():
     for name in _DEEPSEEK_KEYS:
         value = os.getenv(name, "").strip()
@@ -208,41 +238,79 @@ def _deepseek_key():
     return ""
 
 
+def _qwen_key():
+    for name in _QWEN_KEYS:
+        value = os.getenv(name, "").strip()
+        if value:
+            return value
+    return ""
+
+
+def _qwen_endpoint():
+    ws = (
+        os.getenv("POINTATLAS_QWEN_VISION_WORKSPACE", "").strip()
+        or os.getenv("POINTATLAS_BAILIAN_TTS_WORKSPACE", "").strip()
+    )
+    if ws and not re.fullmatch(r"[a-z0-9-]{1,63}", ws):
+        raise PointNameUnavailable("Qwen 视觉工作空间配置无效")
+    host = f"{ws}.cn-beijing.maas.aliyuncs.com" if ws else "dashscope.aliyuncs.com"
+    model = os.getenv("POINTATLAS_QWEN_VISION_MODEL", "").strip() or _QWEN_DEFAULT_MODEL
+    return f"https://{host}/compatible-mode/v1/chat/completions", model
+
+
 def point_name_available(provider="local"):
     """Local process status or cloud configuration presence, without a network probe."""
     if provider == "local":
         return available()
     if provider == "deepseek":
         return bool(_deepseek_key())
+    if provider in {"qwen", "bailian"}:
+        return bool(_qwen_key())
     raise ValueError("未知的点选识图服务")
 
 
 def point_name_provider():
-    """Selecting the cloud backend requires both an explicit switch and its server key."""
+    """Selecting a cloud backend requires both an explicit switch and its server key."""
     requested = os.getenv("POINTATLAS_VISION_PROVIDER", "local").strip().lower()
-    return "deepseek" if requested == "deepseek" and point_name_available("deepseek") else "local"
+    if requested in {"qwen", "bailian"} and point_name_available("qwen"):
+        return "qwen"
+    if requested == "deepseek" and point_name_available("deepseek"):
+        return "deepseek"
+    return "local"
+
+
+def _cloud_vision_config(provider):
+    if provider == "deepseek":
+        credential = _deepseek_key()
+        if not credential or not credential.isascii() or any(c.isspace() for c in credential):
+            raise PointNameUnavailable("云端点选识图服务未配置")
+        return (_DEEPSEEK_URL, "deepseek-flash", {"Authorization": "Bearer " + credential},
+                {"response_format": {"type": "json_object"}, "thinking": {"type": "disabled"}})
+    if provider in {"qwen", "bailian"}:
+        credential = _qwen_key()
+        if not credential or not credential.isascii() or any(c.isspace() for c in credential):
+            raise PointNameUnavailable("云端点选识图服务未配置")
+        url, model = _qwen_endpoint()
+        return (url, model, {"Authorization": "Bearer " + credential},
+                {"response_format": {"type": "json_object"}, "enable_thinking": False})
+    raise ValueError("未知的点选识图服务")
 
 
 async def point_name(path, x, y, *, provider="local"):
     """Return one label, or '' for a valid abstention. Availability failures are distinct."""
     if not all(isinstance(v, (float, int)) and not isinstance(v, bool) and 0 <= v <= 1 for v in (x, y)):
         raise ValueError("点击坐标须为 0 到 1 之间的数")
-    remote = provider == "deepseek"
+    remote = provider in {"deepseek", "qwen", "bailian"}
     if remote:
-        credential = _deepseek_key()
-        if not credential:
-            raise PointNameUnavailable("云端点选识图服务未配置")
-        url, model = _DEEPSEEK_URL, "deepseek-flash"
-        headers = {"Authorization": "Bearer " + credential}
-        options = {"response_format": {"type": "json_object"}, "thinking": {"type": "disabled"}}
+        url, model, headers, options = _cloud_vision_config(provider)
     else:
         if not point_name_available(provider):
             raise PointNameUnavailable("本地点选识图服务未就绪")
         model = "local"
         options = {"response_format": {"type": "json_schema", "json_schema": {"name": "point", "schema": _NAME_SCHEMA}}}
-    timeout = 12 if remote else 35
+    timeout = 15 if remote else 35
     try:
-        _, content = await asyncio.to_thread(_point_message, path, x, y, SINGLE_NAME_PROMPT)
+        _, content = await read_image_off_thread(_point_message, path, x, y, SINGLE_NAME_PROMPT)
         payload = {"model": model, "messages": [{"role": "user", "content": content}],
                    "temperature": 0, "max_tokens": 128, **options}
         async with asyncio.timeout(timeout), httpx.AsyncClient(
@@ -259,6 +327,47 @@ async def point_name(path, x, y, *, provider="local"):
             return label.strip()
     except (httpx.HTTPError, TimeoutError, ValueError, IndexError, KeyError, TypeError, OSError):
         # Do not propagate provider error bodies, request headers or embedded image data.
+        raise PointNameUnavailable("点选识图服务未返回有效结果") from None
+
+
+async def point_hierarchy(path, x, y, *, provider="local"):
+    """Return coarse-to-fine {'object', 'part'} at the tapped point (empty strings for abstention)."""
+    if not all(isinstance(v, (float, int)) and not isinstance(v, bool) and 0 <= v <= 1 for v in (x, y)):
+        raise ValueError("点击坐标须为 0 到 1 之间的数")
+    remote = provider in {"deepseek", "qwen", "bailian"}
+    if remote:
+        url, model, headers, options = _cloud_vision_config(provider)
+    else:
+        if not point_name_available(provider):
+            raise PointNameUnavailable("本地点选识图服务未就绪")
+        model = "local"
+        options = {"response_format": {"type": "json_schema",
+                                       "json_schema": {"name": "point_hierarchy", "schema": _HIERARCHY_SCHEMA}}}
+    timeout = 15 if remote else 35
+    try:
+        _, content = await read_image_off_thread(_point_message, path, x, y, HIERARCHY_PROMPT)
+        payload = {"model": model, "messages": [{"role": "user", "content": content}],
+                   "temperature": 0, "max_tokens": 128, **options}
+        async with asyncio.timeout(timeout), httpx.AsyncClient(
+                timeout=httpx.Timeout(timeout, connect=3), trust_env=False, follow_redirects=False) as client:
+            if remote:
+                response = await client.post(url, headers=headers, json=payload)
+            else:
+                response = await _post_local(client, payload)
+            response.raise_for_status()
+            text = response.json()["choices"][0]["message"]["content"]
+            raw = json.loads(text)
+            if not isinstance(raw, dict):
+                raise ValueError("invalid hierarchy")
+            obj = raw.get("object", "")
+            part = raw.get("part", "")
+            if not isinstance(obj, str) or not isinstance(part, str):
+                raise ValueError("invalid hierarchy fields")
+            obj, part = obj.strip(), part.strip()
+            if len(obj) > 24 or len(part) > 24:
+                raise ValueError("hierarchy label too long")
+            return {"object": obj, "part": part}
+    except (httpx.HTTPError, TimeoutError, ValueError, IndexError, KeyError, TypeError, OSError):
         raise PointNameUnavailable("点选识图服务未返回有效结果") from None
 
 
@@ -312,21 +421,19 @@ async def _read_scene(client, scene):
 async def scene_profile(path, *, provider=None):
     """Read the whole-frame subject and companion context nouns once per uploaded photo."""
     chosen = provider or point_name_provider()
-    remote = chosen == "deepseek"
+    remote = chosen in {"deepseek", "qwen", "bailian"}
     if remote:
-        credential = _deepseek_key()
-        if not credential:
+        try:
+            url, model, headers, options = _cloud_vision_config(chosen)
+        except PointNameUnavailable:
             return None
-        url, model = _DEEPSEEK_URL, "deepseek-flash"
-        headers = {"Authorization": "Bearer " + credential}
-        options = {"response_format": {"type": "json_object"}, "thinking": {"type": "disabled"}}
     else:
         if not available():
             return None
         model = "local"
         options = {"response_format": {"type": "json_schema",
                                        "json_schema": {"name": "scene_profile", "schema": _SCENE_PROFILE_SCHEMA}}}
-    timeout = 12 if remote else 30
+    timeout = 15 if remote else 30
 
     def build_message():
         with Image.open(path) as source:
@@ -335,7 +442,7 @@ async def scene_profile(path, *, provider=None):
         return [_image_part(scene), {'type': 'text', 'text': SCENE_PROFILE_PROMPT}]
 
     try:
-        content = await asyncio.to_thread(build_message)
+        content = await read_image_off_thread(build_message)
         payload = {"model": model, "messages": [{"role": "user", "content": content}],
                    "temperature": 0, "max_tokens": 96, **options}
         async with asyncio.timeout(timeout), httpx.AsyncClient(
@@ -350,10 +457,10 @@ async def scene_profile(path, *, provider=None):
                 return None
             subject = raw.get("subject", "")
             context = raw.get("context", [])
-            if not isinstance(subject, str) or not isinstance(context, list):
+            if not isinstance(subject, str) or len(subject.strip()) > 24 or not isinstance(context, list):
                 return None
             clean_context = [item.strip() for item in context if isinstance(item, str) and 0 < len(item.strip()) <= 24][:4]
-            return {"subject": subject.strip()[:24], "context": clean_context}
+            return {"subject": subject.strip(), "context": clean_context}
     except (httpx.HTTPError, TimeoutError, ValueError, IndexError, KeyError, TypeError, OSError):
         return None
 

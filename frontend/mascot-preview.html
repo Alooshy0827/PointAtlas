@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>刘看山 3D 低模 · 动作预览</title>
+<style>
+  :root { --paper: #e9e7e1; --ink: #1c1b19; --sheet: #fffdf7; --muted: #6f6b62; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 13px/1.5 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  body.dark { --paper: #23252b; --sheet: #2e3138; --ink: #f3f1ea; --muted: #a9a69c; }
+  h1 { font-size: 18px; margin: 12px 20px 2px; }
+  h2 { font-size: 14px; margin: 6px 20px 6px; }
+  p.note { margin: 0 20px 8px; color: var(--muted); }
+  .grid { display: flex; flex-wrap: wrap; gap: 10px; padding: 0 20px 10px; }
+  figure { margin: 0; background: var(--sheet); border: 1.5px solid var(--ink); border-radius: 14px; padding: 6px 6px 4px; text-align: center; }
+  figure canvas { display: block; width: 150px; height: 150px; }
+  figure.big canvas { width: 320px; height: 320px; }
+  figure.s92 canvas { width: 92px; height: 92px; }
+  figure.s124 canvas { width: 124px; height: 124px; }
+  figcaption { font-size: 12px; margin-top: 2px; }
+  #error { margin: 0 20px; color: #b15d4c; }
+</style>
+</head>
+<body>
+<h1>刘看山 3D 低模 · 简易骨骼 · 动作预览</h1>
+<p class="note">所有格子共用一个 WebGL 渲染器。默认定格在最能看出动作的一刻；地址后加 <code>?live=1</code> 全部动起来，<code>?bg=dark</code> 换深色底看描边。</p>
+<h2>三视图对照（正面 / 四分之三侧 / 正侧 / 背面）</h2>
+<div class="grid" id="big"></div>
+<h2>四类动作（基础表达 / 思考与情绪 / 跑动与进出岛 / 特殊待机）</h2>
+<div class="grid" id="grid"></div>
+<h2>实际界面里的尺寸：停靠岛右端 92px，讲述出框 124px</h2>
+<div class="grid" id="small"></div>
+<p id="error"></p>
+<script type="module">
+import {createMascot, createRenderer} from "./assets/mascot3d.js";
+
+const params = new URLSearchParams(location.search);
+const live = params.get("live") === "1";
+if (params.get("bg") === "dark") document.body.classList.add("dark");
+
+const BIG = [
+  {name: "正面", cls: "big", size: 320, state: {mood: "ready", view: 0}, t: 1.0},
+  {name: "四分之三侧", cls: "big", size: 320, state: {mood: "ready", view: 0.7}, t: 1.0},
+  {name: "正侧", cls: "big", size: 320, state: {mood: "ready", view: 1.5708}, t: 1.0},
+  {name: "背面", cls: "big", size: 320, state: {mood: "ready", view: 3.1416}, t: 1.0}
+];
+const TILES = [
+  {name: "待命 · 呼吸", state: {mood: "ready"}, t: 1.0},
+  {name: "偶尔歪头", state: {mood: "ready"}, play: "tilt", t: 0.7},
+  {name: "跑向点击处", state: {mood: "ready", moving: true, facing: "right"}, t: 0.3},
+  {name: "凑近细看 · 托腮", state: {mood: "looking"}, t: 1.2},
+  {name: "歪头想一想", state: {mood: "curious"}, t: 1.0},
+  {name: "开口讲述", state: {mood: "story", speaking: true, away: true, facing: "right"}, t: 0.9},
+  {name: "抬手指向圈选处", state: {mood: "story", speaking: true, away: true, facing: "right"}, play: "point", t: 0.8},
+  {name: "开心跳 + 抖毛", state: {mood: "story"}, play: "happy", t: 0.35},
+  {name: "挠头", state: {mood: "curious"}, play: "scratch", t: 0.7},
+  {name: "耷拉", state: {mood: "error"}, t: 1.5},
+  {name: "坐下歇着", state: {mood: "stopped"}, t: 1.5},
+  {name: "挥手", state: {mood: "ready"}, play: "wave", t: 0.6},
+  {name: "打瞌睡", state: {mood: "ready", asleep: true}, t: 1.7},
+  {name: "伸懒腰", state: {mood: "ready"}, play: "stretch", t: 0.75},
+  {name: "转圈", state: {mood: "ready"}, play: "spin", t: 0.3},
+  {name: "被拎起", state: {mood: "ready", dragging: true}, t: 0.6}
+];
+const SMALL = [
+  {name: "待命 92", cls: "s92", size: 92, state: {mood: "ready"}, t: 1.0},
+  {name: "讲述 92", cls: "s92", size: 92, state: {mood: "story", speaking: true, away: true, facing: "right"}, t: 0.9},
+  {name: "指向 92", cls: "s92", size: 92, state: {mood: "story", speaking: true, away: true, facing: "right"}, play: "point", t: 0.8},
+  {name: "待命 124", cls: "s124", size: 124, state: {mood: "ready"}, t: 1.0},
+  {name: "讲述 124", cls: "s124", size: 124, state: {mood: "story", speaking: true, away: true, facing: "right"}, t: 0.9},
+  {name: "开心 124", cls: "s124", size: 124, state: {mood: "story"}, play: "happy", t: 0.35},
+  {name: "凑近 124", cls: "s124", size: 124, state: {mood: "looking"}, t: 1.2}
+];
+
+const stage = document.createElement("canvas");
+let renderer = null;
+try { renderer = createRenderer(stage); } catch (error) { renderer = null; }
+const mascots = [];
+function addTile(host, tile) {
+  const figure = document.createElement("figure");
+  if (tile.cls) figure.className = tile.cls;
+  const canvas = document.createElement("canvas");
+  const caption = document.createElement("figcaption");
+  caption.textContent = tile.name;
+  figure.append(canvas, caption);
+  host.append(figure);
+  if (!renderer) { document.getElementById("error").textContent = "这个环境没有 WebGL，渲染不出来。"; return; }
+  const mascot = createMascot(canvas, {renderer, size: tile.size || 150, pixelRatio: 2});
+  if (!mascot) { document.getElementById("error").textContent = "这个环境没有 WebGL，渲染不出来。"; return; }
+  mascot.setState(tile.state);
+  if (tile.play) mascot.play(tile.play);
+  for (let i = 0; i < Math.round(tile.t * 60); i++) mascot.step(1 / 60);
+  mascot.render();
+  mascots.push(mascot);
+}
+for (const tile of BIG) addTile(document.getElementById("big"), tile);
+for (const tile of TILES) addTile(document.getElementById("grid"), tile);
+for (const tile of SMALL) addTile(document.getElementById("small"), tile);
+window.__mascots = mascots;
+window.__ready = true;
+
+if (live) {
+  let last = performance.now();
+  const loop = now => {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    for (const mascot of mascots) { mascot.step(dt); mascot.render(); }
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

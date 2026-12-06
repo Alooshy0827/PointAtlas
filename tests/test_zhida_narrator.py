@@ -180,6 +180,111 @@ class NarratorTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(gen.ZhidaUnavailable, "^provider_unavailable$"):
                 await gen._request("query")
 
+    async def test_preserves_multi_sentence_child_friendly_paraphrase(self):
+        evidence = (
+            "Cosphere Coffee Cup 是一款创意咖啡杯设计，它的造型形态为半球形形态，"
+            "而且还是不锈钢材料设计创意应用，在杯子固定稳定性方面，其采用了隐藏式压舱物设计，能够使杯子迅速恢复平衡"
+        )
+        script = (
+            "有一种叫 Cosphere Coffee Cup 的咖啡杯，杯子造型是半球形的，用的是不锈钢材料。"
+            "它藏着一种压舱物设计，能让杯子很快恢复平衡，所以放起来比较稳。"
+        )
+        with patch.object(gen, "_request", AsyncMock(return_value={"status": "ok", "text": script, "quote": evidence})):
+            out = await gen.narrate(kind="science", label="咖啡杯", source={"author": "品索设计", "evidence": evidence})
+        self.assertIn("不锈钢材料", out)
+        self.assertIn("压舱物设计", out)
+        self.assertIn("比较稳", out)
+
+    async def test_hybrid_qwen_followup_keeps_attribution_and_falls_back_cleanly(self):
+        import os
+        from backend.agents import explanation as exp
+        source = {
+            "author": "品索设计",
+            "title": "咖啡杯设计",
+            "url": "https://zhuanlan.zhihu.com/p/88",
+            "evidence": "这款半球形不锈钢咖啡杯藏着压舱物设计，碰歪后能够迅速恢复平衡。",
+        }
+        with patch.dict(os.environ, {
+            "POINTATLAS_FOLLOWUP_PROVIDER": "qwen",
+            "POINTATLAS_QWEN_TEXT_API_KEY": "unit-test-key",
+        }), patch.object(
+            gen, "_request_qwen_followup",
+            AsyncMock(return_value={"status": "ok", "text": "因为它底部藏着一个压舱物小重块，碰歪了也能自己稳稳立起来。"}),
+        ) as mock_qwen, patch.object(gen, "_request", AsyncMock()) as mock_zhida:
+            # Follow-up uses Qwen hybrid narrator
+            ans = await exp._narrate_source("science", source, "咖啡杯", "咖啡杯", "它为什么不容易倒？", "")
+            self.assertEqual(ans["narration"], "qwen")
+            self.assertIn("品索设计", ans["text"])
+            self.assertIn("压舱物", ans["text"])
+            mock_qwen.assert_awaited_once()
+            mock_zhida.assert_not_awaited()
+
+        # First tap (no question) still uses Zhida, never Qwen
+        with patch.dict(os.environ, {
+            "POINTATLAS_FOLLOWUP_PROVIDER": "qwen",
+            "POINTATLAS_QWEN_TEXT_API_KEY": "unit-test-key",
+        }), patch.object(gen, "_request_qwen_followup", AsyncMock()) as mock_qwen, patch.object(
+            gen, "_request",
+            AsyncMock(return_value={"status": "ok", "text": "这款半球形不锈钢咖啡杯藏着压舱物设计，碰歪后能够迅速恢复平衡。",
+                                    "quote": source["evidence"]}),
+        ) as mock_zhida:
+            first = await exp._narrate_source("science", source, "咖啡杯", "咖啡杯", "", "")
+            self.assertEqual(first["narration"], "zhida")
+            mock_zhida.assert_awaited_once()
+            mock_qwen.assert_not_awaited()
+
+    async def test_companion_framing_returns_definition_intro_and_natural_guide(self):
+        import os
+        with patch.dict(os.environ, {
+            "POINTATLAS_FOLLOWUP_PROVIDER": "qwen",
+            "POINTATLAS_QWEN_TEXT_API_KEY": "unit-test-key",
+        }), patch.object(
+            gen, "_request_qwen_followup",
+            AsyncMock(return_value={
+                "status": "ok",
+                "intro": "苹果是一种脆甜多汁的常见水果，咬一口清香又富含营养。",
+                "guide": "你平时更喜欢吃脆脆的青苹果，还是甜滋滋的红苹果呀？",
+            }),
+        ):
+            intro, guide = await gen.generate_companion_framing(
+                label="苹果",
+                spoken_text="知乎作者甜心爱吃小笼包这样解释。很久很久以前，新疆地区就已经有苹果了。",
+                need_intro=True,
+            )
+            self.assertTrue(intro.startswith("这是苹果"))
+            self.assertTrue(intro.endswith("。"))
+            self.assertNotIn("「", guide)
+            self.assertIn("苹果", guide)
+
+        # Uploaded photo mode rejects physical-action nudges; live camera mode permits them
+        smell_nudge = "杯底正托着热咖啡呢，你闻到那股暖暖的香味了吗？"
+        self.assertEqual(gen._clean_dynamic_guide(smell_nudge, live_capture=False), "")
+        self.assertEqual(gen._clean_dynamic_guide(smell_nudge, live_capture=True), smell_nudge)
+
+    async def test_qwen_drops_unsupported_claims_and_keeps_source_scope(self):
+        source = {"author": "阿禾", "title": "贝壳纹理",
+                  "evidence": "有些贝壳里面有10层纹理，有时候光线斜照时会变亮。"}
+        for claim in ("所有贝壳里面都有10层纹理，光线斜照时会变亮。",
+                      "有些贝壳里面有1层纹理，有时候光线斜照时会变亮。"):
+            with self.subTest(claim=claim), patch.object(gen, "_request_qwen_followup",
+                    AsyncMock(return_value={"status": "ok", "text": claim})):
+                with self.assertRaisesRegex(gen.ZhidaUnavailable, "unsupported_qwen_script"):
+                    await gen.narrate_followup_qwen(kind="science", source=source, label="贝壳", question="几层？")
+        self.assertEqual(gen._clean_dynamic_intro(
+            "这是贝壳，它的壳能让它在火星上生活100年。", "贝壳", source["evidence"]), "")
+
+    async def test_qwen_malformed_content_falls_back_without_attribute_error(self):
+        import httpx
+        import os
+        original_client = httpx.AsyncClient
+        upstream = httpx.MockTransport(lambda request: httpx.Response(200, json={
+            "choices": [{"finish_reason": "stop", "message": {"content": None}}]
+        }))
+        with patch.dict(os.environ, {"POINTATLAS_QWEN_TEXT_API_KEY": "test-key"}), patch.object(
+                gen.httpx, "AsyncClient", side_effect=lambda **kwargs: original_client(transport=upstream, **kwargs)):
+            with self.assertRaisesRegex(gen.ZhidaUnavailable, "qwen_unavailable"):
+                await gen._request_qwen_followup("测试")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -94,6 +94,106 @@ class ExploreSessionTests(unittest.IsolatedAsyncioTestCase):
         return await self.client.post("/api/explore/stop", json={"version": 1, "selection": selection},
                                       headers=self.auth)
 
+    async def test_late_companion_framing_cannot_commit_after_new_image(self):
+        entered = asyncio.Event()
+
+        async def late(**kwargs):
+            entered.set()
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                return "这是旧图。", "旧图引导。"
+
+        with patch("backend.agents.zhida_narrator.qwen_followup_available", return_value=True), patch(
+                "backend.agents.zhida_narrator.generate_companion_framing", side_effect=late):
+            old = asyncio.create_task(self.point(interaction="direct"))
+            await asyncio.wait_for(entered.wait(), 2)
+            session = self.app.state.sessions.lookup(self.auth["Authorization"])
+            worker = session.run.task
+            self.assertEqual((await self.upload(2)).status_code, 200)
+            self.assertEqual((await old).status_code, 409)
+            await asyncio.gather(worker, return_exceptions=True)
+        self.assertIsNone(session.detail)
+        self.assertIsNone(session.explanation)
+        self.assertEqual(session.memory.photo_turns, [])
+        self.assertEqual(session.first_tellings, {})
+
+    async def test_memory_reset_cannot_be_undone_by_in_flight_answer(self):
+        await self.point(interaction="direct")
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def followup(*args, **kwargs):
+            entered.set()
+            await release.wait()
+            return EXPLANATION
+
+        self.explain.side_effect = followup
+        old = asyncio.create_task(self.point(2, interaction="direct", question="它有什么用？"))
+        try:
+            await asyncio.wait_for(entered.wait(), 2)
+            reset = await self.client.post("/api/explore/memory", headers=self.auth, json={"reset": True})
+            self.assertEqual(reset.status_code, 200)
+        finally:
+            release.set()
+        self.assertEqual((await old).status_code, 200)
+        session = self.app.state.sessions.lookup(self.auth["Authorization"])
+        self.assertEqual(session.memory.photo_turns, [])
+        self.assertEqual(session.memory.persona.total_turns, 0)
+        self.assertIsNone(session.explanation)
+        self.assertEqual(session.last_question, "")
+
+    async def test_retry_repeats_failed_followup_with_its_grounding(self):
+        self.explain.side_effect = [
+            EXPLANATION,
+            {**EXPLANATION, "status": "unavailable", "source": None},
+            EXPLANATION,
+        ]
+        await self.point(interaction="direct")
+        failed = await self.point(2, interaction="direct", question="它以前是什么样的？")
+        self.assertEqual(failed.json()["status"], "unavailable")
+        retry = await self.point(3, interaction="direct", question="好的，请再试一次！")
+        self.assertEqual(retry.json()["status"], "ok")
+        detail, question = self.explain.await_args.args
+        self.assertEqual(question, "它以前是什么样的？")
+        self.assertEqual(detail["previous_explanation"]["source"], SOURCE)
+        self.inspect.assert_awaited_once()
+
+    async def test_hierarchy_revisit_uses_current_depth_and_drill_preserves_owner(self):
+        coarse = {**DETAIL, "object": "", "label": "饮料瓶", "point_hierarchy": True,
+                  "sub_detail": "瓶盖", "sub_detail_query": "饮料瓶的瓶盖"}
+        fine = {**DETAIL, "object": "饮料瓶", "label": "瓶盖", "point_hierarchy": True}
+        self.inspect.side_effect = [coarse, fine]
+        first = await self.point(interaction="direct")
+        self.assertEqual(first.json()["sub_detail"], "瓶盖")
+        drill = await self.point(2, interaction="direct", question="饮料瓶的瓶盖", rename=True)
+        self.assertEqual(drill.json()["detail"], "瓶盖")
+        self.assertNotIn("sub_detail", drill.json())
+        self.assertEqual(self.explain.await_args.args[0]["object"], "饮料瓶")
+        self.inspect.assert_awaited_once()
+        revisit = await self.point(3, interaction="direct")
+        self.assertEqual(revisit.json()["detail"], "瓶盖")
+        self.assertIn("饮料瓶", self.inspect.await_args.kwargs["explored_objects"])
+        session = self.app.state.sessions.lookup(self.auth["Authorization"])
+        self.assertEqual(next(iter(session.frame.labels.values()))["label"], "饮料瓶")
+
+    async def test_cached_telling_uses_new_context_and_updates_last_guide(self):
+        qwen = "backend.agents.zhida_narrator"
+        self.inspect.side_effect = [DETAIL, {**DETAIL, "label": "车票"}]
+        first_guide, revisit_guide = "你觉得这个小孔有什么用？", "你想对比一下小孔和刚才的车票吗？"
+        with patch(qwen + ".qwen_followup_available", return_value=True), patch(
+                qwen + ".generate_companion_framing",
+                side_effect=[("", first_guide), ("", "再仔细看看这张车票吧。"), ("", revisit_guide)]) as framing:
+            first = await self.point(interaction="direct")
+            await self.point(2, x=.75, interaction="direct")
+            again = await self.point(3, interaction="direct")
+        self.assertEqual(first.json()["guide"], first_guide)
+        self.assertEqual(again.json()["guide"], revisit_guide)
+        self.assertEqual(framing.await_args.kwargs["prev_item"], "车票")
+        self.assertEqual(self.explain.await_count, 2)
+        session = self.app.state.sessions.lookup(self.auth["Authorization"])
+        self.assertIn(revisit_guide, session.memory.build_photo_context("小孔"))
+        self.assertEqual(session.memory.persona.total_turns, 2)
+
     async def test_stream_delivers_each_stage_while_the_next_provider_is_blocked(self):
         vision, search, narration = asyncio.Event(), asyncio.Event(), asyncio.Event()
         leaf = {**DETAIL, "label": "树叶", "object": ""}

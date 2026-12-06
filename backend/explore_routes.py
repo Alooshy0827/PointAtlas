@@ -7,6 +7,7 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import tempfile
 import time
@@ -20,15 +21,23 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.datastructures import UploadFile
 from starlette.responses import StreamingResponse
+from backend.agents.companion_memory import CompanionMemory
+from backend.agents.content_safety import check_text, contains_private_disclosure
 from backend.agents.native_cache import FrameVisionCache
-from backend.explore_speech import fetch_bailian_speech, read_limited, speech_provider
+from backend.explore_asr import MAX_ASR_BYTES, AsrUnavailable, remote_asr_enabled, transcribe_bailian_asr
+from backend.explore_speech import fetch_bailian_speech, read_limited, speech_provider, split_speech_segments
 from backend.explore_timing import PointTiming, timed
 
 router = APIRouter(prefix="/api/explore")
 MAX_FILE_BYTES = 8 * 1024 * 1024
 SPEECH_PORT = 17860
-MAX_SPEECH_CHARS = 360
+MAX_SPEECH_CHARS = 440
 MAX_SPEECH_BYTES = 3 * 1024 * 1024
+_RETRY_COMMAND = re.compile(
+    r"^(?:(?:好的|好吧|请|麻烦|帮我|那|好|行|嗯|再)[，,\s]*){0,3}"
+    r"(?:再试一次|重试|重新试(?:一)?[次下]|再查(?:一)?[次下]|再来(?:一)?[次遍]|"
+    r"再看(?:一)?[次下]|重新查(?:一)?[次下]|重来)(?:吧|呀|啊|哦|呢)?[。！？!?，,\s]*$"
+)
 
 
 def remote_speech_enabled():
@@ -63,6 +72,10 @@ class Selection(BaseModel):
     selection: int = Field(gt=0, le=2**53 - 1)
 
 
+class SpeechSelection(Selection):
+    segment: int | None = Field(default=None, ge=0, le=5)
+
+
 class Point(Selection):
     x: float = Field(ge=0, le=1, allow_inf_nan=False)
     y: float = Field(ge=0, le=1, allow_inf_nan=False)
@@ -70,6 +83,18 @@ class Point(Selection):
     question: str = Field(default="", max_length=200)
     interaction: Literal["confirm", "direct"] = "confirm"
     rename: bool = False
+    emotion: str = Field(default="", max_length=32)
+    zoomed: bool = False
+    live_capture: bool = False
+
+
+class MemorySync(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    long_term: list[dict] | None = None
+    persona: dict | None = None
+    override_style: Literal["auto", "science", "story", "balanced"] | None = None
+    override_pace: Literal["auto", "active", "gentle", "quiet"] | None = None
+    reset: bool = False
 
 
 @dataclass
@@ -137,11 +162,11 @@ class PointRun:
         self.readers = 0
         self.streamed = False
         self.interrupted = False
+        self.memory_generation = session.memory_generation
         self.timing = PointTiming(session.local_slot, self.progress)
         with self.timing.activate():
             self.task = asyncio.create_task(resolve(session, point, previous, answer, self))
-        session.workers.add(self.task)
-        self.task.add_done_callback(session.workers.discard)
+        session.track(self.task)
         self.task.add_done_callback(self.finished)
 
     async def progress(self, event, data):
@@ -160,7 +185,8 @@ class PointRun:
     def cancel(self):
         self.interrupted = True
         self.events.clear()
-        self.task.cancel()
+        if not self.task.done():
+            self.task.cancel()
         self.changed.set()
         self.terminal.set()
 
@@ -173,6 +199,8 @@ class PointRun:
         # as soon as this selection is invalidated, just like streaming readers.
         await self.terminal.wait()
         self.check_current()
+        if self.task.cancelled():
+            raise HTTPException(503, "探索服务暂时未响应，请再试一次。")
         try:
             return self.task.result()
         except HTTPException:
@@ -192,7 +220,8 @@ class PointRun:
             # Preserve detached JSON-only retries. Once streaming, keep working
             # only while another JSON or SSE client still needs this selection.
             if self.streamed and not self.readers and not self.interrupted and not self.task.done():
-                session.run = None
+                if session.run is self:
+                    session.run = None
                 self.cancel()
                 with CancelScope(shield=True):
                     await asyncio.gather(self.task, return_exceptions=True)
@@ -201,6 +230,7 @@ class PointRun:
 @dataclass
 class Session:
     touched: float = field(default_factory=time.monotonic)
+    closed: bool = False
     version: int = 0
     selection: int = 0
     frame: Frame | None = None
@@ -209,12 +239,31 @@ class Session:
     point: tuple[float, float] | None = None
     detail: dict | None = None
     explanation: dict | None = None
-    first_tellings: dict[tuple[str, str], dict] = field(default_factory=dict)
+    last_status: str = ""
+    last_question: str = ""
+    first_tellings: dict[tuple[str, str, str], dict] = field(default_factory=dict)
+    memory: CompanionMemory = field(default_factory=CompanionMemory)
+    memory_generation: int = 0
     workers: set[asyncio.Task] = field(default_factory=set, repr=False)
     local_slot: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(1), repr=False)
     scene_task: asyncio.Task | None = field(default=None, repr=False)
+    speech_tasks: dict[tuple[int, int, int | None], asyncio.Task] = field(default_factory=dict, repr=False)
+    asr_task: asyncio.Task | None = field(default=None, repr=False)
+
+    def track(self, task):
+        self.workers.add(task)
+        task.add_done_callback(self.workers.discard)
+
+    def cancel_speech(self):
+        for task in self.speech_tasks.values():
+            if not task.done():
+                task.cancel()
+        self.speech_tasks.clear()
 
     def interrupt(self):
+        self.cancel_speech()
+        if self.asr_task is not None and not self.asr_task.done() and not self.asr_task.cancelling():
+            self.asr_task.cancel()
         if self.run is not None:
             self.run.cancel()
         self.run = None
@@ -249,11 +298,17 @@ class Session:
         with PointTiming(self.local_slot, _noop).activate():
             task = asyncio.create_task(run_warm())
         self.scene_task = task
-        self.workers.add(task)
-        task.add_done_callback(self.workers.discard)
+        self.track(task)
 
     def forget_detail(self):
+        self.cancel_speech()
         self.detail = self.point = self.explanation = None
+        self.last_status = self.last_question = ""
+
+    def close(self):
+        self.closed = True
+        self.cancel_scene()
+        self.interrupt()
 
 
 class Sessions:
@@ -270,9 +325,7 @@ class Sessions:
         cutoff = self.clock() - self.ttl
         for key, session in list(self.entries.items()):
             if session.touched <= cutoff:
-                dropped = self.entries.pop(key)
-                dropped.cancel_scene()
-                dropped.interrupt()
+                self.entries.pop(key).close()
 
     def create(self):
         self.expire()
@@ -293,8 +346,7 @@ class Sessions:
 
     def close(self):
         for session in self.entries.values():
-            session.cancel_scene()
-            session.interrupt()
+            session.close()
         self.entries.clear()
 
 
@@ -324,6 +376,11 @@ async def upload_image(request: Request, session: Session = Depends(current_sess
         raw = await file.read(MAX_FILE_BYTES + 1)
     decoders = request.app.state.decoders
     await decoders.acquire()
+    if session.closed or version < session.version:
+        decoders.release()
+        if session.closed:
+            raise HTTPException(401, "请重新开始探索。")
+        raise stale()
     previous = session.frame if version == session.version else None
     worker = asyncio.create_task(asyncio.to_thread(prepare_frame, raw, previous))
 
@@ -335,13 +392,18 @@ async def upload_image(request: Request, session: Session = Depends(current_sess
             task.exception()
 
     worker.add_done_callback(decoded)
+    session.track(worker)
     frame = await asyncio.shield(worker)
+    if session.closed:
+        raise HTTPException(401, "请重新开始探索。")
     if version < session.version:
         raise stale()
     if version == session.version:
         if session.frame is None or frame.digest != session.frame.digest:
             raise stale()
     else:
+        if session.frame is not None:
+            session.memory.archive_current_photo()
         session.interrupt()
         session.cancel_scene()
         session.forget_detail()
@@ -351,7 +413,7 @@ async def upload_image(request: Request, session: Session = Depends(current_sess
     return {"version": version, "width": frame.width, "height": frame.height}
 
 
-async def get_detail(frame: Frame, point: Point, hint: str):
+async def get_detail(frame: Frame, point: Point, hint: str, *, explored_objects=()):
     # Use a server-generated path; the model needs a local file only during recognition.
     with tempfile.TemporaryDirectory(prefix="pointatlas-detail-") as directory:
         path = Path(directory) / "frame.jpg"
@@ -360,7 +422,9 @@ async def get_detail(frame: Frame, point: Point, hint: str):
         # the crop is in memory, stale model requests should stop immediately.
         if point.interaction == "direct":
             return await inspect_detail(str(path), point.x, point.y, hint, direct=True,
-                                        native_cache=frame.native_cache)
+                                        native_cache=frame.native_cache,
+                                        prefer_detail=point.zoomed,
+                                        explored_objects=explored_objects)
         return await inspect_detail(str(path), point.x, point.y, hint)
 
 
@@ -369,11 +433,37 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
     question = point.question.strip()
     frame = session.frame
     pixel = round(point.x * (frame.width - 1)), round(point.y * (frame.height - 1))
+    is_retry_cmd = bool(question and not point.rename and _RETRY_COMMAND.fullmatch(question))
+    drill = (previous if point.rename and previous and previous.get("sub_detail")
+             and question == previous.get("sub_detail_query") else None)
     if point.rename:
         # A correction starts a new topic even at the same pixel. The prior
         # answer belongs to the old label and cannot ground the next question.
         previous = prior_answer = None
-    if previous and question and previous["status"] == "recognized":
+    if drill:
+        detail = {**drill, "label": drill["sub_detail"], "object": drill["label"],
+                  "method": "point_name", "point_hierarchy": True}
+        detail.pop("sub_detail")
+        detail.pop("sub_detail_query")
+        question = ""
+    elif is_retry_cmd:
+        # Repeat the failed follow-up when there is one, otherwise retry the
+        # lookup for this point without sending the command to the narrator.
+        question = session.last_question if session.last_status in {"unavailable", "no_match"} else ""
+        if previous and previous.get("status") == "recognized":
+            detail = dict(previous)
+            if question and prior_answer:
+                detail["previous_explanation"] = prior_answer
+            if not question:
+                prior_answer = None
+        else:
+            previous = None
+            detail = None
+            await run.progress("stage", {"stage": "vision"})
+            with timed("vision"):
+                explored_objects = set(session.memory.photo_items)
+                detail = await get_detail(frame, point, "", explored_objects=explored_objects)
+    elif previous and question and previous["status"] == "recognized":
         detail = dict(previous)
         if prior_answer:
             detail["previous_explanation"] = prior_answer
@@ -383,7 +473,9 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
         question = ""
     else:
         hint = question if point.rename or (previous and previous["status"] != "recognized") else ""
-        detail = frame.labels.get(pixel) if point.interaction == "direct" and not hint else None
+        detail = frame.labels.get(pixel) if point.interaction == "direct" and not hint and not point.zoomed else None
+        if detail and detail.get("sub_detail") and detail["label"] in session.memory.photo_items:
+            detail = None
         if detail is None:
             await run.progress("stage", {"stage": "vision"})
             with timed("vision"):
@@ -392,7 +484,8 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
                         await asyncio.shield(session.scene_task)
                     except Exception:
                         pass
-                detail = await get_detail(frame, point, hint)
+                explored_objects = set(session.memory.photo_items)
+                detail = await get_detail(frame, point, hint, explored_objects=explored_objects)
         if hint:
             question = ""
             if detail.get("method") != "child_confirmed" or detail["status"] != "recognized":
@@ -401,7 +494,7 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
         elif point.interaction == "direct":
             if detail["status"] == "needs_confirmation":
                 detail = {**detail, "status": "unclear", "label": "", "candidates": [],
-                          "prompt": "这一小块我还没认出来。可以再指一处，或告诉我它叫什么。"}
+                          "prompt": "从这个角度，看山只看到了它的一小部分，还没认出来。"}
         elif detail["status"] == "recognized":
             label = detail["label"]
             detail = {**detail, "status": "needs_confirmation", "candidates": [label],
@@ -416,10 +509,29 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
     matched = False
     if status == "recognized":
         await run.progress("recognized", {"detail": result["detail"], "region": result["region"]})
-        key = (detail.get("object", ""), detail["label"])
-        explanation = session.first_tellings.get(key) if not question else None
+        key = (detail.get("object", ""), detail["label"], detail.get("scene_context", ""))
+        persona = session.memory.persona
+        content_style = persona.content_style
+        preferred_kind = content_style if content_style in {"science", "story"} else ""
+        cached_telling = (
+            session.first_tellings.get(key)
+            if (not question and not is_retry_cmd and not preferred_kind)
+            else None
+        )
+        explanation = cached_telling
         if explanation is None:
-            explanation = await explain_detail(detail, question, on_progress=run.progress)
+            query_detail = dict(detail)
+            if preferred_kind:
+                query_detail["preferred_kind"] = preferred_kind
+            query_detail["persona_style"] = content_style
+            query_detail["live_capture"] = point.live_capture
+            if point.emotion:
+                query_detail["emotion"] = point.emotion
+            if question:
+                photo_ctx = session.memory.build_photo_context(detail["label"])
+                if photo_ctx:
+                    query_detail["photo_context"] = photo_ctx
+            explanation = await explain_detail(query_detail, question, on_progress=run.progress)
         source = explanation.get("source")
         matched = explanation["status"] == "matched" and source is not None
         result.update(status="ok" if matched else (
@@ -427,16 +539,91 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
             text=explanation["text"], mode=explanation["kind"], narration=explanation.get("narration", "none"),
             sources=[source] if matched else [], query=explanation.get("query", ""))
     else:
+        cached_telling = None
         result.update(status="clarify" if status == "needs_confirmation" else "unclear",
                       options=detail.get("candidates", []),
                       text=detail.get("prompt") or "可以告诉我你指的细节叫什么吗？")
+    from backend.agents.guide_dialogue import _other_scene_hint, build_followups, build_guidance
+    from backend.agents.zhida_narrator import generate_companion_framing, qwen_followup_available
+    photo_issue = detail.get("photo_quality", "ok")
+    if photo_issue != "ok":
+        result["photo_quality"] = photo_issue
+    sub_detail = detail.get("sub_detail", "") if not question else ""
+    if sub_detail:
+        result["sub_detail"] = sub_detail
+        result["sub_detail_query"] = detail.get("sub_detail_query") or sub_detail
     run.check_current()
-    if point.interaction == "direct" and not question and status == "recognized":
+    guide = ""
+    if result["status"] == "ok" and result["narration"] != "attribution":
+        guide = (explanation or {}).get("guide", "") if isinstance(explanation, dict) else ""
+        if not guide and run.memory_generation == session.memory_generation and qwen_followup_available():
+            prev_items = [item for item in session.memory.photo_items if item and item != result["detail"]]
+            other_item = _other_scene_hint(result["detail"], frame.native_cache.scene_terms)
+            need_intro = (not question and cached_telling is None
+                          and result["narration"] in {"zhida", "excerpt"})
+            intro, guide = await generate_companion_framing(
+                label=result["detail"],
+                spoken_text=result.get("text", ""),
+                mode=result["mode"],
+                need_intro=need_intro,
+                sub_detail=sub_detail,
+                other_item=other_item,
+                prev_item=prev_items[-1] if prev_items else "",
+                persona_style=session.memory.persona.content_style,
+                pace=session.memory.persona.prompt_pace,
+                emotion=point.emotion,
+                live_capture=point.live_capture,
+            )
+            if not intro and need_intro and result["detail"] and not result["text"].startswith(f"这是{result['detail']}"):
+                intro = f"这是{result['detail']}。"
+            if intro and not result["text"].startswith(intro):
+                result["text"] = intro + result["text"]
+                if isinstance(explanation, dict):
+                    explanation = {**explanation, "text": result["text"], **({"guide": guide} if guide else {})}
+            elif guide and isinstance(explanation, dict):
+                explanation = {**explanation, "guide": guide}
+    run.check_current()
+    if not guide:
+        guide = build_guidance(
+            status=result["status"], mode=result["mode"], label=result["detail"],
+            question=question, narration=result["narration"],
+            scene_terms=frame.native_cache.scene_terms, photo_issue=photo_issue,
+            persona=session.memory.persona, emotion=point.emotion,
+            photo_items=session.memory.photo_items, sub_detail=sub_detail,
+            live_capture=point.live_capture,
+        )
+    remember = run.memory_generation == session.memory_generation
+    if result["status"] == "ok" and remember:
+        session.memory.record_turn(
+            detail=result["detail"], question=question, text=result["text"],
+            guide=guide, mode=result["mode"],
+            scene_terms=frame.native_cache.scene_terms, emotion=point.emotion,
+            observe=cached_telling is None,
+        )
+    if remember:
+        session.last_status = result["status"]
+        session.last_question = (
+            question if question and not contains_private_disclosure(question)
+            and check_text(question, stage="input").action == "pass" else ""
+        )
+    if guide:
+        result["guide"] = guide
+    if result["status"] == "ok":
+        result["followups"] = build_followups(
+            result["mode"], result["detail"], question,
+            narration=result["narration"], persona=session.memory.persona,
+        )
+    stable_label = not point.zoomed and (not detail.get("point_hierarchy") or detail.get("sub_detail"))
+    if (point.interaction == "direct" and not question and status == "recognized"
+            and (stable_label or detail.get("method") == "child_confirmed")):
         if pixel not in frame.labels and len(frame.labels) >= 64:
             del frame.labels[next(iter(frame.labels))]
         frame.labels[pixel] = detail
     session.point = (point.x, point.y)
-    session.detail = {k: v for k, v in detail.items() if k != "previous_explanation"}
+    session.detail = {k: v for k, v in detail.items()
+                      if k not in {"previous_explanation", "preferred_kind", "photo_context"}}
+    if not remember:
+        return result
     # Keep the last grounded narration after an outage, an unanswerable question,
     # or a request to see the source. Later questions can still refer to that turn.
     session.explanation = prior_answer
@@ -445,10 +632,11 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
                              and explanation["source"] == prior_answer["source"])
         if not repeating_excerpt:
             session.explanation = explanation
-        if not question and result["narration"] == "zhida":
+        if (not question and result["narration"] == "zhida"
+                and content_style == session.memory.persona.content_style):
             if key not in session.first_tellings and len(session.first_tellings) >= 32:
                 del session.first_tellings[next(iter(session.first_tellings))]
-            session.first_tellings[key] = explanation
+            session.first_tellings[key] = {k: v for k, v in explanation.items() if k != "guide"}
     return result
 
 
@@ -538,7 +726,8 @@ class PointStream(StreamingResponse):
                     pass  # ASGI send on a closed connection.
                 finally:
                     group.cancel_scope.cancel()
-                    await self.body_iterator.aclose()
+                    with CancelScope(shield=True):
+                        await self.body_iterator.aclose()
 
 
 @router.post("/point/stream")
@@ -546,8 +735,70 @@ async def stream_point(point: Point, session: Session = Depends(current_session)
     return PointStream(session, start_point(point, session))
 
 
+def _strip_author_for_speech(text: str, answer: dict) -> str:
+    """Keep Zhihu author attribution visible in UI text, but omit author/article meta-words in spoken TTS for immersion."""
+    if answer.get("narration") == "attribution":
+        return text
+    cleaned = text
+    authors = [
+        str(src.get("author") or "").strip()
+        for src in (answer.get("sources") or [])
+        if isinstance(src, dict) and str(src.get("author") or "").strip()
+    ]
+    author_patterns = [re.escape(a) for a in dict.fromkeys(authors)]
+    # Fallback pattern for named Zhihu authors even when sources list is absent.
+    author_patterns.append(r"[^，。！？：:\s]{1,32}")
+    for pat in author_patterns:
+        cleaned = re.sub(rf"结合知乎作者{pat}的(?:解释|分享)来说[，,：:]\s*", "", cleaned)
+        cleaned = re.sub(rf"知乎作者{pat}(?:这样解释|写过这样一段经历|说的是原文里的那张照片)[。.]?\s*", "", cleaned)
+        cleaned = re.sub(rf"知乎作者{pat}在《[^《》]{{1,45}}》里讲了这样一个例子[。.]?\s*", "", cleaned)
+        cleaned = re.sub(rf"知乎作者{pat}介绍过(?:一件叫《[^《》]{{1,30}}》的作品|这样一个例子)[。.]?\s*", "", cleaned)
+        cleaned = re.sub(rf"知乎作者{pat}写道[：:]\s*“([^”]+)”[。.]?", r"\1。", cleaned)
+        cleaned = re.sub(rf"知乎作者{pat}写道[：:]\s*", "", cleaned)
+    # Also remove residual meta-references ("作者", "原文") in the remaining body so speech feels natural.
+    cleaned = re.sub(r"在(?:这位)?作者(?:讲的|提到的|写到的)?这个例子里[，,]?", "在这个例子里，", cleaned)
+    cleaned = re.sub(r"原文把([^，。！？]{1,8})比作", r"有人把\1比作", cleaned)
+    cleaned = re.sub(r"原文(?:里|中)?(?:说|写道|提到|讲到|写着)[，,：:]?\s*", "", cleaned)
+    # Replace standalone "这位作者" / "作者" (but not "知乎作者讲过" if kept in legacy unit tests).
+    replaced_once = False
+
+    def _replace_author(match):
+        nonlocal replaced_once
+        if not replaced_once:
+            replaced_once = True
+            return "有位朋友"
+        return "这位朋友"
+
+    cleaned = re.sub(r"(?<!知乎)(?<![创原合著改译])(?:这位)?作者", _replace_author, cleaned)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip()
+    return cleaned or text
+
+
+async def _synthesize_speech(spoken: str, gate: asyncio.Semaphore, *,
+                             trim_leading: bool = False, trim_trailing: bool = False) -> bytes:
+    provider = speech_provider()
+    async with gate:
+        if provider == "loopback":
+            try:
+                async with asyncio.timeout(25):
+                    return await fetch_remote_speech(spoken)
+            except TimeoutError:
+                raise HTTPException(503, "定制语音暂时不可用。") from None
+        if provider == "bailian":
+            try:
+                if trim_leading or trim_trailing:
+                    return await fetch_bailian_speech(
+                        spoken, MAX_SPEECH_BYTES,
+                        trim_leading=trim_leading, trim_trailing=trim_trailing,
+                    )
+                return await fetch_bailian_speech(spoken, MAX_SPEECH_BYTES)
+            except (httpx.HTTPError, TimeoutError, ValueError):
+                raise HTTPException(503, "定制语音暂时不可用。") from None
+        raise HTTPException(503, "定制语音暂时不可用。")
+
+
 @router.post("/speech")
-async def speak_answer(selection: Selection, request: Request, session: Session = Depends(current_session)):
+async def speak_answer(selection: SpeechSelection, request: Request, session: Session = Depends(current_session)):
     if not remote_speech_enabled():
         raise HTTPException(404)
     run = session.run
@@ -555,26 +806,158 @@ async def speak_answer(selection: Selection, request: Request, session: Session 
             or run is None or not run.terminal.is_set()):
         raise stale()
     answer = await run.result()
-    text = answer["text"].strip()
-    if answer["status"] != "ok" or not 0 < len(text) <= MAX_SPEECH_CHARS:
-        raise HTTPException(422, "这段讲述可用浏览器朗读。")
+    raw_text = (answer.get("text") or "").strip()
+    if answer.get("status") not in {"ok", "unclear", "no_match", "unavailable", "clarify"} or not 0 < len(raw_text) <= MAX_SPEECH_CHARS:
+        raise HTTPException(422, "当前内容暂不支持语音生成。")
+    text = _strip_author_for_speech(raw_text, answer)
+    raw_guide = (answer.get("guide") or "").strip()
+    guide = raw_guide if raw_guide and len(text) + len(raw_guide) + 1 <= MAX_SPEECH_CHARS else ""
     gate = request.app.state.remote_speech
-    if gate.locked():
-        raise HTTPException(429, "定制语音正在为其他访客生成。")
-    provider = speech_provider()
-    async with gate:
-        if provider == "loopback":
-            wav = await fetch_remote_speech(text)
-        elif provider == "bailian":
-            try:
-                wav = await fetch_bailian_speech(text, MAX_SPEECH_BYTES)
-            except (httpx.HTTPError, TimeoutError, ValueError):
-                raise HTTPException(503, "定制语音暂时不可用。") from None
-        else:
-            raise HTTPException(503, "定制语音暂时不可用。")
+
+    if selection.segment is None:
+        if gate.locked():
+            raise HTTPException(429, "定制语音正在为其他访客生成。")
+        segments = [f"{text} {guide}" if guide else text]
+    else:
+        segments = split_speech_segments(text, guide)
+        if selection.segment >= len(segments):
+            raise HTTPException(404, "语音分段不存在。")
+
+    def ensure_segment(idx: int | None) -> asyncio.Task:
+        key = (selection.version, selection.selection, idx)
+        existing = session.speech_tasks.get(key)
+        if existing is not None and not existing.cancelled():
+            if not existing.done() or existing.exception() is None:
+                return existing
+        index = 0 if idx is None else idx
+        task = asyncio.create_task(_synthesize_speech(
+            segments[index], gate, trim_leading=index > 0, trim_trailing=index < len(segments) - 1,
+        ))
+        session.speech_tasks[key] = task
+        session.track(task)
+
+        def discard_uncached(done):
+            failed = done.cancelled() or done.exception() is not None
+            if (idx is None or failed) and session.speech_tasks.get(key) is done:
+                del session.speech_tasks[key]
+
+        task.add_done_callback(discard_uncached)
+        return task
+
+    primary = ensure_segment(selection.segment)
+    # Pre-warm subsequent segments concurrently while segment 0 synthesizes & plays.
+    if selection.segment == 0 and len(segments) > 1:
+        for nxt in range(1, len(segments)):
+            ensure_segment(nxt)
+
+    try:
+        wav = await asyncio.shield(primary)
+    except asyncio.CancelledError:
+        if not asyncio.current_task().cancelling() and session.run is not run:
+            raise stale() from None
+        raise
+    except HTTPException:
+        if session.run is not run:
+            raise stale() from None
+        raise
+    except Exception:
+        if session.run is not run:
+            raise stale() from None
+        raise HTTPException(503, "定制语音暂时不可用。") from None
     if session.run is not run:
         raise stale()
-    return Response(wav, media_type="audio/wav")
+    if selection.segment is None:
+        return Response(wav, media_type="audio/wav")
+    headers = {
+        "X-PointAtlas-Speech-Segments": str(len(segments)),
+        "X-PointAtlas-Speech-Index": str(selection.segment),
+        "X-PointAtlas-Speech-Chars": str(len(segments[selection.segment])),
+    }
+    return Response(wav, media_type="audio/wav", headers=headers)
+
+
+@router.post("/asr")
+async def transcribe_voice(request: Request, session: Session = Depends(current_session)):
+    if not remote_asr_enabled():
+        raise HTTPException(404)
+    stamp = session.version, session.selection
+    async with request.form(max_files=1, max_fields=0) as form:
+        audio = form.get("audio")
+        if not isinstance(audio, UploadFile):
+            raise HTTPException(422, "请先录一段语音再发送。")
+        raw = await audio.read(MAX_ASR_BYTES + 1)
+        declared = audio.content_type or ""
+    if not raw or len(raw) > MAX_ASR_BYTES:
+        raise HTTPException(413 if raw else 422, "语音太长或为空，请说 15 秒以内的话。")
+    gate = request.app.state.remote_asr
+    if session.closed or stamp != (session.version, session.selection):
+        raise stale()
+    if gate.locked() or session.asr_task is not None:
+        raise HTTPException(429, "语音识别正在忙，稍等一下再说吧。")
+    async with gate:
+        task = asyncio.create_task(transcribe_bailian_asr(raw, declared))
+        session.asr_task = task
+        session.track(task)
+
+        async def cancel_on_disconnect():
+            while (await request.receive())["type"] != "http.disconnect":
+                pass
+            task.cancel()
+
+        try:
+            async with create_task_group() as group:
+                group.start_soon(cancel_on_disconnect)
+                try:
+                    result, = await asyncio.gather(task, return_exceptions=True)
+                finally:
+                    group.cancel_scope.cancel()
+        finally:
+            session.asr_task = None
+    if isinstance(result, asyncio.CancelledError) or session.closed or stamp != (session.version, session.selection):
+        raise stale()
+    if isinstance(result, ValueError):
+        raise HTTPException(422, "这段语音没能读懂，可以靠近麦克风再说一次。")
+    if isinstance(result, (AsrUnavailable, httpx.HTTPError, TimeoutError)):
+        raise HTTPException(503, "语音识别暂时不可用，可以直接打字提问。")
+    if isinstance(result, BaseException):
+        raise result
+    return result
+
+
+@router.get("/memory")
+async def get_memory(session: Session = Depends(current_session)):
+    return {
+        "memory": session.memory.to_public_dict(),
+        "welcome": session.memory.welcome_for_new_photo(),
+    }
+
+
+@router.post("/memory")
+async def sync_memory(body: MemorySync, session: Session = Depends(current_session)):
+    if body.reset:
+        session.memory_generation += 1
+        session.memory.reset()
+        session.first_tellings.clear()
+        session.explanation = None
+        session.last_status = session.last_question = ""
+    else:
+        if body.long_term is not None or body.persona is not None:
+            session.memory.load_client_state({
+                **({"long_term": body.long_term} if body.long_term is not None else {}),
+                **({"persona": body.persona} if body.persona is not None else {}),
+            })
+            if body.persona is not None:
+                session.first_tellings.clear()
+        if body.override_style is not None or body.override_pace is not None:
+            session.memory.persona.apply_overrides(
+                override_style=body.override_style,
+                override_pace=body.override_pace,
+            )
+            session.first_tellings.clear()
+    return {
+        "memory": session.memory.to_public_dict(),
+        "welcome": session.memory.welcome_for_new_photo(),
+    }
 
 
 @router.post("/stop")

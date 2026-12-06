@@ -65,8 +65,16 @@ def check_vision():
         if point_vision.point_name_available("deepseek"):
             return "ok", "DeepSeek 服务端 API Key 已设置"
         return "fail", "DeepSeek 需要 POINTATLAS_DEEPSEEK_API_KEY 或 DEEPSEEK_API_KEY"
+    if provider in {"qwen", "bailian"}:
+        if point_vision.point_name_available("qwen"):
+            try:
+                point_vision._cloud_vision_config("qwen")
+            except point_vision.PointNameUnavailable:
+                return "fail", "Qwen 视觉服务端凭证或工作空间配置无效"
+            return "ok", "阿里云百炼 Qwen 视觉服务 API Key 已设置"
+        return "fail", "Qwen 视觉需要 POINTATLAS_QWEN_VISION_API_KEY 或 POINTATLAS_BAILIAN_TTS_API_KEY"
     if provider != "local":
-        return "fail", "POINTATLAS_VISION_PROVIDER 须为 local 或 deepseek"
+        return "fail", "POINTATLAS_VISION_PROVIDER 须为 local、qwen 或 deepseek"
 
     model = point_vision.MODEL_DIR
     problems = [f"{model.name}/{name} 缺失、为空或无法读取" for name in ("language.gguf", "vision.gguf")
@@ -100,8 +108,6 @@ def check_zhihu_cli():
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
             if probe.returncode == 0:
                 return "ok", "知乎 CLI 可执行，版本检测成功"
-            if probe.returncode != 2:
-                break
     except subprocess.TimeoutExpired:
         return "warn", "知乎 CLI 已找到，版本检测超时"
     except OSError:

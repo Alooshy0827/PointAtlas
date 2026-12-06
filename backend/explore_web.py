@@ -5,15 +5,22 @@ from io import BytesIO
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse
 
+from backend.explore_asr import MAX_ASR_BYTES, remote_asr_enabled
 from backend.explore_routes import MAX_FILE_BYTES, Sessions, remote_speech_enabled, router
 from backend.explore_speech import speech_provider
 
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
-ASSETS = frozenset({"explore.css", "explore.js", "sample-ticket.png",
-                    "sample-cat.png", "sample-coffee.png", "sample-astronaut.png",
-                    "kanshan-front.png", "kanshan-side.png", "kanshan-profile.png"})
+ASSETS = frozenset({
+    "explore.css", "explore.js",
+    "sample-ticket.png", "sample-cat.png", "sample-coffee.png", "sample-astronaut.png",
+    "kanshan-front.png", "kanshan-side.png", "kanshan-profile.png",
+    "kanshan-line-front.png", "kanshan-line-side.png", "kanshan-line-profile.png",
+    "ZCOOLKuaiLe-Regular.ttf",
+    "mascot3d.js", "three.module.min.js", "three-LICENSE.txt",
+})
 
 
 class RequestLimits:
@@ -24,8 +31,14 @@ class RequestLimits:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or scope["method"] != "POST":
             return await self.app(scope, receive, send)
-        is_upload = scope["path"] == "/api/explore/image"
-        limit = MAX_FILE_BYTES + 32 * 1024 if is_upload else 8 * 1024
+        if scope["path"] == "/api/explore/image":
+            limit = MAX_FILE_BYTES + 32 * 1024
+        elif scope["path"] == "/api/explore/asr":
+            limit = MAX_ASR_BYTES + 32 * 1024
+        elif scope["path"] == "/api/explore/memory":
+            limit = 16 * 1024
+        else:
+            limit = 8 * 1024
         headers = dict(scope["headers"])
         try:
             declared = int(headers.get(b"content-length", b"0"))
@@ -89,9 +102,20 @@ def create_app(*, model_lifespan=nullcontext):
                   lifespan=lifespan)
     app.state.sessions = Sessions()
     app.state.decoders = asyncio.Semaphore(2)
-    app.state.remote_speech = asyncio.Semaphore(1)
+    app.state.remote_speech = asyncio.Semaphore(4)
+    app.state.remote_asr = asyncio.Semaphore(4)
     app.add_middleware(RequestLimits)
     app.include_router(router)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(_request, exc):
+        # Keep the validation detail structure without echoing input or contexts
+        # that can contain user text, non-finite numbers, or unpaired surrogates.
+        return JSONResponse({"detail": [
+            {"type": error["type"], "msg": error["msg"],
+             "loc": error["loc"][:-1] if error["type"] == "extra_forbidden" else error["loc"]}
+            for error in exc.errors()
+        ]}, status_code=422)
 
     @app.middleware("http")
     async def private_responses(request, call_next):
@@ -104,19 +128,33 @@ def create_app(*, model_lifespan=nullcontext):
     @app.get("/")
     async def explore_page():
         from backend.agents.point_vision import point_name_provider
-        cloud_vision = point_name_provider() == "deepseek"
+        from backend.agents.zhida_narrator import qwen_followup_available
+        vision_provider = point_name_provider()
+        cloud_vision = vision_provider in {"deepseek", "qwen"}
         custom_voice = remote_speech_enabled()
-        if not (cloud_vision or custom_voice):
+        custom_asr = remote_asr_enabled()
+        cloud_followup = qwen_followup_available()
+        if not (cloud_vision or custom_voice or custom_asr or cloud_followup):
             return FileResponse(FRONTEND / "explore.html", media_type="text/html")
         page = (FRONTEND / "explore.html").read_text(encoding="utf-8")
-        if cloud_vision:
+        if vision_provider == "deepseek":
             notice = "<p>本页使用 DeepSeek 识图。点选需要模型识别的细节时，会向它发送整图缩略图和所点位置的局部图。</p>"
             page = page.replace("<!-- vision-provider-notice -->", notice)
+        elif vision_provider == "qwen":
+            notice = "<p>本页使用阿里云百炼 Qwen 识图。点选需要模型识别的细节时，会向它发送整图缩略图和所点位置的局部图。</p>"
+            page = page.replace("<!-- vision-provider-notice -->", notice)
+        notices = []
         if custom_voice:
             page = page.replace('id="read-aloud"', 'id="read-aloud" data-remote-tts="true"', 1)
             if speech_provider() == "bailian":
-                notice = "<p>开启朗读时，讲解文字将发送给阿里云百炼生成语音。</p>"
-                page = page.replace("<!-- speech-provider-notice -->", notice)
+                notices.append("<p>开启朗读时，讲解文字将发送给阿里云百炼生成语音。</p>")
+        if custom_asr:
+            page = page.replace('id="mic"', 'id="mic" data-remote-asr="true"', 1)
+            notices.append("<p>使用语音提问时，录音将发送给阿里云百炼识别。请避开姓名、住址和联系方式。</p>")
+        if cloud_followup:
+            notices.append("<p>生成追问回复和互动引导时，经过筛查的提问和近期对话文字可能发送给阿里云百炼。</p>")
+        if notices:
+            page = page.replace("<!-- speech-provider-notice -->", "\n".join(notices))
         return HTMLResponse(page)
 
     @app.get("/assets/{name}")

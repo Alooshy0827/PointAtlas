@@ -5,7 +5,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const scriptPath = path.join(__dirname, "../../frontend/assets/explore.js");
-const {imageArea, imagePoint, safeSourceUrl, imageError, makeClock, parseSseEvents} = require(scriptPath);
+const {imageArea, imagePoint, safeSourceUrl, imageError, makeClock, parseSseEvents, encodeWav16k} = require(scriptPath);
 
 test("触屏缩放、滚动后的原图坐标与上下左右留白", () => {
   const box = {left: 20, top: -40, width: 300, height: 300};
@@ -73,8 +73,13 @@ function deferred() {
 
 const flush = () => new Promise(done => setImmediate(done));
 const jsonResponse = (data, status = 200) => ({ok: status < 300, status, json: async () => data});
+const photo = (name = "photo.png") => {
+  const file = new Blob(["user image"], {type: "image/png"});
+  file.name = name;
+  return file;
+};
 
-async function openDemo({stream, customSpeech, Audio, createElement = element, globals = {}} = {}) {
+async function openDemo({stream, customSpeech, Audio, createElement = element, globals = {}, upload = true} = {}) {
   const elements = new Map();
   const get = id => {
     if (!elements.has(id)) elements.set(id, element());
@@ -89,9 +94,6 @@ async function openDemo({stream, customSpeech, Audio, createElement = element, g
   if (customSpeech) get("read-aloud").setAttribute("data-remote-tts", "true");
   const fetch = async (url, options = {}) => {
     requests.push(url);
-    if (/^\/assets\/sample-(ticket|cat|coffee|astronaut)\.png$/.test(url)) {
-      return {ok: true, blob: async () => new Blob([url], {type: "image/png"})};
-    }
     if (url.endsWith("/session")) return jsonResponse({token: "private-test-session", version: 0});
     assert.equal(options.headers.Authorization, "Bearer private-test-session");
     if (url.endsWith("/image")) {
@@ -117,56 +119,23 @@ async function openDemo({stream, customSpeech, Audio, createElement = element, g
     ...(stream ? {TextDecoder, ReadableStream} : {}), ...globals
   });
   await flush();
+  const choose = name => {
+    const input = get("upload");
+    input.files = [photo(name)];
+    input.fire("change");
+  };
+  // 页面不再自带示范图：测试里先替用户选一张图，再开始点选。
+  if (upload) {
+    choose();
+    await flush();
+  }
   const clickPoint = (x, y) => get("surface").fire("click", {detail: 1, clientX: x, clientY: y});
-  return {get, points, uploads, stops, clickPoint, speech, files, requests};
+  return {get, points, uploads, stops, clickPoint, speech, files, requests, choose};
 }
 
-test("定制语音失败时读当前讲解，换点后忽略迟到的语音", async () => {
-  const attempts = [];
-  const players = [];
-  class Audio {
-    constructor() { players.push(this); }
-    async play() { this.playing = true; }
-    pause() { this.playing = false; }
-  }
-  const {get, clickPoint, points, speech} = await openDemo({Audio, customSpeech(body, options) {
-    const pending = deferred();
-    attempts.push({body, signal: options.signal, respond: pending.resolve});
-    return pending.promise;
-  }});
-  get("read-aloud").fire("click");
-  async function answer(x, text) {
-    clickPoint(x, 40);
-    await flush();
-    points.at(-1).resolve({status: "ok", detail: "杯子", mode: "science", text, sources: []});
-    await flush();
-  }
-  await answer(60, "第一段讲解。");
-  assert.deepEqual(Object.keys(attempts[0].body).sort(), ["selection", "version"]);
-  attempts[0].respond(jsonResponse({}, 503));
-  await flush();
-  assert.equal(speech.current.text, "第一段讲解。");
-
-  await answer(80, "第二段讲解。");
-  await answer(100, "第三段讲解。");
-  assert.equal(attempts[1].signal.aborted, true);
-  const success = {ok: true, blob: async () => new Blob(["voice"], {type: "audio/wav"})};
-  attempts[1].respond(success);
-  await flush();
-  assert.equal(players.length, 0);
-  attempts[2].respond(success);
-  await flush();
-  assert.equal(players.length, 1);
-  assert.equal(players[0].playing, true);
-  get("stop").fire("click");
-  await flush();
-  assert.equal(players[0].playing, false);
-});
-
-test("点一下直接讲述，保留追问、朗读与原文出处", async () => {
+test("点一下直接讲述，保留追问与原文出处，不调用浏览器朗读", async () => {
   const {get, clickPoint, points, speech} = await openDemo();
   assert.equal(get("surface").disabled, false);
-  get("read-aloud").fire("click");
   clickPoint(60, 40);
   await flush();
   assert.equal(points[0].body.x, 0.3);
@@ -190,7 +159,7 @@ test("点一下直接讲述，保留追问、朗读与原文出处", async () =>
   assert.equal(rows[2].textContent, "作者 · 作者");
   assert.equal(rows[3].textContent, "原文线索 · 手里的纸票");
   assert.equal(rows[4].textContent, "这段讲述由知乎直答根据原文生成。");
-  assert.equal(speech.current.text, "作者讲起旧车票。");
+  assert.equal(speech.current, null);
   get("stop").fire("click");
   await flush();
   assert.equal(speech.current, null);
@@ -212,7 +181,6 @@ test("切图时取消追问、清掉标记和语音，迟到的响应不能覆�
   get("question-form").fire("submit");
   await flush();
   assert.equal(points[1].body.question, "以前是怎么用的？");
-  get("read-aloud").fire("click");
   const file = new Blob(["user image"], {type: "image/png"});
   file.name = "new.png";
   get("upload").files = [file];
@@ -347,18 +315,18 @@ test("无匹配后可以改名，断线重试保留改名意图，追问恢复�
 test("刘看山姿态随状态切换，并记录可回访的探索足迹与区域高亮", async () => {
   const {get, points, clickPoint} = await openDemo();
   assert.equal(get("guide")["data-mood"], "ready");
-  assert.equal(get("avatar")["data-pose"], "/assets/kanshan-front.png");
+  assert.equal(get("avatar")["data-pose"], "/assets/kanshan-line-front.png");
   clickPoint(50, 45);
   await flush();
   assert.equal(get("guide")["data-mood"], "looking");
-  assert.equal(get("avatar")["data-pose"], "/assets/kanshan-profile.png");
+  assert.equal(get("avatar")["data-pose"], "/assets/kanshan-line-profile.png");
   points[0].resolve({
     status: "ok", detail: "北京站", mode: "story", narration: "zhida",
     region: [0.15, 0.35, 0.25, 0.2], text: "作者讲起老站台。", sources: []
   });
   await flush();
   assert.equal(get("guide")["data-mood"], "story");
-  assert.equal(get("avatar")["data-pose"], "/assets/kanshan-front.png");
+  assert.equal(get("avatar")["data-pose"], "/assets/kanshan-line-front.png");
   assert.equal(get("region-box").hidden, false);
   assert.equal(get("region-tag").textContent, "北京站");
   assert.equal(get("trail-list").children.length, 1);
@@ -368,7 +336,7 @@ test("刘看山姿态随状态切换，并记录可回访的探索足迹与区�
   points[1].resolve({status: "unclear", detail: "", text: "这里还没看清。"});
   await flush();
   assert.equal(get("guide")["data-mood"], "curious");
-  assert.equal(get("avatar")["data-pose"], "/assets/kanshan-side.png");
+  assert.equal(get("avatar")["data-pose"], "/assets/kanshan-line-side.png");
   assert.equal(get("region-box").hidden, true);
   // Click the recorded footprint chip to jump back to "北京站"
   get("trail-list").children[0].fire("click");
@@ -442,11 +410,11 @@ test("SSE 每一阶段即时呈现，跨字节解码，直到 result 才记入�
   assert.equal(get("reply-heading").textContent, "谈胡须");
   assert.match(get("kanshan-whisper").textContent, /作者甲/);
   assert.equal(get("photo-pins").children.length, 0);
-  assert.equal(get("save-note").hidden, true);
+  assert.equal(get("save-note").disabled, true);
   call.emit("result", {...call.body, ...finding("胡须")});
   await flush();
   assert.equal(get("reply").textContent, "胡须的讲述");
-  assert.equal(get("save-note").hidden, false);
+  assert.equal(get("save-note").disabled, false);
   assert.equal(get("guide")["data-busy"], "false");
   assert.equal(points.length, 0);
 });
@@ -498,7 +466,7 @@ test("SSE 中途 409、503 可重试，结果仍须通过版本和点位校验",
     await flush();
     assert.equal(get("reply").textContent, "服务提示 " + status);
     assert.equal(get("retry").hidden, false);
-    assert.equal(get("save-note").hidden, true);
+    assert.equal(get("save-note").disabled, true);
     get("retry").fire("click");
     await flush();
     assert.ok(calls[index + 1].body.selection > calls[index].body.selection);
@@ -513,7 +481,7 @@ test("SSE 中途 409、503 可重试，结果仍须通过版本和点位校验",
 
 test("切点和换图使晚到的 SSE 进度、结果与 401 全部失效", async () => {
   const {calls, stream} = controlledStreams();
-  const {get, uploads, clickPoint} = await openDemo({stream});
+  const {get, uploads, clickPoint, choose} = await openDemo({stream});
   clickPoint(20, 40);
   await flush();
   clickPoint(170, 40);
@@ -525,7 +493,7 @@ test("切点和换图使晚到的 SSE 进度、结果与 401 全部失效", asyn
   await flush();
   assert.equal(get("region-tag").textContent, "新细节");
   assert.equal(get("photo-pins").children.length, 0);
-  get("sample-cat").fire("click");
+  choose("next.png");
   calls[1].emit("error", {status: 401, detail: "过期"});
   await flush();
   assert.deepEqual(uploads, [1, 2]);
@@ -534,16 +502,16 @@ test("切点和换图使晚到的 SSE 进度、结果与 401 全部失效", asyn
   assert.equal(get("retry").hidden, true);
 });
 
-test("SSE 401 原点恢复所选样图，断流重试复用原选择", async () => {
+test("SSE 401 恢复当前图片，断流重试复用原选择", async () => {
   const {calls, stream} = controlledStreams();
-  const {get, files, clickPoint} = await openDemo({stream});
-  get("sample-coffee").fire("click");
+  const {get, files, clickPoint, choose} = await openDemo({stream});
+  choose("next.png");
   await flush();
   clickPoint(80, 40);
   await flush();
   calls[0].emit("error", {status: 401, detail: "过期"});
   await flush();
-  assert.deepEqual(files.map(f => f.name), ["sample-ticket.png", "sample-coffee.png", "sample-coffee.png"]);
+  assert.deepEqual(files.map(f => f.name), ["photo.png", "next.png", "next.png"]);
   assert.equal(calls[1].body.version, 3);
   assert.equal(calls[1].body.x, 0.4);
   calls[1].close();
@@ -557,42 +525,25 @@ test("SSE 401 原点恢复所选样图，断流重试复用原选择", async () 
   assert.equal(get("reply-heading").textContent, "杯沿");
 });
 
-test("四张样图分别上传对应文件，自定义图取消高亮，恢复上次所选示例", async () => {
-  const {get, files, uploads} = await openDemo();
-  const ids = ["ticket", "cat", "coffee", "astronaut"];
-  function checkSelected(selected) {
-    for (const id of ids) {
-      assert.equal(get("sample-" + id)["aria-pressed"], String(id === selected));
-      assert.equal(get("sample-" + id)["data-active"], String(id === selected));
-    }
-  }
-  const prompts = new Set();
-  for (const id of ids) {
-    if (id !== "ticket") {
-      get("sample-" + id).fire("click");
-      await flush();
-    }
-    checkSelected(id);
-    assert.equal(get("subject").src, "/assets/sample-" + id + ".png");
-    assert.equal(files.at(-1).name, "sample-" + id + ".png");
-    assert.equal(await files.at(-1).text(), get("subject").src);
-    assert.ok(get("subject").alt.length > 5);
-    prompts.add(get("reply").textContent);
-  }
-  assert.equal(prompts.size, 4);
-  const uploaded = new Blob(["我的图片"], {type: "image/png"});
-  uploaded.name = "私家照片.png";
-  get("upload").files = [uploaded];
-  get("upload").fire("change");
+test("不再带任何示范图：没摄像头时只有空状态提示，选一张图才开始探索", async () => {
+  const {get, files, uploads, requests, points, clickPoint, choose} = await openDemo({upload: false});
+  assert.equal(get("empty").hidden, false);
+  assert.equal(get("subject").src, undefined);
+  assert.equal(get("surface").disabled, true);
+  assert.equal(uploads.length, 0);
+  assert.ok(!requests.some(url => url.includes("sample-")));
+  choose("我的照片.png");
   await flush();
-  checkSelected(null);
-  assert.equal(files.at(-1).name, "私家照片.png");
-  assert.equal(get("sample").hidden, false);
-  get("sample").fire("click");
+  assert.equal(get("empty").hidden, true);
+  assert.equal(get("subject").src.startsWith("blob:"), true);
+  assert.equal(get("subject").alt, "你选来探索的图片");
+  assert.deepEqual(files.map(f => f.name), ["我的照片.png"]);
+  assert.deepEqual(uploads, [1]);
+  assert.equal(get("surface").disabled, false);
+  assert.match(get("reply").textContent, /好奇/);
+  clickPoint(100, 50);
   await flush();
-  checkSelected("astronaut");
-  assert.equal(files.at(-1).name, "sample-astronaut.png");
-  assert.deepEqual(uploads, [1, 2, 3, 4, 5, 6]);
+  assert.equal(points[0].body.x, .5);
 });
 
 test("图钉依据实际图像含留白定位，缩放后重排，点击可回访并按细节去重", async () => {
@@ -637,24 +588,24 @@ test("图钉依据实际图像含留白定位，缩放后重排，点击可回�
 });
 
 test("仅成功发现显示保存按钮，最多保留六条，换图清空编号与足迹", async () => {
-  const {get, points, clickPoint} = await openDemo();
-  assert.equal(get("save-note").hidden, true);
+  const {get, points, clickPoint, choose} = await openDemo();
+  assert.equal(get("save-note").disabled, true);
   clickPoint(10, 20);
   await flush();
   points[0].resolve({status: "no_match", detail: "杯沿", text: "没有找到出处。"});
   await flush();
-  assert.equal(get("save-note").hidden, true);
+  assert.equal(get("save-note").disabled, true);
   for (let i = 1; i <= 7; i++) {
     clickPoint(20 * i, 30);
     await flush();
     points[i].resolve(finding("细节" + i));
     await flush();
-    assert.equal(get("save-note").hidden, false);
+    assert.equal(get("save-note").disabled, false);
   }
   assert.deepEqual(get("photo-pins").children.map(pin => pin.textContent), ["1", "2", "3", "4", "5", "6"]);
   assert.deepEqual(get("trail-list").children.map(chip => chip.textContent), ["细节7", "细节6", "细节5", "细节4", "细节3", "细节2"]);
-  get("sample-cat").fire("click");
-  assert.equal(get("save-note").hidden, true);
+  choose("next.png");
+  assert.equal(get("save-note").disabled, true);
   assert.equal(get("photo-pins").children.length, 0);
   assert.equal(get("trail-list").children.length, 0);
 });
@@ -688,50 +639,77 @@ test("手动改名取代原点的旧图钉，换点后仍用孩子纠正的名�
   assert.equal(pins.children.length, 2);
 });
 
-test("悬浮看山在静止时释放动画帧，指针、滚动和拖动仍可唤醒", async () => {
-  const frames = [];
+test("刘看山小窗可点按打招呼、可拖到别处，飘动开关切换状态", async () => {
   const control = element();
-  const window = Object.assign(control, {
-    innerWidth: 1280, innerHeight: 800,
-    requestAnimationFrame: cb => frames.push(cb)
-  });
+  const window = Object.assign(control, {innerWidth: 1280, innerHeight: 800});
   const {get} = await openDemo({globals: {window}});
-  const styles = {};
-  get("avatar").style.setProperty = (key, value) => { styles[key] = value; };
-  let now = 1000;
-  function settle() {
-    for (let i = 0; i < 200 && frames.length; i++) {
-      const cb = frames.shift();
-      now += 16;
-      cb(now);
-    }
-    assert.equal(frames.length, 0);
-  }
-  settle();
-  control.fire("pointermove", {pointerType: "mouse", clientX: 320, clientY: 250});
-  assert.equal(frames.length, 1);
-  control.fire("pointermove", {pointerType: "mouse", clientX: 375, clientY: 265});
-  assert.equal(frames.length, 1);
-  settle();
-  assert.notEqual(styles["--dx"], "0.0px");
-  control.fire("scroll");
-  assert.equal(frames.length, 1);
-  settle();
+  assert.equal(get("avatar")["data-float"], "true");
+  assert.equal(get("float-toggle").textContent, "飘动");
+  // 待命时停靠在灵动岛右上角
+  assert.equal(get("avatar")["data-away"], "false");
+  assert.equal(get("avatar").style.transform, "translate(98px, -76px)");
+  get("kanshan-body").fire("click");
+  assert.equal(get("avatar")["data-hop"], "true");
+  assert.match(get("kanshan-whisper").textContent, /点一下画面/);
   get("kanshan-body").fire("pointerdown", {button: 0, clientX: 230, clientY: 200});
+  control.fire("pointermove", {pointerType: "mouse", clientX: 234, clientY: 203});
+  assert.notEqual(get("avatar")["data-dragging"], "true");
   control.fire("pointermove", {pointerType: "mouse", clientX: 290, clientY: 260});
-  settle();
   assert.equal(get("avatar")["data-dragging"], "true");
+  assert.equal(get("avatar").style.transform, "translate(60px, 60px)");
+  assert.equal(get("avatar")["data-away"], "true");
+  assert.equal(get("avatar")["data-facing"], "right");
   control.fire("pointerup");
-  settle();
   assert.equal(get("avatar")["data-dragging"], "false");
+  assert.match(get("kanshan-whisper").textContent, /飘在这儿/);
   get("float-toggle").fire("click");
-  settle();
-  assert.equal(styles["--dx"], "0.0px");
-  assert.equal(styles["--bank"], "0.00deg");
+  assert.equal(get("avatar")["data-float"], "false");
+  assert.equal(get("float-toggle").textContent, "安静");
+});
+
+test("刘看山：点选时从岛里跑到点击处，讲完跑回岛里", async () => {
+  const control = element();
+  const window = Object.assign(control, {innerWidth: 1280, innerHeight: 800});
+  const queue = [];
+  const timers = {
+    setTimeout: (fn, ms) => { queue.push({fn, ms}); return queue.length; },
+    clearTimeout: id => { if (id) queue[id - 1] = null; },
+    drain() { for (let i = 0; i < 20 && queue.length; i++) for (const item of queue.splice(0)) item?.fn(); }
+  };
+  const {get, points, clickPoint} = await openDemo({
+    globals: {window, setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout}
+  });
+  const docked = get("avatar").style.transform;
+  assert.equal(docked, "translate(98px, -76px)");
+  clickPoint(60, 40);
+  await flush();
+  // 岛挡着点击处时让到岛的外侧；朝向跑来的方向
+  assert.equal(get("avatar")["data-away"], "true");
+  assert.equal(get("avatar")["data-moving"], "true");
+  assert.equal(get("avatar")["data-facing"], "right");
+  assert.equal(get("avatar").style.transform, "translate(212px, 64px)");
+  // 岛让开以后回到点击处旁边
+  get("island").getBoundingClientRect = () => ({left: 0, top: 400, width: 200, height: 100});
+  control.fire("resize");
+  assert.equal(get("avatar").style.transform, "translate(84px, 64px)");
+  assert.equal(get("avatar")["data-facing"], "left");
+  // 岛又展开过来：再让到外侧
+  get("island").getBoundingClientRect = () => ({left: 0, top: 0, width: 200, height: 100});
+  control.fire("resize");
+  assert.equal(get("avatar").style.transform, "translate(212px, 64px)");
+  points[0].resolve(finding("杯沿", "讲完就回去。"));
+  await flush();
+  assert.equal(get("avatar")["data-speaking"], "true");
+  timers.drain();
+  // 讲完：跑回岛里停靠
+  assert.equal(get("avatar")["data-away"], "false");
+  assert.equal(get("avatar")["data-facing"], "left");
+  assert.equal(get("avatar").style.transform, docked);
+  assert.equal(get("avatar")["data-moving"], "false");
 });
 
 test("同细节追问保留此前讲述、问句、回复与署名，限四条，改名、切点及换图清空", async () => {
-  const {get, points, clickPoint} = await openDemo();
+  const {get, points, clickPoint, choose} = await openDemo();
   const thread = get("qa-thread");
   const ask = async (message, data) => {
     get("question").value = message;
@@ -768,7 +746,7 @@ test("同细节追问保留此前讲述、问句、回复与署名，限四条�
   await flush();
   await ask("怎么用？", finding("杯碟"));
   assert.equal(thread.children.length, 2);
-  get("sample-coffee").fire("click");
+  choose("next.png");
   assert.equal(thread.hidden, true);
   assert.equal(thread.children.length, 0);
 });
@@ -826,6 +804,448 @@ test("无 Canvas 导出能力时保留手记并提示，保存不会发起请求
   const before = requests.length;
   get("save-note").fire("click");
   assert.match(get("upload-error").textContent, /暂不支持保存 PNG 手记/);
-  assert.equal(get("save-note").hidden, false);
+  assert.equal(get("save-note").disabled, false);
   assert.equal(requests.length, before);
+});
+
+test("灵动岛：首屏标题 → 进度卡 → 小气泡 → 讲稿纸，新指一处先收成进度卡，换图回到空态", async () => {
+  const queue = [];
+  const timers = {
+    setTimeout: (fn, ms) => { queue.push({fn, ms}); return queue.length; },
+    clearTimeout: id => { if (id) queue[id - 1] = null; },
+    drain() { for (let i = 0; i < 20 && queue.length; i++) for (const item of queue.splice(0)) item?.fn(); }
+  };
+  const {get, points, clickPoint, choose} = await openDemo({globals: {setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout}});
+  assert.equal(get("island")["data-state"], "intro");
+  assert.equal(get("guide")["data-empty"], "true");
+  assert.equal(get("guide")["data-open"], "false");
+  clickPoint(60, 40);
+  await flush();
+  assert.equal(get("island")["data-state"], "busy");
+  points[0].resolve(finding("杯沿"));
+  await flush();
+  // 先弹两行小气泡
+  assert.equal(get("island")["data-state"], "bubble");
+  assert.equal(get("guide")["data-empty"], "false");
+  assert.equal(get("guide")["data-open"], "false");
+  assert.equal(get("peek-title").textContent, "杯沿");
+  assert.equal(get("peek-sub").textContent, "知乎 · 亲历故事");
+  assert.equal(get("peek-text").textContent, "杯沿的讲述");
+  assert.equal(get("peek-more").textContent, "展开");
+  assert.equal(get("avatar")["data-speaking"], "true");
+  // 停两秒自动展开成讲稿纸
+  timers.drain();
+  assert.equal(get("island")["data-state"], "sheet");
+  assert.equal(get("guide")["data-open"], "true");
+  assert.equal(get("drawer-handle")["aria-expanded"], "true");
+  assert.equal(get("peek-more").textContent, "收起");
+  // 点把手：在小气泡与讲稿纸之间切换
+  get("drawer-handle").fire("click");
+  assert.equal(get("island")["data-state"], "bubble");
+  assert.equal(get("guide")["data-open"], "false");
+  assert.equal(get("drawer-handle")["aria-expanded"], "false");
+  get("drawer-handle").fire("click");
+  assert.equal(get("island")["data-state"], "sheet");
+  // 新指一处：先收成进度卡，让画面露出来
+  clickPoint(120, 40);
+  await flush();
+  assert.equal(get("island")["data-state"], "busy");
+  points[1].resolve(finding("杯碟"));
+  await flush();
+  assert.equal(get("island")["data-state"], "bubble");
+  // 换图：清空讲述，首屏标题不再回来
+  choose("next.png");
+  assert.equal(get("guide")["data-empty"], "true");
+  await flush();
+  assert.equal(get("island")["data-state"], "idle");
+});
+
+test("实时摄像头下点选先冻结当前帧并上传，同一帧再点不重复抓帧，回到实时只能靠显式入口", async () => {
+  const frames = [];
+  const stopped = [];
+  const createElement = tag => {
+    const node = element();
+    if (tag === "canvas") {
+      node.getContext = type => type === "2d" && {drawImage() {}};
+      node.toBlob = (done, type) => { frames.push(type); done(new Blob(["frame"], {type: "image/jpeg"})); };
+    }
+    return node;
+  };
+  const stream = {getTracks: () => [{stop() { stopped.push(true); }}]};
+  const navigator = {mediaDevices: {getUserMedia: async () => stream}};
+  const {get, points, uploads, files, clickPoint} = await openDemo({createElement, globals: {navigator, File}, upload: false});
+  const cam = get("cam");
+  cam.videoWidth = 200;
+  cam.videoHeight = 100;
+  assert.equal(get("call")["data-mode"], "camera");
+  assert.equal(get("call")["data-frozen"], "false");
+  assert.equal(get("photo")["data-show"], "cam");
+  assert.equal(get("surface").disabled, false);
+  assert.equal(get("resume-live").hidden, true);
+  assert.equal(get("frozen-badge").hidden, true);
+  clickPoint(60, 40);
+  await flush();
+  assert.equal(frames.length, 1);
+  assert.deepEqual(uploads, [1]);
+  assert.equal(files.at(-1).name, "camera.jpg");
+  assert.equal(get("call")["data-frozen"], "true");
+  assert.equal(get("photo")["data-show"], "still");
+  assert.equal(get("resume-live").hidden, false);
+  assert.equal(get("frozen-badge").hidden, false);
+  assert.equal(points[0].body.version, 1);
+  assert.equal(points[0].body.x, 0.3);
+  points[0].resolve(finding("杯沿"));
+  await flush();
+  assert.equal(get("island")["data-state"], "bubble");
+  clickPoint(100, 40);
+  await flush();
+  assert.equal(frames.length, 1);
+  assert.deepEqual(uploads, [1]);
+  assert.equal(points[1].body.version, 1);
+  assert.equal(get("island")["data-state"], "busy");
+  points[1].resolve(finding("杯碟"));
+  await flush();
+  assert.equal(get("island")["data-state"], "bubble");
+  assert.match(get("stage-hint").textContent, /回到实时/);
+  // 岛在「小气泡 ↔ 讲稿纸」之间变形只是收起讲述，不偷偷恢复镜头；回到实时只能点显式入口。
+  get("drawer-handle").fire("click");
+  assert.equal(get("island")["data-state"], "sheet");
+  assert.equal(get("call")["data-frozen"], "true");
+  get("drawer-handle").fire("click");
+  assert.equal(get("island")["data-state"], "bubble");
+  assert.equal(get("call")["data-frozen"], "true");
+  assert.equal(get("photo")["data-show"], "still");
+  assert.equal(get("resume-live").hidden, false);
+  get("resume-live").fire("click");
+  assert.equal(get("call")["data-frozen"], "false");
+  assert.equal(get("photo")["data-show"], "cam");
+  assert.equal(get("surface").disabled, false);
+  assert.equal(get("resume-live").hidden, true);
+  assert.equal(get("frozen-badge").hidden, true);
+  assert.equal(get("island")["data-state"], "idle");
+  assert.equal(stopped.length, 0);
+});
+
+test("摄像头被拒时显示空状态并给出提示", async () => {
+  const navigator = {mediaDevices: {getUserMedia: async () => { throw new Error("denied"); }}};
+  const {get} = await openDemo({globals: {navigator}, upload: false});
+  assert.equal(get("call")["data-mode"], "still");
+  assert.equal(get("call")["data-frozen"], "false");
+  assert.match(get("upload-error").textContent, /摄像头没打开/);
+  assert.equal(get("empty").hidden, false);
+  assert.equal(get("surface").disabled, true);
+});
+
+test("岛面一级只剩讲述与图标：控制条是图标按钮，提示行只在需要动手时出现，圈选处被岛挡住时画面自动上移", async () => {
+  const {get, points, clickPoint, choose} = await openDemo();
+  // 控制条是图标按钮：靠 aria-label / title 说明，不在按钮里写文字。
+  assert.equal(get("btn-flip")["aria-label"], "拍实物");
+  assert.equal(get("btn-flip").title, "拍实物");
+  assert.equal(get("read-aloud")["aria-label"], "仅文字");
+  assert.equal(get("read-aloud").disabled, true);
+  // 平时不显示提示行，也不需要它。
+  assert.equal(get("note").hidden, true);
+  assert.equal(get("photo").style.top, "0px");
+  clickPoint(60, 40);
+  await flush();
+  assert.equal(get("island")["data-state"], "busy");
+  assert.equal(get("note").hidden, true);
+  // 测试桩里岛顶在 0、点在 y=0.4（底边 0.44）：画面上移 68px，让点选处露在岛上方 24px 之外。
+  assert.equal(get("photo").style.top, "-68px");
+  // 结果回来后圈选框更低（底边 0.3+0.2=0.5）：继续上移到 74px，但画面底边不会移到岛顶之上。
+  points[0].resolve({...finding("杯沿"), region: [0.2, 0.3, 0.25, 0.2]});
+  await flush();
+  assert.equal(get("photo").style.top, "-74px");
+  // 换图后没有圈选处，画面回位。
+  choose("next.png");
+  await flush();
+  assert.equal(get("photo").style.top, "0px");
+});
+
+test("没有 WebGL 时刘看山保留线稿：3D 模块不加载，情绪与动作仍走线稿姿态", async () => {
+  const {get, points, clickPoint} = await openDemo();
+  const avatar = get("avatar");
+  assert.notEqual(avatar["data-mascot"], "3d");
+  assert.match(avatar["data-pose"], /kanshan-line-front\.png$/);
+  clickPoint(60, 40);
+  await flush();
+  // 跑到点击处、凑近细看
+  assert.equal(avatar["data-away"], "true");
+  assert.equal(avatar["data-moving"], "true");
+  assert.equal(avatar["data-mood"], "looking");
+  assert.match(avatar["data-pose"], /kanshan-line-profile\.png$/);
+  points[0].resolve(finding("票孔"));
+  await flush();
+  assert.equal(avatar["data-mood"], "story");
+  assert.match(avatar["data-pose"], /kanshan-line-front\.png$/);
+  assert.equal(avatar["data-speaking"], "true");
+  assert.notEqual(avatar["data-mascot"], "3d");
+});
+
+test("全程只用定制 TTS（永不回退浏览器朗读），换点后忽略迟到的语音", async () => {
+  const attempts = [];
+  const players = [];
+  class Audio {
+    constructor() { players.push(this); }
+    async play() { this.playing = true; }
+    pause() { this.playing = false; }
+  }
+  const {get, clickPoint, points, speech} = await openDemo({Audio, customSpeech(body, options) {
+    const pending = deferred();
+    attempts.push({body, signal: options.signal, respond: pending.resolve});
+    return pending.promise;
+  }});
+  assert.equal(get("read-aloud")["aria-pressed"], "true");
+  assert.equal(get("read-aloud")["aria-label"], "关声音");
+  async function answer(x, text, status = "ok") {
+    clickPoint(x, 40);
+    await flush();
+    points.at(-1).resolve({status, detail: "杯子", mode: "science", text, sources: []});
+    await flush();
+  }
+  await answer(60, "第一段讲解。");
+  assert.equal(get("avatar")["data-speaking"], "false");
+  assert.deepEqual(Object.keys(attempts[0].body).sort(), ["selection", "version"]);
+  attempts[0].respond(jsonResponse({}, 503));
+  await flush();
+  assert.equal(speech.current, null);
+  assert.match(get("speech-status").textContent, /暂时不可用/);
+
+  await answer(80, "光线有点暗。", "unclear");
+  await answer(100, "第三段讲解。");
+  assert.equal(attempts[1].signal.aborted, true);
+  const success = {ok: true, blob: async () => new Blob(["voice"], {type: "audio/wav"})};
+  attempts[1].respond(success);
+  await flush();
+  assert.equal(players.length, 0);
+  attempts[2].respond(success);
+  await flush();
+  assert.equal(players.length, 1);
+  assert.equal(players[0].playing, true);
+  assert.equal(get("avatar")["data-speaking"], "true");
+  get("stop").fire("click");
+  await flush();
+  assert.equal(players[0].playing, false);
+});
+
+test("儿童引导语、多条追问芯片与拍暗重拍入口按状态展示", async () => {
+  const {get, points, clickPoint, speech} = await openDemo();
+  clickPoint(60, 40);
+  await flush();
+  points[0].resolve({
+    status: "ok", detail: "勺子", mode: "story", text: "作者写过咖啡勺的用法。",
+    guide: "真有意思吧！要不要再瞧瞧旁边的咖啡杯？",
+    followups: ["它有什么用？", "它为什么长这样？", "再多讲一点吧"],
+    sources: []
+  });
+  await flush();
+  assert.equal(get("guide-nudge").hidden, false);
+  assert.equal(get("guide-nudge").textContent, "真有意思吧！要不要再瞧瞧旁边的咖啡杯？");
+  assert.deepEqual(get("options").children.map(b => b.textContent), ["它有什么用？", "它为什么长这样？", "再多讲一点吧"]);
+  assert.equal(get("retake-photo").hidden, true);
+  assert.equal(speech.current, null);
+
+  clickPoint(120, 50);
+  await flush();
+  points[1].resolve({
+    status: "unclear", photo_quality: "dark", text: "这里光线有点暗，看山眯起眼睛也没看清。",
+    guide: "要不要挪到亮一点的地方，再重新拍一张给我看？"
+  });
+  await flush();
+  assert.equal(get("reply-heading").textContent, "光线有点暗");
+  assert.equal(get("guide-nudge").hidden, false);
+  assert.equal(get("retake-photo").hidden, false);
+});
+
+test("16kHz 单声道 WAV 编码器与养成记忆面板可正确工作并支持清空 localStorage", async () => {
+  const input = [new Float32Array(480).fill(0.25), new Float32Array(480).fill(-0.25)];
+  const blob = encodeWav16k(input, 48000);
+  const bytes = Buffer.from(await blob.arrayBuffer());
+  assert.equal(bytes.subarray(0, 4).toString("ascii"), "RIFF");
+  assert.equal(bytes.subarray(8, 12).toString("ascii"), "WAVE");
+  assert.equal(bytes.readUInt32LE(24), 16000);
+  assert.equal(bytes.length, 44 + 320 * 2);
+
+  const store = new Map();
+  const localStorage = {
+    getItem: k => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: k => store.delete(k)
+  };
+  const {get, points, clickPoint} = await openDemo({
+    globals: {window: {localStorage, addEventListener() {}}}
+  });
+  clickPoint(60, 40);
+  await flush();
+  points[0].resolve({
+    status: "ok", detail: "勺子", mode: "science", text: "咖啡勺用来搅匀油脂。",
+    memory: {
+      photo_items: ["勺子"], photo_turns: 1,
+      long_term: [{summary: "一起观察了向日葵，还聊到了「为什么向着太阳」。"}],
+      persona: {title: "理性小百科", total_turns: 3, science_ratio: 80, override_style: "science", override_pace: "active", trait_note: "更偏爱清晰理性的原理与用途讲解。"}
+    },
+    sources: []
+  });
+  await flush();
+  assert.equal(get("persona-title").textContent, "理性小百科");
+  assert.equal(get("memory-toggle").textContent, "理性小百科 · 1");
+  assert.equal(get("memory-list").children.length, 1);
+  assert.ok(store.size > 0);
+  get("btn-memory").fire("click");
+  assert.equal(get("memory-panel").hidden, false);
+  get("memory-clear").fire("click");
+  await flush();
+  assert.equal(store.size, 0);
+});
+
+test("先大后小：首次识别大物体时渲染局部细节下钻按钮，点击直接切换该细节", async () => {
+  const {get, points, clickPoint} = await openDemo();
+  clickPoint(55, 50);
+  await flush();
+  points[0].resolve({
+    status: "ok", detail: "饮料瓶", mode: "science",
+    text: "饮料瓶大多用轻巧结实的 PET 塑料吹塑而成。",
+    guide: "我们先认识了整个「饮料瓶」！你刚才点在上面的「图案」附近，点下面就能接着看「图案」。",
+    sub_detail: "图案",
+    sub_detail_query: "饮料瓶的图案",
+    followups: ["它有什么用？"],
+    sources: []
+  });
+  await flush();
+  const options = get("options").children;
+  assert.equal(options[0].textContent, "看看上面的「图案」");
+  assert.equal(options[1].textContent, "它有什么用？");
+  options[0].fire("click");
+  await flush();
+  assert.equal(points.length, 2);
+  assert.equal(points[1].body.rename, true);
+  assert.equal(points[1].body.question, "饮料瓶的图案");
+});
+
+test("正文中不重复显示知乎作者前缀以与语音逐字同步，来源卡片保留完整署名", async () => {
+  const {get, points, clickPoint} = await openDemo();
+  clickPoint(50, 50);
+  await flush();
+  points[0].resolve({
+    status: "ok", detail: "饮料瓶", mode: "science", narration: "qwen",
+    text: "结合知乎作者快马财媒的解释来说，生产饮料瓶的核心材料是聚酯塑料。",
+    sources: [{url: "https://zhuanlan.zhihu.com/p/88", title: "饮料瓶材料", author: "快马财媒", evidence: "PET"}]
+  });
+  await flush();
+  assert.equal(get("reply").textContent, "生产饮料瓶的核心材料是聚酯塑料。");
+  assert.equal(get("source-credit").textContent, "知乎原文 · 快马财媒");
+});
+
+test("长文本超过阈值时分段请求语音并预取后续段无缝续播", async () => {
+  const calls = [];
+  const players = [];
+  class Audio {
+    constructor() { players.push(this); }
+    async play() { this.playing = true; }
+    pause() { this.playing = false; }
+  }
+  const {get, clickPoint, points} = await openDemo({Audio, customSpeech(body) {
+    calls.push(body);
+    return Promise.resolve({
+      ok: true,
+      headers: {get: k => (k.toLowerCase() === "x-pointatlas-speech-segments" ? "2" : "40")},
+      blob: async () => new Blob(["seg-" + body.segment], {type: "audio/wav"})
+    });
+  }});
+  clickPoint(50, 50);
+  await flush();
+  points[0].resolve({
+    status: "ok", detail: "苹果", mode: "science",
+    text: "这是苹果，它是一种又脆又甜的常见水果，咬一口汁水满满。苹果是营养很全面的水果之一，富含水分、维生素以及多种微量元素，可以补充每天所需。",
+    guide: "你更喜欢吃红苹果还是青苹果呀？",
+    sources: []
+  });
+  await flush();
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].segment, 0);
+  assert.equal(calls[1].segment, 1);
+  assert.equal(players.length, 2);
+  assert.equal(players[0].playing, true);
+  assert.equal(players[1].playing, undefined);
+  // Segment 0 ends -> seamlessly plays preloaded segment 1
+  players[0].onended();
+  await flush();
+  assert.equal(players[1].playing, true);
+  assert.equal(get("avatar")["data-speaking"], "true");
+  players[1].onended();
+  await flush();
+  assert.equal(get("avatar")["data-speaking"], "false");
+});
+
+test("后续语音段播放拒绝不会卡死播放态，且正文中的「创作者」不被误改", async () => {
+  const players = [];
+  class Audio {
+    constructor() { players.push(this); }
+    async play() {
+      if (players.indexOf(this) === 1) throw new Error("decode failed");
+      this.playing = true;
+    }
+    pause() { this.playing = false; }
+  }
+  const {get, clickPoint, points} = await openDemo({Audio, customSpeech(body) {
+    return Promise.resolve({
+      ok: true,
+      headers: {get: k => (k.toLowerCase() === "x-pointatlas-speech-segments" ? "2" : "40")},
+      blob: async () => new Blob(["seg-" + body.segment], {type: "audio/wav"})
+    });
+  }});
+  clickPoint(50, 50);
+  await flush();
+  points[0].resolve({
+    status: "ok", detail: "打字机", mode: "science", narration: "zhida",
+    text: "这是打字机。知乎作者阿禾这样解释。创作者先画出了草图，再把它一点点打磨成能敲出清晰字母的机械结构。",
+    guide: "你想看看哪一部分？",
+    sources: [{url: "https://zhuanlan.zhihu.com/p/77", title: "打字机", author: "阿禾", evidence: "草图"}]
+  });
+  await flush();
+  assert.match(get("reply").textContent, /创作者先画出了草图/);
+  assert.doesNotMatch(get("reply").textContent, /创有位朋友/);
+  assert.equal(get("avatar")["data-speaking"], "true");
+  players[0].onended();
+  await flush();
+  assert.equal(get("avatar")["data-speaking"], "false");
+});
+
+test("方案 A：支持语音时默认收起打字框，点击键盘按钮或改名称展开，提交后自动收起", async () => {
+  const {get, clickPoint, points} = await openDemo({globals: {window: {SpeechRecognition: function SpeechRecognition() {}, addEventListener() {}}}});
+  assert.equal(get("mic").hidden, false);
+  assert.equal(get("typing-toggle").hidden, false);
+  assert.equal(get("question-form")["data-collapsed"], "true");
+  clickPoint(48, 52);
+  await flush();
+  points[0].resolve({
+    status: "ok", detail: "屋脊兽", mode: "science", narration: "zhida",
+    text: "这是屋脊兽，常立在古建筑屋檐正脊上。",
+    guide: "你猜古人为什么选它守在屋顶？",
+    sources: [{url: "https://zhuanlan.zhihu.com/p/88", title: "什么是中国屋脊兽？", author: "艺旅文化", evidence: "屋脊兽"}]
+  });
+  await flush();
+  assert.equal(get("guide-actions").hidden, true);
+  assert.equal(get("name-detail").hidden, false);
+  assert.equal(get("question-form")["data-collapsed"], "true");
+
+  // 点击右侧「打字」切换按钮展开输入框
+  get("typing-toggle").fire("click");
+  assert.equal(get("question-form")["data-collapsed"], "false");
+  assert.equal(get("typing-toggle")["aria-pressed"], "true");
+
+  // 再次点击收起
+  get("typing-toggle").fire("click");
+  assert.equal(get("question-form")["data-collapsed"], "true");
+
+  // 点击顶部「改名称」自动展开输入框并进入改名态
+  get("name-detail").fire("click");
+  assert.equal(get("question-form")["data-collapsed"], "false");
+  assert.equal(get("question-form")["data-editing-name"], "true");
+
+  // 提交后自动收起
+  get("question").value = "螭吻";
+  get("question-form").fire("submit");
+  await flush();
+  assert.equal(get("question-form")["data-collapsed"], "true");
 });

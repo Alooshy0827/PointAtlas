@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -101,6 +102,48 @@ class SinglePointNameTests(unittest.IsolatedAsyncioTestCase):
                 await vision.point_name(self.photo, float("nan"), .4)
             images.assert_not_called()
             client.assert_not_called()
+
+    async def test_invalid_qwen_workspace_is_rejected_before_image_upload(self):
+        env = {"POINTATLAS_QWEN_VISION_API_KEY": "unit-test-key",
+               "POINTATLAS_QWEN_VISION_WORKSPACE": "invalid/workspace"}
+        with patch.dict(os.environ, env), patch.object(vision, "_views") as images, patch.object(
+                vision.httpx, "AsyncClient") as client:
+            for call in (vision.point_name, vision.point_hierarchy):
+                with self.assertRaises(vision.PointNameUnavailable):
+                    await call(self.photo, .5, .5, provider="qwen")
+            self.assertIsNone(await vision.scene_profile(self.photo, provider="qwen"))
+            images.assert_not_called()
+            client.assert_not_called()
+
+    async def test_scene_profile_rejects_overlong_subject_before_sanitization(self):
+        self.reply(json.dumps({"subject": "咖啡杯" + " " * 25 + "姓名：样例", "context": []}))
+        self.assertIsNone(await vision.scene_profile(self.photo, provider="local"))
+
+    async def test_cancel_during_crop_waits_for_image_reader_and_skips_provider(self):
+        loop = asyncio.get_running_loop()
+        entered, cancel_delivered = asyncio.Event(), asyncio.Event()
+        release = threading.Event()
+
+        def crop(path, *args):
+            loop.call_soon_threadsafe(entered.set)
+            if not release.wait(3):
+                raise TimeoutError("test crop")
+            return None, []
+
+        with patch.object(vision, "_point_message", side_effect=crop), patch.object(
+                vision.httpx, "AsyncClient") as provider:
+            worker = asyncio.create_task(vision.point_name(self.photo, .5, .5))
+            try:
+                await asyncio.wait_for(entered.wait(), 2)
+                worker.cancel()
+                loop.call_soon(cancel_delivered.set)
+                await cancel_delivered.wait()
+                self.assertFalse(worker.done())
+            finally:
+                release.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await asyncio.wait_for(worker, 2)
+            provider.assert_not_called()
 
     async def test_cloud_timeout_makes_one_request_and_exposes_no_provider_detail(self):
         os.environ["DEEPSEEK_API_KEY"] = "unit-test-dummy"

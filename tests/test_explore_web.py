@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import asyncio
 import json
 import os
+import struct
 import threading
 from types import SimpleNamespace
 import unittest
@@ -15,6 +16,7 @@ from PIL import Image
 
 from backend.agents import point_vision
 from backend.explore_routes import MAX_FILE_BYTES, Sessions, prepare_frame
+from backend.explore_speech import _trim_pcm_silence, split_speech_segments
 from backend.explore_web import create_app
 
 
@@ -32,6 +34,28 @@ BAILIAN_TEST_ENV = {
 
 
 class ExploreWebTests(unittest.IsolatedAsyncioTestCase):
+    def test_split_speech_preserves_quotes_punctuation_and_spaces(self):
+        script = "这是一种日常用来观察深空也可以用来观察月亮的天文望远镜，你认出来了吗？！”"
+        script += " 它在英语里叫 optical telescope。\n镜筒里的镜片可以汇集光线，再把远处的图像放大。"
+        segments = split_speech_segments(script)
+        self.assertGreater(len(segments), 1)
+        self.assertTrue(segments[0].endswith("？！”"))
+        self.assertEqual(" ".join(" ".join(segments).split()), " ".join(script.split()))
+
+    def test_pcm_segment_join_preserves_samples_and_has_300ms_pause(self):
+        voice = struct.pack("<h", 1500) * 800
+        first = _trim_pcm_silence(voice, trim_trailing=True)
+        second = _trim_pcm_silence(voice, trim_leading=True)
+        self.assertEqual(first, voice + b"\0\0" * 5280)
+        self.assertEqual(second, b"\0\0" * 1920 + voice)
+        self.assertEqual(_trim_pcm_silence(b"\0\0" * 800, trim_trailing=True), b"\0\0" * 800)
+
+    def test_voice_does_not_rewrite_factual_role_names(self):
+        from backend.explore_routes import _strip_author_for_speech
+        self.assertEqual(_strip_author_for_speech(
+            "知乎作者阿禾这样解释。创作者先画出了草图。", {"sources": [{"author": "阿禾"}]}),
+            "创作者先画出了草图。")
+
     async def test_model_released_during_asgi_shutdown(self):
         events = []
 
@@ -203,6 +227,106 @@ class ExploreWebTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((response.status_code, response.json()["detail"]),
                                  (503, "定制语音暂时不可用。"))
                 self.assertEqual(len(requests), expected)
+
+    async def test_bailian_wav_limit_includes_added_join_padding(self):
+        from backend.explore_speech import fetch_bailian_speech
+
+        def upstream(request):
+            if request.method == "POST":
+                return Response(200, json={"output": {"finish_reason": "stop",
+                    "audio": {"url": "https://test.oss-cn-beijing.aliyuncs.com/sample.pcm"}}})
+            return Response(200, content=struct.pack("<h", 1500) * 800)
+
+        with patch.dict(os.environ, BAILIAN_TEST_ENV), patch(
+            "backend.explore_speech.httpx.AsyncClient",
+            side_effect=lambda **options: AsyncClient(transport=MockTransport(upstream), **options),
+        ):
+            with self.assertRaisesRegex(ValueError, "WAV exceeds"):
+                await fetch_bailian_speech("望远镜", 1700, trim_trailing=True)
+
+    async def test_stop_cancels_segmented_and_legacy_speech_and_returns_conflict(self):
+        for mode in ({"segment": 0}, {}):
+            with self.subTest(mode=mode):
+                stamp = self.completed_speech_answer()
+                entered, cancelled = asyncio.Event(), asyncio.Event()
+
+                async def synthesize(_text):
+                    entered.set()
+                    try:
+                        await asyncio.Future()
+                    finally:
+                        cancelled.set()
+
+                with patch.dict(os.environ, {"POINTATLAS_REMOTE_TTS": "1", "POINTATLAS_TTS_PROVIDER": "loopback"}), patch(
+                        "backend.explore_routes.fetch_remote_speech", side_effect=synthesize):
+                    speech = asyncio.create_task(self.client.post(
+                        "/api/explore/speech", headers=self.auth, json={**stamp, **mode}))
+                    await asyncio.wait_for(entered.wait(), 2)
+                    stopped = await self.client.post("/api/explore/stop", headers=self.auth,
+                                                     json={**stamp, "selection": 2})
+                    self.assertEqual(stopped.status_code, 200)
+                    self.assertEqual((await asyncio.wait_for(speech, 2)).status_code, 409)
+                    self.assertTrue(cancelled.is_set())
+                self.assertFalse(self.app.state.sessions.workers)
+
+    async def test_failed_prefetch_is_observed_removed_and_retried(self):
+        stamp = self.completed_speech_answer()
+        session = self.app.state.sessions.lookup(self.auth["Authorization"])
+        first = "这是一个用来观察星空的天文望远镜，镜筒里装有好几片光学镜片。"
+        tail = "第二段里讲的是天文望远镜怎样汇集远处来的光线，以便看到更多细节。"
+        session.run.result.return_value["text"] = first + tail + tail
+        calls = []
+
+        async def synthesize(text):
+            calls.append(text)
+            if text.startswith("第二段") and sum(s.startswith("第二段") for s in calls) == 1:
+                raise RuntimeError("unexpected prefetch failure")
+            return b"RIFFdone"
+
+        with patch.dict(os.environ, {"POINTATLAS_REMOTE_TTS": "1", "POINTATLAS_TTS_PROVIDER": "loopback"}), patch(
+                "backend.explore_routes.fetch_remote_speech", side_effect=synthesize):
+            base = await self.client.post("/api/explore/speech", headers=self.auth, json={**stamp, "segment": 0})
+            self.assertEqual(base.status_code, 200)
+            await asyncio.gather(*session.workers, return_exceptions=True)
+            self.assertNotIn((1, 1, 1), session.speech_tasks)
+            retry = await self.client.post("/api/explore/speech", headers=self.auth, json={**stamp, "segment": 1})
+            self.assertEqual(retry.status_code, 200)
+        self.assertEqual(sum(s.startswith("第二段") for s in calls), 2)
+
+    async def test_expired_session_drops_in_flight_image_decode(self):
+        session = self.app.state.sessions.lookup(self.auth["Authorization"])
+        entered, release = asyncio.Event(), threading.Event()
+        loop = asyncio.get_running_loop()
+
+        def decode(raw, previous):
+            loop.call_soon_threadsafe(entered.set)
+            if not release.wait(3):
+                raise TimeoutError("test decoder")
+            return prepare_frame(raw, previous)
+
+        with patch("backend.explore_routes.prepare_frame", side_effect=decode), patch(
+                "backend.explore_routes.Session.warm_scene") as warm_scene:
+            pending = asyncio.create_task(self.upload(png()))
+            try:
+                await asyncio.wait_for(entered.wait(), 2)
+                self.assertTrue(self.app.state.sessions.workers)
+                session.touched -= self.app.state.sessions.ttl + 1
+                self.app.state.sessions.expire()
+            finally:
+                release.set()
+            self.assertEqual((await asyncio.wait_for(pending, 2)).status_code, 401)
+            self.assertIsNone(session.frame)
+            warm_scene.assert_not_called()
+
+    async def test_validation_keeps_error_shape_without_echoing_nonfinite_or_user_input(self):
+        response = await self.client.post(
+            "/api/explore/point", headers={**self.auth, "content-type": "application/json"},
+            content=b'{"version":1,"selection":1,"x":NaN,"y":0.5,"request_id":"a","private-value":true}')
+        self.assertEqual(response.status_code, 422)
+        errors = response.json()["detail"]
+        self.assertIn(["body", "x"], [error["loc"] for error in errors])
+        self.assertNotIn("private-value", response.text)
+        self.assertTrue(all(set(error) == {"type", "loc", "msg"} for error in errors))
 
     async def test_private_frame_and_token(self):
         raw = png()

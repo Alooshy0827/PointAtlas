@@ -5,9 +5,17 @@ from inspect import isawaitable
 import re
 
 from ..explore_timing import timed
-from .content_safety import check_text
-from .source_match import PERSONAL, match_source, plan_search
-from .zhida_narrator import ZhidaInsufficient, ZhidaUnavailable, article_context, narrate, photo_attribution
+from .content_safety import check_text, contains_private_disclosure
+from .source_match import match_source, plan_search
+from .zhida_narrator import (
+    ZhidaInsufficient,
+    ZhidaUnavailable,
+    article_context,
+    narrate,
+    narrate_followup_qwen,
+    photo_attribution,
+    qwen_followup_available,
+)
 from .zhihu_search import search_posts, SearchUnavailable
 
 
@@ -17,7 +25,6 @@ def _observation(status, text, query=""):
 
 _ASK_SOURCE = re.compile(r"出处|谁写的|谁说的|哪个帖|原文|哪篇|谁的回答|哪位作者|(?:刚才那段|这段|这句话|这个说法|这个故事|这些知识|你说的)(?:话|故事|知识)?(?:是)?从哪(?:儿|里)?来|^(?:来源|从哪(?:儿|里)?来)[啊呢呀吗？?。 ]*$")
 _ASK_MORE = re.compile(r"再(?:说|讲)(?:一[点些]|一个)|继续|还有|然后呢|多(?:讲|说)?一点")
-_PRIVATE_DISCLOSURE = re.compile(r"我叫|我的名字|我住在|我家住|我是.{0,12}(?:年级|班的|同学)|(?:就读|上学|来自).{0,12}(?:学校|小学|中学|幼儿园)|我的(?:班级|学校|地址|电话|邮箱|姓名|微信)")
 
 
 async def _progress(callback, event, data):
@@ -27,11 +34,29 @@ async def _progress(callback, event, data):
             await pending
 
 
-async def _narrate_source(kind, source, label, query, question, previous_text, on_progress=None):
+async def _narrate_source(kind, source, label, query, question, previous_text, on_progress=None, *,
+                          persona_style="balanced", emotion="", live_capture=False):
     # The model can supply only the spoken script. Citations always come from
     # the matched search hit, including when narration degrades to an excerpt.
     await _progress(on_progress, "matched", {"author": source.get("author", ""),
                                              "title": source.get("title", ""), "kind": kind})
+    if question and qwen_followup_available():
+        try:
+            with timed("narration"):
+                text, dynamic_guide = await narrate_followup_qwen(
+                    kind=kind, source=source, label=label, question=question,
+                    previous_text=previous_text, persona_style=persona_style, emotion=emotion,
+                    live_capture=live_capture, return_guide=True,
+                )
+            if text and check_text(text, age=7).action == "pass":
+                out = {"status": "matched", "kind": kind, "text": text, "source": source,
+                       "query": query, "narration": "qwen"}
+                if dynamic_guide:
+                    out["guide"] = dynamic_guide
+                return out
+        except ZhidaUnavailable:
+            # Seamless fallback to Zhida official narrator if Qwen text is unavailable.
+            pass
     try:
         with timed("narration"):
             text = await narrate(kind=kind, source=source, label=label, question=question,
@@ -50,13 +75,15 @@ async def _narrate_source(kind, source, label, query, question, previous_text, o
             "query": query, "narration": narration}
 
 
-async def explain_detail(detail: dict, question: str = "", on_progress=None) -> dict:
+async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
+                         preferred_kind: str = "", photo_context: str = "") -> dict:
+    preferred_kind = preferred_kind or detail.get("preferred_kind", "")
+    photo_context = photo_context or detail.get("photo_context", "")
     label = detail.get("label")
     if detail.get("private_text") or detail.get("status") != "recognized" or not label:
         return _observation("no_match", "先指一处你想了解的细节吧。")
     question = question.strip()
-    if question and (check_text(question, stage="input").action != "pass" or
-                     PERSONAL.search(question) or _PRIVATE_DISCLOSURE.search(question)):
+    if question and (contains_private_disclosure(question) or check_text(question, stage="input").action != "pass"):
         return _observation("no_match", "我们只聊眼前这个物品吧。你想了解它的哪一处？")
 
     previous = detail.get("previous_explanation") or {}
@@ -73,13 +100,23 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None) -> 
         return _observation("no_match", "只凭这个细节，我还找不到合适的帖子。你可以指指旁边。")
 
     previous_text = previous.get("text", "")
+    if question and photo_context:
+        if previous_text and photo_context not in previous_text:
+            previous_text = f"{photo_context}\n上轮完整答复：{previous_text[:220]}"
+        elif not previous_text:
+            previous_text = photo_context[:520]
     previous_kind = previous.get("kind")
     needs_more = question and _ASK_MORE.search(question)
+    persona_style = detail.get("persona_style", preferred_kind or "balanced")
+    emotion = detail.get("emotion", "")
+    live_capture = bool(detail.get("live_capture", False))
     if (previous_source and question and not needs_more
             and (not focus or previous_kind == "story" or focus[0] != "经历")):
         try:
             return await _narrate_source(previous_kind, previous_source, label, previous.get("query", query),
-                                         question, previous_text, on_progress)
+                                         question, previous_text, on_progress,
+                                         persona_style=persona_style, emotion=emotion,
+                                         live_capture=live_capture)
         except ZhidaInsufficient as refusal:
             # Reference resolution can reuse the same article. When that excerpt
             # cannot answer the question, search for a different piece of evidence.
@@ -109,14 +146,17 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None) -> 
             except SearchUnavailable:
                 return _observation("unavailable", "我暂时连不上知乎。过一会儿可以再试一次。", query)
             match = match_source(items, detail, anchors, focus, old_passage,
-                                 refused=refused, use_scene_context=use_scene)
+                                 refused=refused, use_scene_context=use_scene,
+                                 preferred_kind=preferred_kind)
         if not match:
             if focus and focus[0] != "经历":
                 break
             continue
         kind, source = match
         try:
-            return await _narrate_source(kind, source, label, query, question, previous_text, on_progress)
+            return await _narrate_source(kind, source, label, query, question, previous_text, on_progress,
+                                         persona_style=persona_style, emotion=emotion,
+                                         live_capture=live_capture)
         except ZhidaInsufficient as refusal:
             # The narrator also uses this exception for privacy and attribution
             # failures. An unspecified refusal can only retry a factual passage.
@@ -128,5 +168,6 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None) -> 
             if refusal.args == ("evidence_insufficient",):
                 refused = source
                 match = match_source(items, detail, anchors, focus, refused=source,
-                                     different_post=True, use_scene_context=use_scene)
+                                     different_post=True, use_scene_context=use_scene,
+                                     preferred_kind=preferred_kind)
     return _observation("no_match", "我找到的帖子还不足以解释你问的这一处。我们换个细节看看吧。", query)

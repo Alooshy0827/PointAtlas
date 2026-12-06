@@ -163,12 +163,21 @@ class DeployTests(unittest.TestCase):
             self.assertEqual(probe.call_args.kwargs[stream], subprocess.DEVNULL)
 
     def test_official_version_subcommand_is_accepted_after_usage_error(self):
-        with patch.object(subprocess, "run", side_effect=[
-            subprocess.CompletedProcess([], 2), subprocess.CompletedProcess([], 0),
-        ]) as probe:
-            status, _ = check_deploy.check_zhihu_cli()
-        self.assertEqual(status, "ok")
-        self.assertEqual([call.args[0][-1] for call in probe.call_args_list], ["--version", "version"])
+        for code in (1, 2):
+            with self.subTest(code=code), patch.object(subprocess, "run", side_effect=[
+                subprocess.CompletedProcess([], code), subprocess.CompletedProcess([], 0),
+            ]) as probe:
+                status, _ = check_deploy.check_zhihu_cli()
+                self.assertEqual(status, "ok")
+                self.assertEqual([call.args[0][-1] for call in probe.call_args_list], ["--version", "version"])
+
+    def test_qwen_preflight_reports_unusable_workspace_without_echoing_it(self):
+        with patch.dict(os.environ, {"POINTATLAS_VISION_PROVIDER": "qwen",
+                                    "POINTATLAS_QWEN_VISION_API_KEY": "fixture-only-key",
+                                    "POINTATLAS_QWEN_VISION_WORKSPACE": "fixture/private"}):
+            status, message = check_deploy.check_vision()
+        self.assertEqual(status, "fail")
+        self.assertNotIn("fixture/private", message)
 
 
 if __name__ == "__main__":

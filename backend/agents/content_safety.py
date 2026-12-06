@@ -210,6 +210,19 @@ def _normalize(text: str) -> str:
     return t
 
 
+_PRIVATE_DISCLOSURE = re.compile(
+    r"我(?:名叫|叫|姓|住在|家住)|我的(?:名字|班级|学校|地址|电话|邮箱|姓名|微信)|"
+    r"我是.{0,12}(?:年级|班的|同学)|(?:就读|上学|来自).{0,12}(?:学校|小学|中学|幼儿园)|"
+    r"[\w.+%-]+@[\w.-]+\.[a-z]{2,}|(?<!\d)(?:\d[ ()\-.]*){7,}\d|https?://|"
+    r"(?:姓名|电话|微信号|身份证|住址|班级|\b(?:name|e-?mail|phone|tel|address|contact))\s*[:=]"
+)
+
+
+def contains_private_disclosure(text: str) -> bool:
+    """Screen full exploration input before extracting nouns or shortening it."""
+    return bool(_PRIVATE_DISCLOSURE.search(_normalize(text)))
+
+
 def _compact(text: str) -> str:
     """去掉空白与标点，"色 情 / 色-情 / 色。情" 归一成同一个串。"""
     return re.sub(r"[\s\W_]+", "", text, flags=re.UNICODE)

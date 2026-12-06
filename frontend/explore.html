@@ -3,196 +3,242 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f8f5ed">
-  <title>指间万象 PointAtlas · 我的发现手记</title>
+  <meta name="theme-color" content="#e9e7e1">
+  <title>指间万象 · 知乎探索</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/assets/explore.css">
-  <script defer src="/assets/explore.js"></script>
 </head>
 <body>
-  <a class="skip" href="#workspace">跳到发现手记</a>
+<div class="call" id="call" data-mode="still" data-frozen="false" data-explored="false">
 
-  <header class="masthead">
-    <div class="mastbody">
-      <div class="wordmark">
-        <span class="brand-symbol" aria-hidden="true">
-          <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <rect width="36" height="36" rx="11" fill="#0066FF"/>
-            <path d="M10.5 24.5V14.2C10.5 11.4 11.7 9 13 9C14.1 9 15.2 10.7 16.1 12.2H19.9C20.8 10.7 21.9 9 23 9C24.3 9 25.5 11.4 25.5 14.2V24.5C25.5 26 24.2 27 22.4 27H13.6C11.8 27 10.5 26 10.5 24.5Z" fill="#FFFFFF"/>
-            <ellipse cx="18" cy="18.2" rx="3.4" ry="2.6" fill="#132238"/>
-            <circle cx="13.8" cy="16.4" r="1.15" fill="#132238"/>
-            <circle cx="22.2" cy="16.4" r="1.15" fill="#132238"/>
-            <circle cx="27.5" cy="9.5" r="2.2" fill="#FFB020"/>
-          </svg>
-        </span>
-        <span class="brand-text">
-          <span class="brand-name">指间万象 <span class="latin">PointAtlas</span></span>
-        </span>
-      </div>
-      <div class="season">
-        <span class="season-pill"><span class="zh">知乎</span><span>黑客松 S3</span></span>
-        <span class="track-pill">AI × 陪伴与交互</span>
+  <!-- 背景层：实时摄像头 / 冻结帧 / 你选的图，铺满全屏 -->
+  <main class="stage" id="stage" data-mood="ready" data-busy="false" data-zoomed="false">
+    <div class="photo" id="photo" data-show="still">
+      <video class="media" id="cam" playsinline muted aria-hidden="true"></video>
+      <img class="media" id="subject" alt="你选来探索的图片" draggable="false">
+      <button type="button" class="point-surface" id="surface" aria-label="点一下画面里让你好奇的地方"></button>
+      <span class="region-box" id="region-box" hidden><span class="region-tag" id="region-tag" hidden></span></span>
+      <span class="marker" id="marker" hidden></span>
+      <div class="photo-pins" id="photo-pins" hidden></div>
+    </div>
+    <!-- 没有摄像头、也没选图时的空状态 -->
+    <div class="empty" id="empty" hidden>
+      <strong>把镜头对准好奇的东西</strong>
+      <span>没摄像头？点相册或拍实物选一张图</span>
+      <div class="empty-samples" aria-label="快速体验示范图">
+        <button type="button" class="pill small" id="try-coffee">试试咖啡杯</button>
+        <button type="button" class="pill small" id="try-ticket">试试旧车票</button>
       </div>
     </div>
-  </header>
-
-  <main id="workspace">
-    <section class="hero" aria-label="探索引导">
-      <div class="hero-copy">
-        <h1>我的发现手记</h1>
-        <p>把好奇的地方指给刘看山，一起找找知乎上谁写过它。</p>
-        <!-- vision-provider-notice -->
-        <!-- speech-provider-notice -->
-      </div>
-    </section>
-
-    <div class="workbench">
-      <section class="board panel" aria-labelledby="board-title">
-        <div class="board-head">
-          <div class="board-title">
-            <span aria-hidden="true" class="icon focus-icon"></span>
-            <div>
-              <h2 id="board-title">我的观察图</h2>
-              <span class="board-sub">点图选细节，也可以用方向键和回车</span>
-            </div>
-          </div>
-          <div class="image-choices">
-            <label class="camera-choice" for="camera">
-              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3.5 6.8A1.8 1.8 0 0 1 5.3 5h1.4l1-1.5h4.6l1 1.5h1.4a1.8 1.8 0 0 1 1.8 1.8v7.4a1.8 1.8 0 0 1-1.8 1.8H5.3a1.8 1.8 0 0 1-1.8-1.8V6.8Z" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="10.4" r="2.7" stroke="currentColor" stroke-width="1.6"/></svg>
-              <span>拍实物</span>
-            </label>
-            <input type="file" class="file-input camera-input" id="camera" accept="image/*" capture="environment">
-            <label class="choose" for="upload">
-              <span aria-hidden="true" class="plus">＋</span>
-              <span>换张图片</span>
-            </label>
-            <input type="file" class="file-input" id="upload" accept="image/jpeg,image/png,image/webp">
-          </div>
-        </div>
-
-        <div id="sample-picker" role="group" aria-label="选择示范图片">
-          <button type="button" id="sample-ticket" data-sample="ticket" aria-pressed="true" data-active="true">示范车票</button>
-          <button type="button" id="sample-cat" data-sample="cat" aria-pressed="false" data-active="false">小猫</button>
-          <button type="button" id="sample-coffee" data-sample="coffee" aria-pressed="false" data-active="false">咖啡杯</button>
-          <button type="button" id="sample-astronaut" data-sample="astronaut" aria-pressed="false" data-active="false">宇航员</button>
-        </div>
-
-        <div class="board-stage" id="stage" data-mood="ready" data-busy="false" data-zoomed="false">
-          <div class="mat">
-            <div class="photo" id="photo">
-              <img src="/assets/sample-ticket.png" alt="探索示例：一张带有检票孔的车票" id="subject" draggable="false">
-              <span class="region-box" id="region-box" hidden aria-hidden="true">
-                <span class="region-tag" id="region-tag"></span>
-              </span>
-              <button type="button" class="point-surface" id="surface" aria-label="点一下图片细节开始探索" aria-describedby="read-tip"></button>
-              <span class="marker" id="marker" hidden aria-hidden="true"></span>
-              <div id="photo-pins" role="group" aria-label="图上的发现"></div>
-            </div>
-          </div>
-          <div class="stage-hint" id="stage-hint">点一下图上的细节</div>
-          <div class="drag-indicator" hidden id="drag-indicator">
-            <div class="drag-card">
-              <img src="/assets/kanshan-profile.png" alt="" aria-hidden="true">
-              <span>松开手，让看山瞧瞧这张新图</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="trail-bar" id="trail-bar" data-empty="sample">
-          <span class="trail-caption" id="trail-caption">试试点车票上的「北京站」</span>
-          <div class="trail-list" id="trail-list" role="list" aria-label="本次探索过的细节"></div>
-          <button type="button" id="save-note" hidden>保存手记</button>
-        </div>
-
-        <div class="board-foot">
-          <div class="file-name">
-            <span class="photo-icon" aria-hidden="true">
-              <svg viewBox="0 0 18 18" fill="none"><rect x="2.2" y="3.2" width="13.6" height="11.6" rx="2.5" stroke="currentColor" stroke-width="1.5"/><circle cx="6.4" cy="7.4" r="1.2" fill="currentColor"/><path d="M3.5 13l3.6-3.4 2.5 2.3 2.1-1.9 2.8 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </span>
-            <span id="file-name">示例 · 旧车票</span>
-          </div>
-          <div class="foot-actions">
-            <button class="link-button zoom-reset" type="button" id="full-view" hidden>看整张图</button>
-            <button class="link-button" type="button" id="sample" hidden>恢复示例</button>
-            <span class="formats" id="formats">支持拖拽 · JPG / PNG / WebP</span>
-          </div>
-        </div>
-        <p class="upload-error" id="upload-error" role="alert"></p>
-        <p class="sr" id="read-tip">可上传图片或把图片拖到探索台。使用方向键移动选择点，按回车开始探索。</p>
-      </section>
-
-      <section class="guide kanshan-realm" id="guide" data-mood="ready" data-busy="false" data-speaking="false" aria-labelledby="guide-name">
-        <div class="kanshan-sky-bar">
-          <div class="guide-identity">
-            <div class="guide-name">
-              <span class="online-dot" aria-hidden="true"></span>
-              <h2 id="guide-name">刘看山</h2>
-              <span class="voice-wave" id="voice-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-            </div>
-            <p id="guide-status">北极狐探索伙伴 · 等你指一指</p>
-          </div>
-          <div class="guide-toggles">
-            <button class="float-control" type="button" id="float-toggle" aria-pressed="true" title="开启或暂停刘看山飘动跟随">飘动</button>
-            <button class="speech-control" type="button" id="read-aloud" aria-pressed="false">朗读</button>
-          </div>
-        </div>
-
-        <div class="kanshan-stage" id="kanshan-stage">
-          <div class="floating-kanshan" id="avatar" data-mood="ready" data-busy="false" data-speaking="false" data-face="left" data-whisper-open="false" data-dragging="false" data-hop="false" data-peeking="false">
-            <div class="kanshan-whisper" id="kanshan-whisper" aria-hidden="true"></div>
-            <button type="button" class="kanshan-body" id="kanshan-body" aria-label="悬浮的刘看山，点击打招呼或拖动飘动" title="点我打招呼，或按住拖我一起飞">
-              <span class="kanshan-halo" aria-hidden="true"></span>
-              <span class="kanshan-orbit" aria-hidden="true"><i></i><i></i></span>
-              <span class="avatar-shadow" aria-hidden="true"></span>
-              <span class="mood-badge" id="mood-badge" aria-hidden="true"></span>
-              <img src="/assets/kanshan-front.png" alt="刘看山" id="kanshan" class="pose-img pose-front" draggable="false">
-              <img src="/assets/kanshan-profile.png" alt="" aria-hidden="true" class="pose-img pose-profile" draggable="false">
-              <img src="/assets/kanshan-side.png" alt="" aria-hidden="true" class="pose-img pose-side" draggable="false">
-            </button>
-          </div>
-        </div>
-
-        <div class="guide-body" id="guide-body">
-          <div class="guide-text" aria-live="polite" aria-atomic="true" id="guide-text">
-            <div class="reply-meta">
-              <div class="reply-label" id="reply-label">准备好了</div>
-              <span class="loading-bar" id="loading-bar" aria-hidden="true"><i></i><i></i><i></i></span>
-            </div>
-            <h3 id="reply-heading">你发现了什么？</h3>
-            <p id="reply">站名、圆孔、车票上的字，你对哪一处好奇？也可以换成自己的照片。</p>
-          </div>
-
-          <ol id="qa-thread" aria-label="这个细节的追问记录" hidden></ol>
-
-          <details class="source-box" id="source-box" hidden>
-            <summary>
-              <span class="source-entry">
-                <span id="source-credit"></span>
-                <span id="source-heading">查看知乎原文</span>
-              </span>
-            </summary>
-            <div id="sources"></div>
-          </details>
-
-          <div class="options" id="options"></div>
-          <div class="guide-actions">
-            <button class="action" id="zoom-detail" type="button" hidden>放大这里再指</button>
-            <button class="action" id="name-detail" type="button" hidden>改名称</button>
-            <button class="action" id="retry" type="button" hidden>再试一次</button>
-            <button class="action action-stop" id="stop" type="button" hidden>停止</button>
-          </div>
-
-          <p class="speech-status" role="status" id="speech-status"></p>
-        </div>
-
-        <form class="question" id="question-form" data-editing-name="false">
-          <label class="sr" for="question" id="question-label">关于这个细节，你还想问什么？</label>
-          <input id="question" maxlength="200" autocomplete="off" placeholder="指好后，还可以在这里问…" disabled>
-          <button type="submit" id="ask" aria-label="发送问题" disabled>↑</button>
-        </form>
-      </section>
-    </div>
-
-    <noscript>请启用 JavaScript 以使用图片点选和探索功能。</noscript>
+    <p class="drag-indicator" id="drag-indicator" hidden>松开手，换成这张图</p>
   </main>
+
+  <!-- 刘看山：待命时停靠在灵动岛右端，点选后跑到点击处 -->
+  <div class="pip" id="avatar" data-pose="/assets/kanshan-line-front.png" data-mood="ready" data-float="true"
+       data-speaking="false" data-busy="false" data-hop="false" data-dragging="false" data-whisper-open="false"
+       data-away="false" data-facing="right" data-moving="false">
+    <button type="button" class="kanshan-body" id="kanshan-body" aria-label="刘看山，点击打招呼或拖动小窗" title="点我打招呼，或按住拖我到别处">
+      <img src="/assets/kanshan-line-front.png" alt="刘看山" id="kanshan" class="pose-img" draggable="false">
+      <img src="/assets/kanshan-line-side.png" alt="" aria-hidden="true" class="pose-img pose-side" draggable="false">
+      <img src="/assets/kanshan-line-profile.png" alt="" aria-hidden="true" class="pose-img pose-profile" draggable="false">
+      <!-- 3D 刘看山：WebGL 可用时由 explore.js 接管，线稿自动隐藏 -->
+      <canvas id="kanshan-3d" class="mascot-3d" width="124" height="124" aria-hidden="true"></canvas>
+    </button>
+    <span class="wave" id="voice-wave" aria-hidden="true"><i></i><i></i><i></i></span>
+    <p class="whisper" id="kanshan-whisper" aria-hidden="true"></p>
+  </div>
+
+  <!-- 灵动岛：一级只留「讲述」和「一排图标」，其余都退到二级 -->
+  <section class="island" id="island" data-state="intro" aria-label="指间万象">
+    <div class="island-body" id="island-body">
+      <div class="island-inner">
+
+        <!-- 首屏：手写大标题（第一次点选后收起） -->
+        <section class="hero" id="hero">
+          <p class="hero-small">看到什么，就问什么</p>
+          <h1 class="hero-main">指间万象</h1>
+          <p class="hero-sub">把镜头对准好奇的东西，点一下，我讲给你听。</p>
+          <!-- vision-provider-notice -->
+          <!-- speech-provider-notice -->
+        </section>
+
+        <!-- 讲述（讲稿纸）：先小气泡，再展开 -->
+        <section class="guide" id="guide" data-mood="ready" data-busy="false" data-speaking="false" data-open="false"
+                 data-empty="true" aria-label="刘看山的讲述">
+          <div class="guide-head-bar" id="guide-head-bar">
+            <button type="button" class="guide-handle" id="drawer-handle" aria-expanded="false" aria-controls="sheet">
+              <span class="peek-head">
+                <span class="peek" id="peek-title">你发现了什么？</span>
+                <span class="peek-sub" id="peek-sub"></span>
+              </span>
+              <span class="peek-text" id="peek-text"></span>
+              <span class="peek-more" id="peek-more" aria-hidden="true">展开</span>
+            </button>
+            <button type="button" class="rename-link" id="name-detail" hidden>改名称</button>
+          </div>
+          <div class="sheet" id="sheet">
+            <div class="guide-text" id="guide-text">
+              <p class="reply-meta">
+                <span class="reply-label" id="reply-label">准备好了</span>
+                <span class="loading-bar" id="loading-bar" aria-hidden="true"><i></i></span>
+                <button type="button" class="chip stop" id="stop" hidden>停止</button>
+              </p>
+              <h2 class="reply-heading" id="reply-heading">你发现了什么？</h2>
+              <p class="reply" id="reply"></p>
+              <div class="nudge-card" id="guide-nudge-card">
+                <span class="nudge-avatar" aria-hidden="true">
+                  <img src="/assets/kanshan-line-front.png" alt="" draggable="false">
+                </span>
+                <div class="nudge-body">
+                  <span class="nudge-kicker" aria-hidden="true">看山想问</span>
+                  <p class="guide-nudge" id="guide-nudge" hidden></p>
+                </div>
+              </div>
+            </div>
+            <ol class="qa-thread" id="qa-thread" hidden></ol>
+            <details class="source-box" id="source-box" hidden>
+              <summary>
+                <span class="source-summary-copy">
+                  <span class="source-credit" id="source-credit"></span>
+                  <span class="source-heading" id="source-heading"></span>
+                </span>
+                <svg class="source-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </summary>
+              <div class="sources" id="sources"></div>
+            </details>
+            <div class="options" id="options"></div>
+            <div class="guide-actions" id="guide-actions" hidden>
+              <button type="button" class="pill small retake" id="retake-photo" hidden>换个角度重拍</button>
+              <button type="button" class="pill small" id="zoom-detail" hidden>放大这里再指</button>
+              <button type="button" class="pill small solid" id="retry" hidden>再试一次</button>
+            </div>
+            <div class="voice-dock" id="voice-dock">
+              <button type="button" class="voice-hero" id="mic" aria-pressed="false" data-recording="false" data-transcribing="false" hidden>
+                <span class="voice-hero-ring" aria-hidden="true">
+                  <svg class="voice-hero-ico" viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="9" y="3.5" width="6" height="11" rx="3"/>
+                    <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/>
+                    <path d="M12 18v3"/>
+                    <path d="M8.5 21h7"/>
+                  </svg>
+                </span>
+                <span class="voice-hero-copy">
+                  <strong class="voice-hero-title" id="mic-title">点一下，开口问刘看山</strong>
+                  <small class="voice-hero-sub" id="mic-sub">直接说出你的好奇，不用打字</small>
+                </span>
+                <span class="voice-hero-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+              </button>
+              <button type="button" class="kbd-toggle" id="typing-toggle" aria-pressed="false" aria-controls="question-form" title="展开打字输入框">
+                <svg class="kbd-ico" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/>
+                  <path d="M6.5 9.5h.01M10 9.5h.01M13.5 9.5h.01M17 9.5h.01M7 14.5h10"/>
+                </svg>
+                <span>打字</span>
+              </button>
+            </div>
+            <form class="question-form" id="question-form" data-editing-name="false" data-collapsed="true">
+              <label class="sr-only" for="question" id="question-label">关于这个细节，你还想问什么？</label>
+              <input type="text" id="question" name="question" maxlength="200" autocomplete="off" enterkeyhint="send"
+                     placeholder="也可以在这里打字追问…" disabled>
+              <button type="submit" class="pill small solid" id="ask" aria-label="发送问题" disabled>发送</button>
+            </form>
+            <p class="speech-status" id="speech-status" role="status"></p>
+
+            <!-- 养成画像与跨图记忆面板（二级折叠） -->
+            <section class="memory-panel" id="memory-panel" aria-label="刘看山的养成与探索记忆" hidden>
+              <div class="memory-head">
+                <div>
+                  <strong id="persona-title">成长中的看山</strong>
+                  <span class="memory-stats" id="memory-stats">已互动 0 轮 · 0 张跨图记忆</span>
+                </div>
+                <button type="button" class="pill small" id="memory-clear">清空记忆</button>
+              </div>
+              <p class="persona-note" id="persona-note">理性知识与温暖故事均衡搭配，会用轻松适中的节奏引导你观察。</p>
+              <div class="persona-bar" aria-label="理性科普与温暖故事倾向">
+                <span class="bar-label">理性科普</span>
+                <div class="bar-track"><span class="bar-fill" id="persona-science-bar"></span></div>
+                <span class="bar-label">温暖故事</span>
+              </div>
+              <div class="persona-prefs">
+                <div class="pref-row" role="group" aria-label="讲解风格偏好">
+                  <span class="pref-label">讲解风格</span>
+                  <button type="button" class="pill small" id="pref-style-auto" data-active="true">随我养成</button>
+                  <button type="button" class="pill small" id="pref-style-science" data-active="false">理性科普</button>
+                  <button type="button" class="pill small" id="pref-style-story" data-active="false">温暖故事</button>
+                  <button type="button" class="pill small" id="pref-style-balanced" data-active="false">均衡</button>
+                </div>
+                <div class="pref-row" role="group" aria-label="提问引导频次">
+                  <span class="pref-label">提问频次</span>
+                  <button type="button" class="pill small" id="pref-pace-auto" data-active="true">随我养成</button>
+                  <button type="button" class="pill small" id="pref-pace-active" data-active="false">爱追问</button>
+                  <button type="button" class="pill small" id="pref-pace-gentle" data-active="false">适中</button>
+                  <button type="button" class="pill small" id="pref-pace-quiet" data-active="false">安静伴</button>
+                </div>
+              </div>
+              <div class="memory-history">
+                <span class="pref-label">跨图探索记忆（保存在本机）</span>
+                <ul class="memory-list" id="memory-list"></ul>
+                <p class="memory-empty" id="memory-empty">换新照片时，看山会自动总结上一张照片的发现留在这里～</p>
+              </div>
+            </section>
+
+            <div class="sheet-foot">
+              <button type="button" class="pill small" id="float-toggle" aria-pressed="true"
+                      title="刘看山正在随你飘动，点击可改为安静停靠">飘动</button>
+              <button type="button" class="pill small" id="memory-toggle" aria-pressed="false" aria-expanded="false"
+                      title="查看刘看山的探索记忆与养成偏好">成长中的看山</button>
+              <p class="meta"><span id="file-name"></span><span id="formats">支持拖拽 · JPG / PNG / WebP</span></p>
+            </div>
+            <!-- 发现轨迹：只在讲稿纸展开时出现 -->
+            <div class="trail-bar" id="trail-bar" data-empty="none" hidden>
+              <p class="trail-caption" id="trail-caption"></p>
+              <div class="trail-list" id="trail-list"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 提示：只在需要你动手时才出现一行 -->
+    <p class="note" id="note" hidden><span id="stage-hint">点一下画面里好奇的东西</span></p>
+    <span class="sr-only" id="guide-status" role="status" aria-live="polite">北极狐探索伙伴 · 等你指一指</span>
+    <span class="sr-only" id="frozen-badge" hidden>画面已冻结</span>
+
+    <!-- 一级：通话计时 + 一排图标 -->
+    <nav class="controls" id="controls" aria-label="画面与手记">
+      <span class="call-time" title="通话时长"><i class="dot" aria-hidden="true"></i><span id="timer">00:00</span></span>
+      <button type="button" class="icon-btn live" id="resume-live" hidden aria-label="回到实时" title="回到实时">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M19.5 4.5v4.2h-4.2"/></svg>
+      </button>
+      <button type="button" class="icon-btn" id="btn-flip" aria-label="翻转镜头" title="翻转镜头">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5h3.3L8.8 6h6.4l1.5 2.5H20v10.5H4z"/><path d="M9.6 12.4a2.6 2.6 0 0 1 4.5-1.2"/><path d="M14.4 14.6a2.6 2.6 0 0 1-4.5 1.2"/></svg>
+      </button>
+      <button type="button" class="icon-btn" id="btn-album" aria-label="相册" title="相册">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="8.6" cy="10" r="1.4"/><path d="M4.5 17.5l4.6-4.6 3.4 3.4 2.8-2.8 4.2 4.2"/></svg>
+      </button>
+      <button type="button" class="icon-btn" id="btn-memory" aria-pressed="false" aria-label="记忆与养成" title="查看刘看山的记忆与养成">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20v-7"/><path d="M12 13c-3.5 0-6-2.2-6-6 3.5 0 6 2.2 6 6Z"/><path d="M12 15c3.5 0 6-2.2 6-6-3.5 0-6 2.2-6 6Z"/></svg>
+      </button>
+      <button type="button" class="icon-btn" id="read-aloud" aria-pressed="true" aria-label="关声音" title="关闭自动朗读">
+        <svg class="ico ico-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.6h3.2L12 6v12l-4.8-3.6H4z"/><path d="M15.3 9.3a4 4 0 0 1 0 5.4"/><path d="M17.9 6.9a7.3 7.3 0 0 1 0 10.2"/></svg>
+        <svg class="ico ico-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.6h3.2L12 6v12l-4.8-3.6H4z"/><path d="M15.6 9.6l4.8 4.8"/><path d="M20.4 9.6l-4.8 4.8"/></svg>
+      </button>
+      <button type="button" class="icon-btn solid" id="save-note" aria-label="保存手记" title="保存手记" disabled>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5v10"/><path d="M8 11l4 4 4-4"/><path d="M5 19h14"/></svg>
+      </button>
+    </nav>
+
+    <!-- 提示气泡（从岛上方弹出） -->
+    <p class="toast" id="upload-error" role="alert" hidden></p>
+  </section>
+
+  <!-- 放大画面时的临时入口 -->
+  <button type="button" class="full-view" id="full-view" hidden>看整张图</button>
+
+  <input type="file" id="upload" accept="image/jpeg,image/png,image/webp" hidden>
+  <input type="file" id="camera" accept="image/jpeg,image/png,image/webp" capture="environment" hidden>
+</div>
+<noscript><p class="noscript">指间万象需要启用 JavaScript 才能使用。</p></noscript>
+<script src="/assets/explore.js"></script>
 </body>
 </html>

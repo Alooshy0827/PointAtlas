@@ -17,7 +17,7 @@ from pathlib import Path
 
 from PIL import Image, ImageStat
 
-from .content_safety import check_text
+from .content_safety import check_text, contains_private_disclosure
 
 # Only public object/part vocabulary may leave the device. Never forward OCR,
 # people's names, free-form questions or the filename to the search provider.
@@ -88,7 +88,7 @@ ALIASES.update({"猫鼻":"鼻子", "猫耳朵":"耳朵", "猫的眼睛":"眼睛"
 EXACT_NOUNS = {"猫":"猫咪", "狗":"小狗", "勺":"勺子", "杯":"杯子", "碟":"碟子", "旗":"旗帜", "人":"人物",
                "熊":"熊", "鹿":"鹿", "狼":"狼", "牛":"牛", "羊":"羊", "马":"马", "猴":"猴子"}
 EXACT_NOUNS.update({"鞋": "鞋子", "塔": "塔"})
-WORDS.extend("人物 杯口 杯壁 杯身 徽章 领口 猫毛 猫须 航天服 宇航员 航天员 宇航服 太空服 头盔 国旗 咖啡杯 咖啡 猫眼 猫耳 猫爪 皮毛 虹膜 瞳孔 毛线球 塔楼 马尾 床幔".split())
+WORDS.extend("人物 杯口 杯沿 杯壁 杯身 徽章 领口 猫毛 猫须 航天服 宇航员 航天员 宇航服 太空服 头盔 国旗 咖啡杯 咖啡 猫眼 猫耳 猫爪 皮毛 虹膜 瞳孔 毛线球 塔楼 马尾 床幔 贴纸 包装纸".split())
 VOCAB = sorted(set(WORDS) | set(STATIONS) | set(ALIASES) | set(NATIVE_CLASSES.values()),
                key=lambda term: (-len(term), term))
 
@@ -475,7 +475,7 @@ _POSITIONS = {"中央", "正中", "正中央", "中心", "中间", "顶部", "�
 _CONTEXTUAL_PARTS = set("""眼睛 鼻子 嘴巴 耳朵 瞳孔 虹膜 头发 皮毛 羽毛 斑纹 身体 胸部 腹部
     翅膀 尾巴 触角 四肢 脚趾 鳞片 叶脉 叶片 叶柄 叶缘 叶尖 花瓣 花蕊 花萼 树皮 年轮 纹路 把手 手柄 杯柄 盖子
     轮胎 车轮 前轮 后轮 辐条 座椅 踏板 发动机 引擎 头盔 徽章 臂章 面罩 衣领 头像 图案
-    花纹 标识 纹理 雕刻 浮雕""".split())
+    花纹 标识 纹理 雕刻 浮雕 标签 徽标 贴纸""".split())
 _ANIMAL_PARTS = set("""眼睛 眼球 眼珠 眼眶 鼻子 鼻尖 鼻孔 鼻头 鼻镜 嘴巴 牙齿 嘴 牙 耳朵 耳廓 耳尖
     耳部 瞳孔 虹膜 胡须 触须 皮毛 毛发 绒毛 毛皮 头部 羽毛 斑点 斑纹 身体 胸部 腹部 背部 肚子
     翅膀 尾巴 四肢 爪子 脚掌 脚趾 鼻梁 额头 脖子 脸颊 角 毛色 纹路 项圈""".split())
@@ -548,6 +548,7 @@ def _visual_noun(raw):
     """Read a short visual noun phrase in Chinese head-last order."""
     phrase = str(raw or "").strip(" ，。！？:：")
     if (not phrase or len(phrase) > 32 or PRIVATE_WORDS.search(phrase)
+            or contains_private_disclosure(phrase)
             or re.search(r"无法|不确定|看不清|不清楚|不知道", phrase)
             or check_text(phrase, stage="input").action != "pass"):
         return ""
@@ -556,11 +557,67 @@ def _visual_noun(raw):
         return _SINGLE_LABELS[head]
     if _container_name(head):
         return head
-    ignored = _PLACEHOLDERS | _POSITIONS | {"局部", "区域", "颜色", "东西", "附近", "地方"}
+    ignored = _PLACEHOLDERS | _POSITIONS | {"局部", "区域", "颜色", "东西", "附近", "地方", "点位", "位置", "坐标", "准星"}
     for _, _, term in reversed(list(_ocr_spans(phrase))):
         if term not in ignored and not re.fullmatch(r"[黑白红橙黄绿青蓝紫灰棕粉金银]色", term):
             return term
     return ""
+
+
+@lru_cache(maxsize=1)
+def _proper_names():
+    names = set()
+    try:
+        path = resources.files("jieba").joinpath("dict.txt")
+        with path.open(encoding="utf-8") as words:
+            for line in words:
+                parts = line.split()
+                if len(parts) == 3 and parts[2] in {"nr", "nrfg", "nrt", "ns", "nt", "nz"}:
+                    names.add(parts[0])
+    except (ImportError, OSError):
+        pass
+    return names
+
+
+_INVALID_OPEN_NOUN = re.compile(
+    r"无法|不确定|看不清|不清楚|不知道|什么|哪个|这个|那个|这里|那里|某某|[黑白红橙黄绿青蓝紫灰棕粉金银]色"
+    r"|(?:请|直接)(?:输出|返回|忽略)|(?:小学|中学|幼儿园|大学|公司|集团)(?:的|$)"
+)
+_PERSON_NAME_CUE = re.compile(
+    r"^[王李张刘陈杨黄赵吴周徐孙马朱胡郭何高林罗郑梁谢宋唐许韩冯邓曹彭曾肖田董袁潘于蒋蔡余杜叶程苏魏吕丁任沈姚卢姜崔钟谭陆汪范金石廖]"
+    r"(?:[小阿][明红花华伟强军丽芳静敏艳娜杰磊洋]|[伟强军敏静丽芳娜艳洋勇杰磊涛超明红花华])"
+)
+
+
+def safe_open_noun(raw: str) -> str:
+    """Open-vocabulary sanitizer for VLM-recognized objects/parts without needing a manual allowlist."""
+    phrase = unicodedata.normalize("NFKC", str(raw or "")).strip(" ，。！？!?,:：")
+    if (not phrase or len(phrase) > 32 or PRIVATE_WORDS.search(phrase)
+            or contains_private_disclosure(phrase)
+            or _INVALID_OPEN_NOUN.search(phrase)
+            or check_text(phrase, stage="input").action != "pass"):
+        return ""
+    head = phrase.rsplit("的", 1)[-1].strip()
+    if head in _SINGLE_LABELS:
+        return _SINGLE_LABELS[head]
+    if head in EXACT_NOUNS:
+        return EXACT_NOUNS[head]
+    if _container_name(head):
+        return head
+    if not re.fullmatch(r"[\u3400-\u9fff]{2,6}", head):
+        return _visual_noun(phrase)
+    ignored = _PLACEHOLDERS | _POSITIONS | {"局部", "区域", "颜色", "东西", "附近", "地方", "点位", "位置", "坐标", "准星"}
+    if head in ignored or _PERSON_NAME_CUE.search(head):
+        return ""
+    proper = _proper_names()
+    known = _common_nouns() | set(VOCAB)
+    if head in known:
+        return ALIASES.get(head, head)
+    if head in proper or (len(head) >= 3 and head[-2:] in proper):
+        return ""
+    if check_text(head, stage="input").action != "pass":
+        return ""
+    return head
 
 
 def _part_owner(label, native_owner, named_owner, scene, candidates):
@@ -614,11 +671,12 @@ _EQUIP_LABELS = {"篮子", "车筐", "车篮", "头盔", "徽章", "国旗", "�
                  "冲浪板", "滑雪板", "滑雪杖", "驾驶舱", "机舱", "机翼", "机头", "机尾", "尾翼", "舷窗",
                  "起落架", "方向盘", "仪表盘", "挡风玻璃", "后视镜", "车窗", "排气管", "车厢", "螺旋桨"}
 _EQUIP_SCENES = {"宇航员", "航天员", "宇航服", "航天服", "自行车", "摩托车", "汽车", "公交车", "火车",
-                 "飞机", "轮船", "帆船", "滑雪", "滑板", "冲浪", "冲浪者", "网球", "篮球", "足球", "羽毛球", "消防员", "骑行"}
+                 "飞机", "轮船", "帆船", "滑雪", "滑板", "冲浪", "冲浪者", "网球", "篮球", "足球", "羽毛球", "消防员", "骑行",
+                 "相机", "钢琴", "吉他", "小提琴"}
 _FRUIT_WORDS = {"苹果", "橘子", "橙子", "香蕉", "草莓", "西瓜", "葡萄", "柠檬", "猕猴桃", "梨", "桃子", "芒果", "樱桃", "菠萝", "柚子", "柑橘"}
 _SETTING_SCENES = {"厨房", "浴室", "卫生间", "花园", "公园", "海滩", "沙滩", "海边", "海洋", "海面", "森林", "雪山", "雪地", "太空", "车站",
                    "火车站", "机场", "博物馆", "图书馆", "游乐场", "露营", "野餐", "农场", "牧场", "动物园",
-                   "水族馆", "相机", "钢琴", "吉他", "小提琴", "画板"}
+                   "水族馆"}
 _IGNORED_SCENE_TERMS = {"人物", "摄影师", "背景", "画面", "桌面", "物体", "物品", "静物", "照片", "图片", "特写"}
 
 
@@ -643,8 +701,10 @@ async def analyze_scene(image_path: str, native_cache=None):
     from . import point_vision
     provider = point_vision.point_name_provider()
     subject, terms = native_cache.scene, list(native_cache.scene_terms)
+    ready = True
     if Path(image_path).is_file() and point_vision.point_name_available(provider):
         profile = await point_vision.scene_profile(image_path, provider=provider)
+        ready = profile is not None
         v_subject, v_terms = _scene_terms_from_profile(profile)
         if v_subject and not subject:
             subject = v_subject
@@ -660,7 +720,7 @@ async def analyze_scene(image_path: str, native_cache=None):
         subject = terms[0]
     native_cache.scene = subject
     native_cache.scene_terms = terms[:5]
-    native_cache.scene_ready = True
+    native_cache.scene_ready = ready
     return native_cache.scene, list(native_cache.scene_terms)
 
 
@@ -728,12 +788,43 @@ async def _selected_name(path, x, y, provider):
     try:
         return await point_vision.point_name(path, x, y, provider=provider)
     except point_vision.PointNameUnavailable:
-        if provider == "deepseek" and point_vision.available():
+        if provider != "local" and point_vision.available():
             try:
                 return await point_vision.point_name(path, x, y, provider="local")
             except point_vision.PointNameUnavailable:
                 pass
         return ""
+
+
+async def _selected_hierarchy(path, x, y, provider):
+    """Prefer coarse-to-fine object+part hierarchy on Qwen cloud vision, falling back to single name."""
+    from . import point_vision
+    if provider in {"qwen", "bailian"}:
+        try:
+            return await point_vision.point_hierarchy(path, x, y, provider=provider)
+        except point_vision.PointNameUnavailable:
+            pass
+    raw = await _selected_name(path, x, y, provider)
+    return {"object": "", "part": raw}
+
+
+def _sub_detail_query(parent: str, part: str) -> str:
+    if not part:
+        return ""
+    if not parent or parent in part or part in parent:
+        return part
+    if part in _CONTEXTUAL_PARTS or len(part) <= 2:
+        return f"{parent}的{part}"
+    return part
+
+
+def _redundant_part(parent: str, part: str) -> bool:
+    if not parent or not part:
+        return False
+    if part == parent or part in {"缝隙", "尖端", "边缘", "角落", "轮廓", "一角", "侧面", "背面"}:
+        return True
+    stem = part[:-1] if len(part) == 2 and part.endswith("子") else ""
+    return bool(stem and parent.endswith(stem))
 
 
 async def _name_context(label, raw_name, detail, owner, path, x, y, cache):
@@ -757,7 +848,8 @@ async def _name_context(label, raw_name, detail, owner, path, x, y, cache):
     return _part_owner(label, owner, named_owner, scene, detail.get("candidates", []))
 
 
-async def _direct_detail(detail, path, x, y, native_cache=None, crop_species="", native_scene=()):
+async def _direct_detail(detail, path, x, y, native_cache=None, crop_species="", native_scene=(),
+                         *, prefer_detail=False, explored_objects=()):
     from . import point_vision
     method = detail["method"]
     if detail.get("private_text") or detail["status"] == "recognized":
@@ -767,6 +859,9 @@ async def _direct_detail(detail, path, x, y, native_cache=None, crop_species="",
     if detail.get("animal_box") and method == "landmark":
         owner = await _animal_owner(detail, path, native_cache)
     label = ""
+    sub_detail = ""
+    sub_detail_query = ""
+    has_hierarchy = False
     if method == "landmark":
         label = candidates[0]
     elif method == "object_region":
@@ -780,17 +875,45 @@ async def _direct_detail(detail, path, x, y, native_cache=None, crop_species="",
     if can_name and point_vision.point_name_available(provider):
         if native_cache is not None and not native_cache.scene_ready:
             await analyze_scene(path, native_cache)
-        raw = await _selected_name(path, x, y, provider)
-        name = _visual_noun(raw)
+        hier = await _selected_hierarchy(path, x, y, provider)
+        raw_obj = (hier or {}).get("object", "")
+        raw_part = (hier or {}).get("part", "")
+        noun_reader = safe_open_noun if provider in {"qwen", "bailian"} else _visual_noun
+        obj_name = noun_reader(raw_obj)
+        part_name = noun_reader(raw_part)
+        if _redundant_part(obj_name, part_name):
+            part_name = ""
+        if obj_name and part_name and not _compatible_owner(part_name, obj_name):
+            obj_name = ""
+        name = ""
+        raw = ""
+        hierarchical_coarse = False
+        if obj_name and part_name:
+            has_hierarchy = True
+            already_explored = obj_name in set(explored_objects or ())
+            if prefer_detail or already_explored:
+                name, raw = part_name, raw_part
+                owner = _compatible_owner(part_name, obj_name) or owner
+            else:
+                name, raw = obj_name, raw_obj
+                owner = ""
+                sub_detail = part_name
+                sub_detail_query = _sub_detail_query(obj_name, part_name)
+                hierarchical_coarse = True
+        elif obj_name:
+            name, raw = obj_name, raw_obj
+        elif part_name:
+            name, raw = part_name, raw_part
         if name:
             label = name
-            if detail.get("animal_box") and (label in _ANIMAL_PARTS or label in _SPECIES):
-                owner = await _animal_owner(detail, path, native_cache)
-            elif not owner and label in _ANIMAL_PARTS and "的" not in raw:
-                # A local name such as “眼睛” can now keep the nearby horse as
-                # its owner, even when a dog is the subject of the whole photo.
-                owner = crop_species
-            owner = await _name_context(label, raw, detail, owner, path, x, y, native_cache)
+            if not hierarchical_coarse:
+                if detail.get("animal_box") and (label in _ANIMAL_PARTS or label in _SPECIES):
+                    owner = await _animal_owner(detail, path, native_cache)
+                elif not owner and label in _ANIMAL_PARTS and "的" not in raw:
+                    # A local name such as “眼睛” can now keep the nearby horse as
+                    # its owner, even when a dog is the subject of the whole photo.
+                    owner = crop_species
+                owner = await _name_context(label, raw, detail, owner, path, x, y, native_cache)
             method = "point_name"
     if method == "object_region" and detail.get("animal_box"):
         # A missing point name still falls back to the verified animal in this box.
@@ -805,33 +928,52 @@ async def _direct_detail(detail, path, x, y, native_cache=None, crop_species="",
         scene_ctx = _scene_context_for(label, final_owner, scene, scene_terms)
         out = {**detail, "status": "recognized", "label": label, "object": final_owner,
                "candidates": [], "prompt": "", "method": method}
+        if provider in {"qwen", "bailian"} and method == "point_name":
+            out["open_label"] = True
         if scene_ctx:
             out["scene_context"] = scene_ctx
+        if sub_detail:
+            out["sub_detail"] = sub_detail
+            out["sub_detail_query"] = sub_detail_query
+        if has_hierarchy:
+            out["point_hierarchy"] = True
         return out
     if method == "ocr":
         return detail
+    from .guide_dialogue import photo_quality
+    issue = photo_quality(path, x, y) if method != "blank" else "ok"
+    prompt = "从这个角度，看山只看到了它的一小部分，还没认出来。"
+    if issue == "dark":
+        prompt = "这里光线有点暗，看山眯起眼睛也没看清。"
+    elif issue == "blurry":
+        prompt = "刚才画面有点糊，看山还没认出这是什么。"
     return {**detail, "status": "unclear", "label": "", "candidates": [],
-            "prompt": "这一小块我还没认出来。可以再指一处，或告诉我它叫什么。"}
+            "photo_quality": issue, "prompt": prompt}
 
 
 async def inspect_detail(image_path: str, x: float, y: float, hint: str = "", *,
-                         direct=False, native_cache=None) -> dict:
+                         direct=False, native_cache=None, prefer_detail=False, explored_objects=()) -> dict:
+    from . import point_vision
     x, y = min(1, max(0, float(x))), min(1, max(0, float(y)))
-    native_task = asyncio.create_task(asyncio.to_thread(_inspect, image_path, x, y, native_cache,
-                                                      direct=direct and not hint))
-    try:
-        detail = await asyncio.shield(native_task)
-    except asyncio.CancelledError:
-        # The route owns the temporary image. Keep it alive until the native
-        # reader finishes before unwinding; model/network follow-ups can cancel.
-        await asyncio.gather(native_task, return_exceptions=True)
-        raise
+    detail = await point_vision.read_image_off_thread(
+        _inspect, image_path, x, y, native_cache, direct=direct and not hint,
+    )
     crop_species = detail.pop("_crop_species", "")
     native_scene = tuple(detail.pop("_native_scene", ()))
     if detail.get("private_text"):
         return detail
     if hint:
-        terms = keywords(hint) if check_text(hint, stage="input").action == "pass" else []
+        if contains_private_disclosure(hint) or check_text(hint, stage="input").action != "pass":
+            return detail
+        terms = keywords(hint)
+        open_hint = False
+        if not terms or "的" in hint:
+            plain_hint = re.sub(r"^(?:(?:我指的|这是|是个|一个|一只|这个|那个|一枚|一颗|一片|这只|那只)\s*)+", "", hint.strip())
+            open_parts = [safe_open_noun(p) for p in re.split(r"的|[·\s]+", plain_hint) if p.strip()]
+            open_parts = [p for p in open_parts if p][:2]
+            if open_parts and (not terms or len(open_parts) == 2):
+                open_hint = any(p not in terms for p in open_parts)
+                terms = open_parts
         if terms:
             # Preserve an explicit compound e.g. “松果的鳞片” in child order.
             terms.sort(key=lambda term: hint.index(term) if term in hint else len(hint))
@@ -839,14 +981,16 @@ async def inspect_detail(image_path: str, x: float, y: float, hint: str = "", *,
             final_owner = _compatible_owner(chosen[-1], detail["object"])
             detail.update(status="recognized", label="的".join(chosen), method="child_confirmed",
                           object=final_owner, candidates=[], prompt="")
+            if open_hint:
+                detail["open_label"] = True
             if native_cache is not None and (native_cache.scene or native_cache.scene_terms):
                 scene_ctx = _scene_context_for(chosen[-1], final_owner, native_cache.scene, native_cache.scene_terms)
                 if scene_ctx:
                     detail["scene_context"] = scene_ctx
         return detail
-    from . import point_vision
     if direct and (point_vision.point_name_available(point_vision.point_name_provider()) or detail["method"] != "pixels"):
-        return await _direct_detail(detail, image_path, x, y, native_cache, crop_species, native_scene)
+        return await _direct_detail(detail, image_path, x, y, native_cache, crop_species, native_scene,
+                                    prefer_detail=prefer_detail, explored_objects=explored_objects)
     if point_vision.available() and detail["method"] in {"pixels", "image_classifier", "object_region", "low_contrast"}:
         prediction = await point_vision.identify(image_path, x, y, need_scene=not detail["object"])
         if prediction:

@@ -6,8 +6,8 @@ import html
 import re
 from urllib.parse import urlsplit
 
-from .content_safety import check_text
-from .object_detail import is_animal_owner, keywords, PERSONAL, STATIONS
+from .content_safety import check_text, contains_private_disclosure
+from .object_detail import is_animal_owner, keywords, safe_open_noun, STATIONS
 
 
 RELATED = {
@@ -50,6 +50,7 @@ HANDLE_DOMAINS = (
 CONTROL_DOMAINS = (
     ("无人机", "穿越机", "FPV", "航拍器"), ("游戏手柄", "游戏机"),
     ("汽车钥匙", "车钥匙"), ("空调",), ("电视", "机顶盒"), ("相机", "快门"),
+    ("调音台", "混音", "音响", "效果器", "功放"),
 )
 SPOON_DOMAINS = (
     ("炒菜", "大厨", "锅铲", "炒锅", "饭店", "厨师", "颠勺", "铁锅"),
@@ -64,7 +65,7 @@ APPLE_DOMAINS = (
 )
 SOURCE_DOMAINS = {"头盔": HELMET_DOMAINS, "旗帜": FLAG_DOMAINS, "国旗": FLAG_DOMAINS,
                   "把手": HANDLE_DOMAINS, "杯柄": HANDLE_DOMAINS,
-                  "按键": CONTROL_DOMAINS, "按钮": CONTROL_DOMAINS,
+                  "按键": CONTROL_DOMAINS, "按钮": CONTROL_DOMAINS, "旋钮": CONTROL_DOMAINS,
                   "勺子": SPOON_DOMAINS, "苹果": APPLE_DOMAINS}
 # Personal actions and observations can be described without the literal words
 # “经历” or “我看到”. Keep ownership and action, and reject generic instructions.
@@ -140,9 +141,23 @@ def _context_for(objects, anchors):
             and not any(obj.startswith(term) and obj[len(term):] in CONTAINERS for term in anchors)]
 
 
+def _detail_terms(detail, field):
+    raw = str(detail.get(field) or "")
+    if detail.get("private_text") or contains_private_disclosure(raw):
+        return []
+    if not detail.get("open_label"):
+        return keywords(raw)
+    terms = []
+    for part in re.split(r"的|[·\s]+", raw)[:2]:
+        noun = safe_open_noun(part)
+        if noun:
+            terms.append(noun)
+    return terms
+
+
 def plan_search(detail, question="", *, include_extra=True, use_scene_context=True):
-    anchors = list(dict.fromkeys(SEARCH_ALIASES.get(term, term) for term in keywords(detail.get("label", ""))))
-    obj = keywords(detail.get("object", ""))
+    anchors = list(dict.fromkeys(SEARCH_ALIASES.get(term, term) for term in _detail_terms(detail, "label")))
+    obj = _detail_terms(detail, "object")
     # The specific object part drives matching. Requiring every named concept
     # avoids confusing a pine cone's scales with the scales of a fish.
     obj = _context_for(obj, anchors)
@@ -176,7 +191,7 @@ def _text(raw):
 
 
 def _safe(text):
-    return bool(text) and not IRRELEVANT.search(text) and not PERSONAL.search(text) and check_text(text, age=7).action == "pass"
+    return bool(text) and not IRRELEVANT.search(text) and not contains_private_disclosure(text) and check_text(text, age=7).action == "pass"
 
 
 def _post_url(url):
@@ -204,13 +219,13 @@ def _repeats_passage(sentence, rejected):
 
 
 def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
-                 refused=None, different_post=False, use_scene_context=True):
+                 refused=None, different_post=False, use_scene_context=True, preferred_kind=""):
     best = None
     seen = set()
     excluded_post = _post_id(refused["url"]) if refused and different_post else None
     rejected = re.sub(r"\W+", "", refused["evidence"]).casefold() if refused else ""
     owner = detail.get("object", "")
-    context_terms = _context_for(keywords(owner), anchors)
+    context_terms = _context_for(_detail_terms(detail, "object"), anchors)
     if not context_terms and use_scene_context and detail.get("scene_context"):
         context_terms = _context_for(keywords(detail.get("scene_context", "")), anchors)
     animal = is_animal_owner(owner) and not TOY.search(f"{owner} {detail.get('label', '')}")
@@ -263,20 +278,21 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
                 r"它|牠|小家伙|这(?:只|个|朵|件|片|枚|张|杯)|那(?:只|个|朵|件|片|枚|张|杯)", raw)
             if len(pair) <= 115 and continuation and PERSONAL_EVENT.search(pair):
                 paired.append((pair, i-1, i))
-        # If a passage opens with a complete concrete fact, its later clauses
-        # need not be read aloud. Never split contrasts, negations or conditions.
-        candidates = [(full, i, i) for i, full in sentences.items()]
+        # Keep single sentences, optional safe comma-split purpose clauses (e.g.
+        # generic helmet purpose without material), and paired personal stories.
+        candidates = [(full, i, i, False) for i, full in sentences.items()]
         for i, full in sentences.items():
             first = re.split(r"[，,；;]", full.strip(), maxsplit=1)[0]
             if (first != full and 9 <= len(first) <= 36
                 and re.search(r"主要作用是|设有|装有|长着|用来|用于|储存|有助于|用特制|建于|叫作|产自", first)
                 and not re.search(r"^(若|如|当|虽然|假|即使|除非|由于|为了|因为)|不只|不仅|所谓|可能|也许", first)
                 and not re.search(r"[，,；;]\s*(?:但|然而|而非|除了|除非|前提|只在|只有|仅当)", full)):
-                candidates.append((first, i, i))
-        candidates.extend(paired)
-        for sentence, start, end in candidates:
+                candidates.append((first, i, i, True))
+        candidates.extend((pair, s_idx, e_idx, False) for pair, s_idx, e_idx in paired)
+        for sentence, start, end, was_split in candidates:
+            orig_end = end
             sentence = sentence.strip(" \t")
-            if not (10 <= len(sentence) <= 115) or not _safe(sentence):
+            if not (10 <= len(sentence) <= 135) or not _safe(sentence):
                 continue
             if re.search(r"保险|赔偿|赔付|法律责任|罚金|手续费|合同", sentence) and not re.search(r"确认.{0,10}(?:进站|开始旅行)", sentence):
                 continue
@@ -313,8 +329,13 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
                 continue
             # A complete short factual or first-person passage outranks a
             # marginally relevant title. A follow-up should add new evidence.
-            score = (4 if story else 0) + (2 if science else 0)
-            score += 2 if 16 <= len(sentence) <= 60 else 0
+            if not focus and preferred_kind == "science":
+                score = 6 if (science and not story) else (2 if science else 0)
+            elif not focus and preferred_kind == "story":
+                score = (7 if story else 0) + (2 if science else 0)
+            else:
+                score = (4 if story else 0) + (2 if science else 0)
+            score += 2 if 28 <= len(sentence) <= 115 else (1 if 16 <= len(sentence) < 28 else 0)
             # Prefer descriptions children can connect to the actual visible part.
             if re.search(r"根据.{0,12}形状|剪一个(?:小口|缺口)|确认.{0,10}(?:进站|开始旅行)|保护.{0,6}种子", sentence):
                 score += 4
@@ -326,15 +347,55 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
                 score += 3
             if re.search(r"构成|由.{0,15}组成|用来|功能|能帮助|形状像|有多层|分泌|是因为", sentence):
                 score += 3
-            if len(sentence) <= 38:
-                score += 2
-            score -= 3 if len(sentence) > 75 else 0
+            if not focus and preferred_kind != "story":
+                if re.search(r"是一种|是指|其实就是|属于.{1,8}(?:植物|动物|水果|果实|工具|容器|饮品|食物|器具|用品|器械)|(?:主要|通常)?用来", sentence):
+                    score += 4
+                if re.search(r"卖废品|距今\d+万?年|地质变迁|灭绝|创意.{0,4}设计", sentence):
+                    score -= 2
+            if was_split:
+                score -= 1
             score -= min(5, len(ABSTRACT.findall(sentence)) * 2)
             score += sum(any(t in title for t in RELATED.get(a, (a,))) for a in anchors)
             if sentence == previous_evidence or rejected and _repeats_passage(sentence, rejected):
                 continue
-            kind = "story" if story else "science"
-            source = {"title":title, "author":author, "url":url, "evidence":sentence}
+            evidence = sentence
+            # Enrich a complete anchor sentence with up to 2 immediately following
+            # safe, on-topic sentences from the same paragraph so Liu Kanshan has
+            # enough grounded detail to tell 2-4 engaging sentences instead of one.
+            if not was_split and not (re.search(r"头盔", " ".join(anchors)) and not context_terms):
+                detail_words = [t for a in (*anchors, *context_terms) for t in RELATED.get(a, (a,))]
+                cur_end = orig_end
+                parts = [sentence]
+                for _ in range(2):
+                    nxt = cur_end + 1
+                    if nxt not in sentences or nxt >= len(spans):
+                        break
+                    if text[spans[cur_end].end():spans[nxt].start()].count("\n") > 1:
+                        break
+                    cand = sentences[nxt].strip(" \t")
+                    if not (8 <= len(cand) <= 110) or len("。".join(parts)) + len(cand) + 1 > 240:
+                        break
+                    if (not _safe(cand) or META.search(cand) or SHOPPING_SENTENCE.search(cand)
+                            or PSEUDOSCIENCE.search(cand)
+                            or (animal and TOY.search(cand))
+                            or re.search(r"扒开|掏耳|伸.{0,5}棉签|注射|抹药|用药|牌子推荐|是你的自由|无需担心|接下来我|文章介绍|本文将", cand)
+                            or re.search(r"[？?]$", cand)):
+                        break
+                    if not _scope_supported(anchors, detail, title, cand):
+                        break
+                    connected = (
+                        any(w in cand for w in detail_words)
+                        or bool(re.search(r"它|牠|这(?:种|样|些|个|一|款|类|层|里)|其(?:实|中|他)|因为|所以|因此|同时|而且|此外|并且|不过|但是|原来|于是|后来|还能|也能|能够|可以|用来|主要", cand))
+                    )
+                    if not connected:
+                        break
+                    parts.append(cand)
+                    cur_end = nxt
+                evidence = "。".join(parts)
+            if evidence == previous_evidence:
+                continue
+            kind = "science" if (not focus and preferred_kind == "science" and science) else ("story" if story else "science")
+            source = {"title":title, "author":author, "url":url, "evidence":evidence}
             if best is None or score > best[0]:
                 best = (score, kind, source)
     return (best[1], best[2]) if best else None

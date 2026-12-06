@@ -11,6 +11,25 @@ def row(text, title="蚕茧的用处", url="https://www.zhihu.com/question/10/an
 
 
 class SourceMatchTests(unittest.TestCase):
+    def test_search_and_matching_keep_open_terms_in_compound_labels_and_owners(self):
+        query, anchors, _ = sm.plan_search({"label": "潜望镜的透镜座", "open_label": True})
+        self.assertEqual((query, anchors), ("潜望镜 透镜座", ["潜望镜", "透镜座"]))
+        owner = {"label": "螺丝", "object": "摆镜环架", "open_label": True}
+        query, anchors, _ = sm.plan_search(owner)
+        self.assertEqual(query, "摆镜环架 螺丝")
+        unrelated = row("自行车的螺丝用来固定车架上的部件。", title="自行车结构")
+        relevant = row("摆镜环架上的螺丝用来把支架固定在转轴上。", title="摆镜环架结构")
+        self.assertIsNone(sm.match_source([unrelated], owner, anchors))
+        self.assertIsNotNone(sm.match_source([relevant], owner, anchors))
+
+    def test_enriched_excerpt_cannot_repeat_the_exact_previous_evidence(self):
+        first = "贝壳的内侧常常有几层颜色不同的纹理"
+        second = "这种纹理能够在光线照过来的时候变亮"
+        item = row(first + "。" + second + "。", title="贝壳的纹理")
+        prior = sm.match_source([item], {"label": "贝壳"}, ["贝壳"])[1]["evidence"]
+        self.assertEqual(prior, first + "。" + second)
+        self.assertIsNone(sm.match_source([item], {"label": "贝壳"}, ["贝壳"], previous_evidence=prior))
+
     def test_alternative_excludes_article_aliases_copied_claims_and_clipped_qualifiers(self):
         full = "水壶的壶嘴用来引导水流，但不能保证壶里的水已经放凉"
         refused = {"url": "https://www.zhihu.com/question/10/answer/20?from=search", "evidence": full}
@@ -232,6 +251,21 @@ class SourceMatchTests(unittest.TestCase):
         with patch.object(asyncio, "create_subprocess_exec", AsyncMock(return_value=process)):
             with self.assertRaises(zs.SearchUnavailable):
                 asyncio.run(zs.search_posts("松果"))
+
+    def test_enriches_multi_sentence_same_paragraph_without_crossing_breaks_or_unsafe_lines(self):
+        article = row(
+            "塑料饮料瓶通常用轻巧结实的PET材料吹塑制成。"
+            "它的瓶底常常做成梅花瓣一样的凹槽，用来分摊内部压力。"
+            "而且瓶身上还有一圈圈凹纹，能让瓶子握在手里更稳不容易捏瘪。\n\n"
+            "另外一段完全无关的回忆。",
+            title="饮料瓶的结构设计",
+        )
+        kind, src = sm.match_source([article], {"label": "饮料瓶"}, ["饮料瓶"])
+        self.assertEqual(kind, "science")
+        self.assertIn("PET材料吹塑制成", src["evidence"])
+        self.assertIn("梅花瓣一样的凹槽", src["evidence"])
+        self.assertIn("一圈圈凹纹", src["evidence"])
+        self.assertNotIn("无关的回忆", src["evidence"])
 
 
 if __name__ == "__main__":
