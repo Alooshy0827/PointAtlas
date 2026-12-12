@@ -79,7 +79,8 @@ const photo = (name = "photo.png") => {
   return file;
 };
 
-async function openDemo({stream, customSpeech, Audio, AudioContext, createElement = element, globals = {}, upload = true} = {}) {
+async function openDemo({stream, customSpeech, Audio, AudioContext, createElement = element,
+                         globals = {}, upload = true, visualViewport} = {}) {
   const elements = new Map();
   const browser = element();
   const get = id => {
@@ -113,9 +114,12 @@ async function openDemo({stream, customSpeech, Audio, AudioContext, createElemen
     points.push({body, signal: options.signal, expire: () => pending.resolve(jsonResponse({detail: "请重新开始探索。"}, 401)), resolve: result => pending.resolve(jsonResponse({...body, ...result})), fail: () => pending.resolve(Promise.reject(new TypeError("disconnected")))});
     return pending.promise;
   };
+  const document = {getElementById: get, createElement,
+    querySelector: selector => (selector === ".sheet-card" ? get("sheet-card") : null)};
   vm.runInNewContext(fs.readFileSync(scriptPath, "utf8"), {
-    document: {getElementById: get, createElement, querySelector: selector => (selector === ".sheet-card" ? get("sheet-card") : null)},
-    window: {...browser, Audio, AudioContext, speechSynthesis: speech, SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } }},
+    document,
+    window: {...browser, Audio, AudioContext, visualViewport, innerHeight: visualViewport ? 800 : undefined,
+      speechSynthesis: speech, SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } }},
     ResizeObserver: class { observe() {} }, fetch, FormData, Blob, URL, AbortController, TypeError,
     ...(stream ? {TextDecoder, ReadableStream} : {}), ...globals
   });
@@ -134,8 +138,32 @@ async function openDemo({stream, customSpeech, Audio, AudioContext, createElemen
     browser.fire("click", {isTrusted: true});
     get("surface").fire("click", {detail: 1, clientX: x, clientY: y});
   };
-  return {get, points, uploads, stops, clickPoint, speech, files, requests, choose};
+  return {get, points, uploads, stops, clickPoint, speech, files, requests, choose, document};
 }
+
+test("手机键盘缩小可视区域时抬高输入栏，失焦后恢复", async () => {
+  const visualViewport = Object.assign(element(), {height: 480, offsetTop: 20, scale: 1});
+  const {get, document} = await openDemo({visualViewport, upload: false});
+  const question = get("question");
+  const island = get("island");
+  const properties = new Map();
+  island.style.setProperty = (name, value) => properties.set(name, value);
+
+  visualViewport.fire("resize");
+  assert.equal(properties.size, 0);
+  document.activeElement = question;
+  question.fire("focus");
+  assert.equal(island.getAttribute("data-keyboard"), "true");
+  assert.equal(properties.get("--keyboard-height"), "480px");
+  assert.equal(properties.get("--keyboard-offset"), "300px");
+  visualViewport.offsetTop = 50;
+  visualViewport.fire("scroll");
+  assert.equal(properties.get("--keyboard-offset"), "270px");
+  document.activeElement = null;
+  question.fire("blur");
+  assert.equal(island.getAttribute("data-keyboard"), "false");
+  assert.equal(properties.get("--keyboard-offset"), "");
+});
 
 test("点一下直接讲述，保留追问与原文出处，不调用浏览器朗读", async () => {
   const {get, clickPoint, points, speech} = await openDemo();

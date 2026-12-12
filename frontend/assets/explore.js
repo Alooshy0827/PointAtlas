@@ -3135,6 +3135,25 @@
     }
     window.addEventListener("resize", layoutChanged);
     window.addEventListener("orientationchange", layoutChanged);
+    const viewport = window.visualViewport;
+    if (viewport) {
+      let keyboardOpen = false;
+      function fitQuestionViewport() {
+        const typing = document.activeElement === question && viewport.scale === 1;
+        const keyboard = typing && window.innerHeight - viewport.height > 80;
+        if (!keyboard && !keyboardOpen) return;
+        keyboardOpen = keyboard;
+        const offset = keyboard ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) : 0;
+        island.style.setProperty("--keyboard-height", keyboard ? viewport.height + "px" : "");
+        island.style.setProperty("--keyboard-offset", keyboard ? offset + "px" : "");
+        island.setAttribute("data-keyboard", String(keyboard));
+        layoutChanged();
+      }
+      viewport.addEventListener("resize", fitQuestionViewport);
+      viewport.addEventListener("scroll", fitQuestionViewport);
+      question.addEventListener("focus", fitQuestionViewport);
+      question.addEventListener("blur", fitQuestionViewport);
+    }
     subject.addEventListener("load", layoutChanged);
     subject.addEventListener("transitionend", layoutChanged);
     cam.addEventListener("loadedmetadata", layoutChanged);
