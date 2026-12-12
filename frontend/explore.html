@@ -20,6 +20,7 @@
       <span class="region-box" id="region-box" hidden><span class="region-tag" id="region-tag" hidden></span></span>
       <span class="marker" id="marker" hidden></span>
       <div class="photo-pins" id="photo-pins" hidden></div>
+      <div class="photo-hotspots" id="photo-hotspots" hidden aria-label="整图好奇宝藏点"></div>
     </div>
     <!-- 没有摄像头、也没选图时的空状态 -->
     <div class="empty" id="empty" hidden>
@@ -28,6 +29,10 @@
       <div class="empty-samples" aria-label="快速体验示范图">
         <button type="button" class="pill small" id="try-coffee">试试咖啡杯</button>
         <button type="button" class="pill small" id="try-ticket">试试旧车票</button>
+      </div>
+      <div class="hot-sparks" id="hot-sparks" hidden aria-label="今日知乎奇妙灵感">
+        <p class="hot-sparks-head"><i>知</i> 今日知乎奇妙灵感</p>
+        <div class="hot-sparks-list" id="hot-sparks-list"></div>
       </div>
     </div>
     <p class="drag-indicator" id="drag-indicator" hidden>松开手，换成这张图</p>
@@ -100,7 +105,16 @@
               <!-- 来源证据链：看图 → 认出 → 检索（可能多轮）→ 找到原文 → 读原文；收拢成一行后正文才显形 -->
               <p class="chain-more" id="chain-more" hidden></p>
               <ol class="chain" id="chain" data-state="idle" hidden aria-label="这次是怎么查到的"></ol>
+              <p class="zhihu-q-banner" id="zhihu-question" hidden></p>
               <p class="reply" id="reply"></p>
+              <div class="perspectives-wrap" id="perspectives-wrap" hidden aria-label="知乎多答主视角圆桌">
+                <span class="perspectives-head"><i>知</i> 知乎圆桌 · 切换不同答主视角</span>
+                <div class="perspectives-list" id="perspectives-list"></div>
+              </div>
+              <div class="quiz-bar" id="quiz-bar" hidden>
+                <button type="button" class="pill small quiz-trigger" id="quiz-trigger">考考我 · 猜猜看</button>
+              </div>
+              <section class="quiz-card" id="quiz-card" hidden aria-label="知乎冷知识猜猜看"></section>
             </div>
             <ol class="qa-thread" id="qa-thread" hidden></ol>
             <div class="options" id="options"></div>
@@ -152,6 +166,10 @@
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5v10"/><path d="M8 11l4 4 4-4"/><path d="M5 19h14"/></svg>
               <span class="ico-label">手记</span>
             </button>
+            <button type="button" class="icon-btn" id="share-zhihu" aria-label="知乎好奇卡" title="生成「去知乎提问」好奇分享卡" disabled>
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 12h6M12 9v6"/></svg>
+              <span class="ico-label">知乎卡</span>
+            </button>
           </div>
           <div class="memory-head">
             <div>
@@ -186,6 +204,14 @@
               <button type="button" class="pill small" id="float-toggle" aria-pressed="true"
                       title="刘看山正在随你飘动，点击可改为安静停靠">飘动</button>
             </div>
+          </div>
+          <div class="atlas-section" id="atlas-section">
+            <div class="atlas-head">
+              <span class="pref-label">我的万象发现图鉴（本机集邮）</span>
+              <span class="atlas-stats" id="atlas-stats">0 枚印章 · 0 位知乎答主</span>
+            </div>
+            <div class="atlas-grid" id="atlas-grid"></div>
+            <p class="memory-empty" id="atlas-empty">每次成功探索都会把实拍局部与知乎答主收进这本手账～</p>
           </div>
           <div class="memory-history">
             <span class="pref-label">跨图探索记忆（保存在本机）</span>
@@ -266,8 +292,12 @@
     <p class="toast" id="upload-error" role="alert" hidden></p>
   </section>
 
-  <!-- 放大画面时的临时入口 -->
+  <!-- 放大画面时的临时入口 + 整图好奇雷达 -->
   <button type="button" class="full-view" id="full-view" hidden>看整张图</button>
+  <button type="button" class="radar-btn" id="radar-btn" hidden title="让刘看山扫描整张照片找出多个好奇宝藏点">
+    <svg class="radar-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5"/></svg>
+    <span id="radar-label">找宝藏点</span>
+  </button>
 
   <input type="file" id="upload" accept="image/jpeg,image/png,image/webp" hidden>
   <input type="file" id="camera" accept="image/jpeg,image/png,image/webp" capture="environment" hidden>

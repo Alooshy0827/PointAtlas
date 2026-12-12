@@ -543,3 +543,73 @@ async def narrate(*, kind: str, source: dict, label: str, question: str = "", pr
             raise ZhidaUnavailable("generalized_case")
         return scope + text
     return f"知乎作者{author}这样解释。" + text
+
+
+async def generate_zhihu_quiz(*, label: str, source: dict) -> dict | None:
+    """Generate a single grounded 3-option child-friendly trivia challenge from the matched Zhihu source."""
+    if not isinstance(source, dict) or not qwen_followup_available():
+        return None
+    evidence = str(source.get("evidence") or "").strip()
+    title = str(source.get("title") or "").strip()
+    author = str(source.get("author") or "").strip()
+    url = str(source.get("url") or "").strip()
+    if len(evidence) < 18 or not author:
+        return None
+    prompt = "\n".join((
+        "你是刘看山，正在和 6-12 岁孩子玩「知乎冷知识猜猜看」小挑战。",
+        "请严格依据下方知乎原文里明确写出的正面事实，出 1 道有趣的 3 选 1 选择题。",
+        "规则：",
+        "1. 题干 12-36 字，口语自然有趣，不考晦涩参数、不考否定排除题；",
+        "2. correct 是唯一明确符合原文正面事实的正确选项（4-18 字）；",
+        "3. distractors 是 2 个与原文事实相反或孩子容易猜错的干扰项（各 4-18 字），绝不能和 correct 意思相近；",
+        "4. explanation 用 1 句 16-60 字刘看山温柔口语直接揭晓真相（禁止出现“原文明确说”“反向证明”“未被提及”“干扰项”等评卷腔）；",
+        "5. 若原文只有泛泛评价、没有足够具体的正面事实，返回 {\"available\":false}。",
+        "只返回 JSON：{\"available\":true,\"question\":\"...\",\"correct\":\"...\",\"distractors\":[\"...\",\"...\"],\"explanation\":\"...\"}。",
+        f"当前探索对象：{label}",
+        f"知乎标题：{title}",
+        f"知乎作者：{author}",
+        f"知乎原文依据：{evidence}",
+    ))
+    try:
+        result = await _request_qwen_followup(prompt, temperature=0.3, max_tokens=280)
+    except ZhidaUnavailable:
+        return None
+    if not isinstance(result, dict) or not result.get("available"):
+        return None
+    question = str(result.get("question") or "").strip()
+    correct = re.sub(r"^[A-Ca-c][.、:：\s]+", "", str(result.get("correct") or "").strip())
+    distractors = result.get("distractors")
+    explanation = str(result.get("explanation") or "").strip()
+    if (not (8 <= len(question) <= 48)
+            or not (2 <= len(correct) <= 24)
+            or not isinstance(distractors, list) or len(distractors) != 2
+            or not (10 <= len(explanation) <= 95)):
+        return None
+    if re.search(r"原文(?:明确|中)?(?:说|未提及)|反向证明|干扰项|不符合事实", explanation):
+        return None
+    raw_opts = [correct] + [re.sub(r"^[A-Ca-c][.、:：\s]+", "", str(d or "").strip()) for d in distractors]
+    clean_opts: list[str] = []
+    for text in raw_opts:
+        if not (2 <= len(text) <= 24) or text in clean_opts:
+            return None
+        if check_text(text, age=7).action != "pass" or not _safe_input(text):
+            return None
+        clean_opts.append(text)
+    if (check_text(question, age=7).action != "pass" or not _safe_input(question)
+            or check_text(explanation, age=7).action != "pass" or not _safe_input(explanation)
+            or _LINK_OR_CITATION.search(question) or _LINK_OR_CITATION.search(explanation)):
+        return None
+    # Deterministically position the correct option across A/B/C so answer_index is always exact
+    slot = sum(ord(ch) for ch in question) % 3
+    ordered = list(clean_opts[1:])
+    ordered.insert(slot, correct)
+    return {
+        "available": True,
+        "question": question,
+        "options": ordered,
+        "answer_index": slot,
+        "explanation": explanation,
+        "source_author": author,
+        "source_title": title,
+        "source_url": url,
+    }

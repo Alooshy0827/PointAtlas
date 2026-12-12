@@ -516,3 +516,112 @@ async def identify(path, x, y, need_scene=False, *, scene_hint=""):
     except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as exc:
         LOG.warning('本地视觉请求未完成 (%s)', type(exc).__name__)
     return None
+
+
+HOTSPOTS_PROMPT = (
+    "帮 6-12 岁孩子在这张照片里找出 3 到 4 个最值得好奇探索的物体或局部细节，"
+    "优先挑有意思、能讲出原理或故事的具体物件（避开空白背景、人名、品牌商标和隐私文字）。"
+    "只返回 JSON 对象，格式为："
+    '{"hotspots":[{"x":0.5,"y":0.5,"label":"2-6字中文普通名词","teaser":"8-16字引发好奇的短问句"}]}。'
+    "x 和 y 是该目标中心点在整张图里的归一化坐标（0.08 到 0.92 之间），点之间尽量分散开。"
+    "不要输出 Markdown 或任何多余说明。"
+)
+
+
+def _parse_hotspots(raw: str) -> list[dict]:
+    from .content_safety import check_text
+    from .object_detail import safe_open_noun
+
+    text = str(raw or "").strip()
+    if not text:
+        return []
+    items = None
+    try:
+        parsed = json.loads(text)
+        if isinstance(parsed, dict) and isinstance(parsed.get("hotspots"), list):
+            items = parsed["hotspots"]
+        elif isinstance(parsed, list):
+            items = parsed
+    except ValueError:
+        pass
+    if items is None:
+        start = text.find("[")
+        end = text.rfind("]")
+        if start < 0 or end <= start:
+            return []
+        try:
+            items = json.loads(text[start:end + 1])
+        except ValueError:
+            return []
+    if not isinstance(items, list):
+        return []
+    cleaned: list[dict] = []
+    seen_labels: set[str] = set()
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        try:
+            x = float(item.get("x"))
+            y = float(item.get("y"))
+        except (TypeError, ValueError):
+            continue
+        if not (math.isfinite(x) and math.isfinite(y)):
+            continue
+        # Tolerate 0..100 or 0..1000 coordinate outputs from VLMs cleanly
+        if x > 1.0 or y > 1.0:
+            scale = 1000.0 if max(x, y) > 100.0 else 100.0
+            x /= scale
+            y /= scale
+        x = max(0.08, min(0.92, x))
+        y = max(0.08, min(0.92, y))
+        label = safe_open_noun(str(item.get("label") or ""))
+        if not label or label in seen_labels:
+            continue
+        if any(math.hypot(x - prev["x"], y - prev["y"]) < 0.14 for prev in cleaned):
+            continue
+        teaser = str(item.get("teaser") or "").strip().strip("“”\"'")
+        if len(teaser) > 24 or (teaser and check_text(teaser, age=7).action != "pass"):
+            teaser = f"看看「{label}」藏着什么秘密？"
+        if not teaser:
+            teaser = f"点开看看「{label}」"
+        seen_labels.add(label)
+        cleaned.append({
+            "id": f"h{len(cleaned) + 1}",
+            "x": round(x, 4),
+            "y": round(y, 4),
+            "label": label,
+            "teaser": teaser,
+        })
+        if len(cleaned) >= 4:
+            break
+    return cleaned
+
+
+async def scan_hotspots(path, *, provider=None) -> list[dict]:
+    """Scan a whole photo once and return 3-4 child-safe interactive curiosity hotspots."""
+    chosen = provider or point_name_provider()
+    remote = chosen in {"deepseek", "qwen", "bailian"}
+    if not remote and not available():
+        return []
+    try:
+        scene = Image.open(path).convert("RGB")
+        scene.thumbnail((640, 640), Image.Resampling.LANCZOS)
+        content = [_image_part(scene), {"type": "text", "text": HOTSPOTS_PROMPT}]
+        if remote:
+            url, model, headers, options = _cloud_vision_config(chosen)
+            payload = {"model": model, "messages": [{"role": "user", "content": content}],
+                       "max_tokens": 360, "temperature": 0.2, **options}
+            async with httpx.AsyncClient(timeout=httpx.Timeout(22, connect=5), trust_env=False) as client:
+                response = await client.post(url, headers=headers, json=payload)
+                response.raise_for_status()
+        else:
+            payload = {"model": "local", "messages": [{"role": "user", "content": content}],
+                       "max_tokens": 360, "temperature": 0.2}
+            async with httpx.AsyncClient(timeout=httpx.Timeout(35, connect=2), trust_env=False) as client:
+                response = await _post_local(client, payload)
+                response.raise_for_status()
+        raw = response.json()["choices"][0]["message"]["content"]
+        return _parse_hotspots(raw)
+    except Exception as exc:
+        LOG.warning("整图好奇雷达未完成 (%s)", type(exc).__name__)
+        return []

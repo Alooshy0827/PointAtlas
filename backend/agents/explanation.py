@@ -6,7 +6,7 @@ import re
 
 from ..explore_timing import timed
 from .content_safety import check_text, contains_private_disclosure
-from .source_match import match_source, plan_search
+from .source_match import extract_zhihu_question, match_perspectives, match_source, plan_search
 from .zhida_narrator import (
     ZhidaInsufficient,
     ZhidaUnavailable,
@@ -113,10 +113,15 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
     if (previous_source and question and not needs_more
             and (not focus or previous_kind == "story" or focus[0] != "经历")):
         try:
-            return await _narrate_source(previous_kind, previous_source, label, previous.get("query", query),
-                                         question, previous_text, on_progress,
-                                         persona_style=persona_style, emotion=emotion,
-                                         live_capture=live_capture)
+            out = await _narrate_source(previous_kind, previous_source, label, previous.get("query", query),
+                                        question, previous_text, on_progress,
+                                        persona_style=persona_style, emotion=emotion,
+                                        live_capture=live_capture)
+            if previous.get("zhihu_question"):
+                out["zhihu_question"] = previous["zhihu_question"]
+            if previous.get("perspectives"):
+                out["perspectives"] = previous["perspectives"]
+            return out
         except ZhidaInsufficient as refusal:
             # Reference resolution can reuse the same article. When that excerpt
             # cannot answer the question, search for a different piece of evidence.
@@ -154,9 +159,18 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
             continue
         kind, source = match
         try:
-            return await _narrate_source(kind, source, label, query, question, previous_text, on_progress,
-                                         persona_style=persona_style, emotion=emotion,
-                                         live_capture=live_capture)
+            out = await _narrate_source(kind, source, label, query, question, previous_text, on_progress,
+                                        persona_style=persona_style, emotion=emotion,
+                                        live_capture=live_capture)
+            if out.get("status") == "matched":
+                zq = extract_zhihu_question(items, source)
+                if zq:
+                    out["zhihu_question"] = zq
+                persps = match_perspectives(items, detail, anchors, kind, source,
+                                            limit=3, use_scene_context=use_scene)
+                if persps:
+                    out["perspectives"] = persps
+            return out
         except ZhidaInsufficient as refusal:
             # The narrator also uses this exception for privacy and attribution
             # failures. An unspecified refusal can only retry a factual passage.
@@ -171,3 +185,27 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
                                      different_post=True, use_scene_context=use_scene,
                                      preferred_kind=preferred_kind)
     return _observation("no_match", "我找到的帖子还不足以解释你问的这一处。我们换个细节看看吧。", query)
+
+
+async def explain_perspective(perspective: dict, label: str, *, query: str = "",
+                              persona_style: str = "balanced", live_capture: bool = False) -> dict:
+    """Narrate a specific server-validated Zhihu perspective card on demand."""
+    if not isinstance(perspective, dict) or not perspective.get("evidence") or not perspective.get("author"):
+        return _observation("no_match", "这位答主的观点暂时没有可读依据。", query)
+    source = {
+        "title": perspective.get("title", ""),
+        "author": perspective.get("author", ""),
+        "url": perspective.get("url", ""),
+        "evidence": perspective.get("evidence", ""),
+    }
+    kind = "story" if perspective.get("kind") == "story" else "science"
+    try:
+        return await _narrate_source(kind, source, label or "这个细节", query, "", "",
+                                     persona_style=persona_style, live_capture=live_capture)
+    except ZhidaInsufficient:
+        credit = photo_attribution(source) or article_context(source) or f"知乎作者{source['author']}写道："
+        text = f"{credit}“{source['evidence']}”。"
+        if check_text(text, age=7).action != "pass":
+            return _observation("no_match", "这段原文暂时不适合直接讲述。", query)
+        return {"status": "matched", "kind": kind, "text": text, "source": source,
+                "query": query, "narration": "excerpt"}

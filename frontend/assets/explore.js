@@ -20,6 +20,7 @@
   ];
 
   const MEMORY_STORAGE_KEY = "pointatlas.companion.memory.v1";
+  const ATLAS_STORAGE_KEY = "pointatlas.atlas.v1";
   const ASR_TARGET_RATE = 16000;
   const ASR_MAX_MS = 15000;
 
@@ -393,6 +394,16 @@
     let pendingVoiceAsk = null;
     let memoryOpen = false;
     let memoryState = null;
+    let atlasItems = [];
+    let activePerspectives = [];
+    let switchingPerspective = false;
+    let photoHotspots = [];
+    let visitedHotspots = new Set();
+    let scanningHotspots = false;
+    let activeQuiz = null;
+    let loadingQuiz = false;
+    let lastZhihuQuestion = "";
+    let lastSourceAuthor = "";
     let memoryWelcome = "";
     let memoryEpoch = 0;
     let zoomed = false;
@@ -1766,6 +1777,15 @@
           : transcribing ? "马上交给刘看山回答" : "直接说出你的好奇，不用打字";
       }
       el("guide-actions").hidden = el("zoom-detail").hidden && retry.hidden;
+      const shareBtn = el("share-zhihu");
+      if (shareBtn) shareBtn.disabled = !(notes.length > 0 || currentLabel);
+      const radarBtn = el("radar-btn");
+      if (radarBtn) {
+        radarBtn.hidden = !(ready && !isLive());
+        radarBtn.disabled = scanningHotspots || busy;
+        radarBtn.setAttribute("data-loading", String(scanningHotspots));
+        radarBtn.setAttribute("data-active", String(photoHotspots.length > 0));
+      }
       syncTypingForm();
       const isAudible = !!remoteSpeech?.playing;
       guide.setAttribute("data-busy", String(busy || transcribing));
@@ -1805,6 +1825,24 @@
       el("sources").replaceChildren();
       el("source-box").hidden = true;
       el("source-box").open = false;
+      const zqEl = el("zhihu-question");
+      if (zqEl) { zqEl.textContent = ""; zqEl.hidden = true; }
+      const pWrap = el("perspectives-wrap");
+      const pList = el("perspectives-list");
+      if (pList) pList.replaceChildren();
+      if (pWrap) pWrap.hidden = true;
+      activePerspectives = [];
+      switchingPerspective = false;
+      const qBar = el("quiz-bar");
+      const qTrig = el("quiz-trigger");
+      if (qBar) qBar.hidden = true;
+      if (qTrig) { qTrig.hidden = false; qTrig.disabled = false; qTrig.textContent = "考考我 · 猜猜看"; }
+      const qCard = el("quiz-card");
+      if (qCard) { qCard.replaceChildren(); qCard.hidden = true; }
+      activeQuiz = null;
+      loadingQuiz = false;
+      lastZhihuQuestion = "";
+      lastSourceAuthor = "";
       responseText = "";
       responseGuide = "";
       responseSelection = null;
@@ -2502,6 +2540,18 @@
           if (!recording) return;
           const channel = event.inputBuffer.getChannelData(0);
           chunks.push(new Float32Array(channel));
+          if (typeof micButton.querySelectorAll === "function") {
+            let sum = 0;
+            for (let i = 0; i < channel.length; i += 8) sum += channel[i] * channel[i];
+            const rms = Math.sqrt(sum / Math.max(1, channel.length / 8));
+            const level = Math.min(1, rms * 9);
+            const bars = micButton.querySelectorAll(".voice-hero-eq i");
+            const weights = [0.65, 1.0, 0.9, 0.7];
+            for (let b = 0; b < bars.length; b++) {
+              const h = Math.round(4 + level * 12 * (weights[b] || 0.8));
+              bars[b].style.height = h + "px";
+            }
+          }
         };
         source.connect(processor);
         processor.connect(ctx.destination);
@@ -2652,6 +2702,7 @@
       if (!restoring) {
         notes = [];
         nextNoteOrder = 1;
+        clearHotspots();
         clearConversation();
         if (!fromCamera) {
           collapseIsland();
@@ -2857,6 +2908,10 @@
       mark(point);
       layoutChanged();
       const source = showSources(data);
+      lastZhihuQuestion = data.zhihu_question || "";
+      lastSourceAuthor = source?.author || "";
+      renderZhihuQuestion(lastZhihuQuestion);
+      renderPerspectives(Array.isArray(data.perspectives) ? data.perspectives : []);
       if (data.status === "ok" && responseText.trim()) buildReply(responseText);   // 正文按句拆开并挂上 ①②③
       if (currentLabel && (data.status === "ok" || data.status === "no_match")) {
         recordTurn(questionText, source?.author);
@@ -2894,10 +2949,12 @@
         play3d("happy");
         setWhisper(data.mode === "story" ? "找到一段知乎故事！" : "发现一条有趣知识！", 2800);
         rememberNote(data, source);
+        recordAtlasEntry(detail, source, false);
         const followups = Array.isArray(data.followups) && data.followups.length
           ? data.followups
           : [data.mode === "story" ? "它有什么用？" : "有人讲过它的故事吗？"];
         for (const item of followups) addOption(item, item);
+        if (source) addQuizButton();
       } else if (data.status === "unavailable") {
         setMood("error");
         setWhisper("知乎暂时连不上啦…", 2600);
@@ -3332,11 +3389,516 @@
     el("memory-clear").addEventListener("click", async () => {
       memoryEpoch += 1;
       writeStoredMemory(null);
+      clearAtlas();
       memoryWelcome = "";
       renderMemory({long_term: [], persona: {}});
       await syncMemoryToServer({reset: true});
       setWhisper("记忆已经清空啦，我们重新开始探险！", 2600);
     });
+
+    // ── 决赛增强：知乎同款问题 + 多视角圆桌 + 整图好奇雷达 + 猜猜看 + 万象图鉴 + 知乎灵感 ──
+
+    function renderZhihuQuestion(q) {
+      const box = el("zhihu-question");
+      if (!box) return;
+      const text = String(q || "").trim();
+      box.textContent = text ? ("知乎同款好奇：" + text) : "";
+      box.hidden = !text;
+    }
+
+    function renderPerspectives(items) {
+      activePerspectives = Array.isArray(items) ? items : [];
+      const wrap = el("perspectives-wrap");
+      const list = el("perspectives-list");
+      if (!wrap || !list) return;
+      list.replaceChildren();
+      if (activePerspectives.length < 2) {
+        wrap.hidden = true;
+        return;
+      }
+      wrap.hidden = false;
+      for (const item of activePerspectives) {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = "perspective-card";
+        card.setAttribute("data-lens", item.lens || "principle");
+        card.setAttribute("data-active", String(!!item.active));
+        card.disabled = switchingPerspective;
+        const top = document.createElement("span");
+        top.className = "perspective-top";
+        const lensEl = document.createElement("span");
+        lensEl.className = "perspective-lens";
+        const dot = document.createElement("i");
+        lensEl.append(dot, item.lens_label || "行家拆解");
+        const authorEl = document.createElement("span");
+        authorEl.className = "perspective-author";
+        authorEl.textContent = item.author ? ("@" + item.author) : "";
+        top.append(lensEl, authorEl);
+        const titleEl = document.createElement("span");
+        titleEl.className = "perspective-title";
+        titleEl.textContent = item.title || item.excerpt || "";
+        card.append(top, titleEl);
+        card.addEventListener("click", () => {
+          if (!item.active && !switchingPerspective) switchPerspective(item.id);
+        });
+        list.append(card);
+      }
+    }
+
+    async function switchPerspective(perspectiveId) {
+      if (!responseSelection || switchingPerspective || busy) return;
+      const stamp = clock.snapshot();
+      switchingPerspective = true;
+      renderPerspectives(activePerspectives);
+      setWhisper("换一位知乎答主讲给你听…", 2000);
+      silence();
+      try {
+        const token = await sessionToken();
+        if (!clock.current(stamp)) return;
+        const data = await post("/perspective", {
+          body: {version: responseSelection.version, selection: responseSelection.selection, perspective_id: perspectiveId},
+          token
+        });
+        if (!clock.current(stamp)) return;
+        const displayBody = cleanDisplayText(data.text || "", data);
+        responseText = displayBody;
+        const modeLabel = data.mode === "story" ? "知乎 · 亲历故事" : "知乎 · 知识发现";
+        showNote(modeLabel, data.detail || currentLabel || "这个细节", displayBody);
+        if (responseText.trim()) buildReply(responseText);
+        const source = showSources(data);
+        lastSourceAuthor = source?.author || "";
+        renderPerspectives(Array.isArray(data.perspectives) ? data.perspectives : activePerspectives);
+        const qCard = el("quiz-card");
+        if (qCard) { qCard.replaceChildren(); qCard.hidden = true; }
+        activeQuiz = null;
+        rememberNote(data, source);
+        recordAtlasEntry(data.detail || currentLabel, source, false);
+        setMood(data.mode === "story" ? "story" : "science");
+        triggerHop();
+        play3d("happy");
+        setWhisper(source?.author ? ("现在由 @" + source.author + " 的视角接着讲～") : "换了个新视角！", 2600);
+        if (speakEnabled && responseText) speak();
+      } catch {
+        if (clock.current(stamp)) toast("这个视角暂时没能切过去，可以再点一次。");
+      } finally {
+        if (clock.current(stamp)) {
+          switchingPerspective = false;
+          renderPerspectives(activePerspectives);
+        }
+      }
+    }
+
+    function clearHotspots() {
+      photoHotspots = [];
+      visitedHotspots = new Set();
+      scanningHotspots = false;
+      const box = el("photo-hotspots");
+      if (box) { box.replaceChildren(); box.hidden = true; }
+      const label = el("radar-label");
+      if (label) label.textContent = "找宝藏点";
+    }
+
+    function updateRadarLabel() {
+      const label = el("radar-label");
+      if (!label) return;
+      if (scanningHotspots) {
+        label.textContent = "雷达扫描中…";
+      } else if (photoHotspots.length) {
+        label.textContent = "宝藏图谱 " + visitedHotspots.size + "/" + photoHotspots.length;
+      } else {
+        label.textContent = "找宝藏点";
+      }
+    }
+
+    function renderHotspots() {
+      const box = el("photo-hotspots");
+      if (!box) return;
+      box.replaceChildren();
+      box.hidden = !photoHotspots.length;
+      updateRadarLabel();
+      for (const spot of photoHotspots) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "hotspot-pin";
+        btn.style.left = (spot.x * 100) + "%";
+        btn.style.top = (spot.y * 100) + "%";
+        btn.setAttribute("data-visited", String(visitedHotspots.has(spot.id)));
+        btn.setAttribute("title", spot.teaser || spot.label);
+        const dot = document.createElement("span");
+        dot.className = "hotspot-dot";
+        dot.append(document.createElement("i"));
+        const tag = document.createElement("span");
+        tag.className = "hotspot-tag";
+        tag.textContent = spot.label;
+        btn.append(dot, tag);
+        btn.addEventListener("click", event => {
+          if (event && typeof event.stopPropagation === "function") event.stopPropagation();
+          visitedHotspots.add(spot.id);
+          renderHotspots();
+          explore({x: spot.x, y: spot.y});
+        });
+        box.append(btn);
+      }
+    }
+
+    async function scanHotspots() {
+      if (!ready || isLive() || scanningHotspots) return;
+      if (photoHotspots.length) {
+        const box = el("photo-hotspots");
+        if (box) box.hidden = !box.hidden;
+        return;
+      }
+      const stamp = clock.snapshot();
+      scanningHotspots = true;
+      updateRadarLabel();
+      actions();
+      setWhisper("看山帮你扫描整张图的宝藏点～", 2400);
+      try {
+        const token = await sessionToken();
+        if (!clock.current(stamp)) return;
+        const data = await post("/hotspots", {body: {version: stamp.version}, token});
+        if (!clock.current(stamp)) return;
+        photoHotspots = Array.isArray(data.hotspots) ? data.hotspots : [];
+        if (photoHotspots.length) {
+          renderHotspots();
+          triggerHop();
+          play3d("happy");
+          setWhisper("找到 " + photoHotspots.length + " 处好奇宝藏点，点光点看看！", 3200);
+        } else {
+          toast("这张图可以直接点你好奇的地方哦。");
+        }
+      } catch {
+        if (clock.current(stamp)) toast("雷达暂时没扫出热点，直接点画面任意位置就行。");
+      } finally {
+        if (clock.current(stamp)) {
+          scanningHotspots = false;
+          updateRadarLabel();
+          actions();
+        }
+      }
+    }
+    el("radar-btn")?.addEventListener("click", scanHotspots);
+
+    function addQuizButton() {
+      const qBar = el("quiz-bar");
+      const qTrig = el("quiz-trigger");
+      if (qBar) qBar.hidden = false;
+      if (qTrig) { qTrig.hidden = false; qTrig.disabled = false; qTrig.textContent = "考考我 · 猜猜看"; }
+    }
+    el("quiz-trigger")?.addEventListener("click", () => openQuiz(el("quiz-trigger")));
+
+    async function openQuiz(triggerBtn) {
+      if (!responseSelection || loadingQuiz) return;
+      const card = el("quiz-card");
+      if (!card) return;
+      if (activeQuiz) {
+        card.hidden = !card.hidden;
+        return;
+      }
+      const stamp = clock.snapshot();
+      loadingQuiz = true;
+      if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = "出题中…"; }
+      try {
+        const token = await sessionToken();
+        if (!clock.current(stamp)) return;
+        const data = await post("/quiz", {
+          body: {version: responseSelection.version, selection: responseSelection.selection},
+          token
+        });
+        if (!clock.current(stamp)) return;
+        if (!data || !data.available) {
+          toast("这段原文较短，换一个细节再玩猜猜看吧！");
+          if (triggerBtn) triggerBtn.hidden = true;
+          return;
+        }
+        activeQuiz = data;
+        renderQuiz(data);
+        if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = "收起猜猜看"; }
+      } catch {
+        if (clock.current(stamp)) {
+          toast("小挑战暂时没加载出来，可以再试一次。");
+          if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = "考考我 · 猜猜看"; }
+        }
+      } finally {
+        loadingQuiz = false;
+      }
+    }
+
+    function renderQuiz(quiz) {
+      const card = el("quiz-card");
+      if (!card) return;
+      card.replaceChildren();
+      card.hidden = false;
+      const head = document.createElement("div");
+      head.className = "quiz-head";
+      const badge = document.createElement("span");
+      badge.className = "quiz-badge";
+      badge.textContent = "知乎冷知识猜猜看";
+      head.append(badge);
+      const qEl = document.createElement("p");
+      qEl.className = "quiz-q";
+      qEl.textContent = quiz.question;
+      const optsBox = document.createElement("div");
+      optsBox.className = "quiz-opts";
+      const resultBox = document.createElement("p");
+      resultBox.className = "quiz-result";
+      resultBox.hidden = true;
+      const letters = ["A", "B", "C"];
+      const optButtons = [];
+      quiz.options.forEach((optText, idx) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "quiz-opt";
+        const key = document.createElement("span");
+        key.className = "quiz-opt-key";
+        key.textContent = letters[idx] || String(idx + 1);
+        b.append(key, optText);
+        b.addEventListener("click", () => {
+          const correct = idx === quiz.answer_index;
+          optButtons.forEach((btn, i) => {
+            btn.disabled = true;
+            if (i === quiz.answer_index) btn.setAttribute("data-state", "correct");
+            else if (i === idx && !correct) btn.setAttribute("data-state", "wrong");
+          });
+          resultBox.replaceChildren();
+          const lead = document.createElement("strong");
+          lead.textContent = correct ? "答对啦！ " : "差一点点！ ";
+          resultBox.append(lead, quiz.explanation + (quiz.source_author ? ("（来自知乎答主 @" + quiz.source_author + "）") : ""));
+          resultBox.hidden = false;
+          if (correct) {
+            triggerHop();
+            play3d("happy");
+            setWhisper("太厉害了！通关印章已收进万象图鉴～", 3200);
+            recordAtlasEntry(currentLabel, {author: quiz.source_author, title: quiz.source_title, url: quiz.source_url}, true);
+          } else {
+            setWhisper("记住这个有趣冷知识啦，继续去发现下一处吧～", 2800);
+          }
+        });
+        optButtons.push(b);
+        optsBox.append(b);
+      });
+      card.append(head, qEl, optsBox, resultBox);
+    }
+
+    function readAtlas() {
+      if (!hasLocalStorage()) return [];
+      try {
+        const raw = window.localStorage.getItem(ATLAS_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed.slice(0, 24) : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function writeAtlas(items) {
+      if (!hasLocalStorage()) return;
+      try {
+        if (!items || !items.length) {
+          window.localStorage.removeItem(ATLAS_STORAGE_KEY);
+          return;
+        }
+        window.localStorage.setItem(ATLAS_STORAGE_KEY, JSON.stringify(items.slice(0, 24)));
+      } catch {}
+    }
+
+    function capturePointThumb() {
+      try {
+        if (!hasLocalStorage() || !subject || !subject.naturalWidth || !subject.naturalHeight || !point) return "";
+        const c = document.createElement("canvas");
+        if (!c || typeof c.getContext !== "function") return "";
+        c.width = 120;
+        c.height = 120;
+        const ctx = c.getContext("2d");
+        if (!ctx) return "";
+        const sw = subject.naturalWidth;
+        const sh = subject.naturalHeight;
+        const side = Math.max(80, Math.min(sw, sh) * 0.42);
+        const sx = Math.max(0, Math.min(sw - side, point.x * sw - side / 2));
+        const sy = Math.max(0, Math.min(sh - side, point.y * sh - side / 2));
+        ctx.drawImage(subject, sx, sy, side, side, 0, 0, 120, 120);
+        return typeof c.toDataURL === "function" ? c.toDataURL("image/jpeg", 0.68) : "";
+      } catch {
+        return "";
+      }
+    }
+
+    function recordAtlasEntry(label, source, quizPassed) {
+      const cleanLabel = String(label || "").trim();
+      if (!cleanLabel) return;
+      const author = String(source?.author || "").trim();
+      const existing = atlasItems.find(item => item.label === cleanLabel);
+      const thumb = existing?.thumb || capturePointThumb();
+      const entry = {
+        label: cleanLabel,
+        author: author || existing?.author || "",
+        title: String(source?.title || existing?.title || ""),
+        url: String(source?.url || existing?.url || ""),
+        thumb,
+        quizPassed: !!(existing?.quizPassed || quizPassed),
+        ts: Date.now()
+      };
+      atlasItems = [entry, ...atlasItems.filter(item => item.label !== cleanLabel)].slice(0, 24);
+      writeAtlas(atlasItems);
+      renderAtlas();
+    }
+
+    function clearAtlas() {
+      atlasItems = [];
+      writeAtlas([]);
+      renderAtlas();
+    }
+
+    function renderAtlas() {
+      const grid = el("atlas-grid");
+      const stats = el("atlas-stats");
+      const empty = el("atlas-empty");
+      if (!grid || !stats || !empty) return;
+      grid.replaceChildren();
+      const authors = new Set(atlasItems.map(i => i.author).filter(Boolean));
+      const quizCount = atlasItems.filter(i => i.quizPassed).length;
+      stats.textContent = atlasItems.length + " 枚印章 · " + authors.size + " 位知乎答主"
+        + (quizCount ? (" · " + quizCount + " 次通关") : "");
+      empty.hidden = atlasItems.length > 0;
+      for (const item of atlasItems) {
+        const card = document.createElement("div");
+        card.className = "atlas-stamp";
+        const thumbBox = document.createElement("div");
+        thumbBox.className = "atlas-thumb";
+        if (item.thumb) {
+          const img = document.createElement("img");
+          img.src = item.thumb;
+          img.alt = item.label;
+          thumbBox.append(img);
+        } else {
+          const fb = document.createElement("span");
+          fb.className = "atlas-thumb-fallback";
+          fb.textContent = item.label.slice(0, 2);
+          thumbBox.append(fb);
+        }
+        if (item.quizPassed) {
+          const star = document.createElement("span");
+          star.className = "atlas-star";
+          star.textContent = "★";
+          star.setAttribute("title", "猜猜看已通关");
+          thumbBox.append(star);
+        }
+        const lbl = document.createElement("span");
+        lbl.className = "atlas-label";
+        lbl.textContent = item.label;
+        const auth = document.createElement("span");
+        auth.className = "atlas-author";
+        auth.textContent = item.author ? ("@" + item.author) : "探索发现";
+        card.append(thumbBox, lbl, auth);
+        grid.append(card);
+      }
+    }
+
+    function exportZhihuCuriosityCard() {
+      const label = currentLabel || notes[0]?.detail || "";
+      if (!label) return;
+      const askDraft = lastZhihuQuestion || ("拍到了「" + label + "」，它背后有什么好玩的故事或设计原理？");
+      const copyText = "#指间万象# " + askDraft + (lastSourceAuthor ? ("（已听过知乎答主 @" + lastSourceAuthor + " 的分享，还想听听更多视角！）") : "");
+      if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        navigator.clipboard.writeText(copyText).catch(() => {});
+      }
+      try {
+        const c = document.createElement("canvas");
+        if (!c || typeof c.getContext !== "function") throw new Error("no canvas");
+        c.width = 900;
+        c.height = 1120;
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#fffdf7";
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.strokeStyle = "#1c1b19";
+        ctx.lineWidth = 4;
+        ctx.strokeRect(24, 24, c.width - 48, c.height - 48);
+        ctx.fillStyle = "#f3e9b8";
+        ctx.fillRect(52, 54, 260, 44);
+        ctx.strokeStyle = "#1c1b19";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(52, 54, 260, 44);
+        ctx.fillStyle = "#1c1b19";
+        ctx.font = "bold 22px sans-serif";
+        ctx.fillText("知乎 · 指间万象好奇卡", 68, 84);
+        if (subject && subject.naturalWidth && subject.naturalHeight) {
+          const scale = Math.min(796 / subject.naturalWidth, 540 / subject.naturalHeight);
+          const dw = subject.naturalWidth * scale;
+          const dh = subject.naturalHeight * scale;
+          const dx = (c.width - dw) / 2;
+          const dy = 128 + (540 - dh) / 2;
+          ctx.drawImage(subject, dx, dy, dw, dh);
+          if (point) {
+            ctx.save();
+            ctx.setLineDash([10, 8]);
+            ctx.strokeStyle = "#1c1b19";
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.arc(dx + point.x * dw, dy + point.y * dh, 46, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+        ctx.fillStyle = "#1c1b19";
+        ctx.font = "bold 44px sans-serif";
+        ctx.fillText("我发现了：" + label, 56, 748);
+        ctx.fillStyle = "#3c3a35";
+        ctx.font = "28px sans-serif";
+        const line1 = askDraft.slice(0, 26);
+        const line2 = askDraft.slice(26, 54);
+        ctx.fillText(line1, 56, 812);
+        if (line2) ctx.fillText(line2, 56, 854);
+        ctx.fillStyle = "#6f6b62";
+        ctx.font = "22px sans-serif";
+        ctx.fillText("带着真实世界的好奇心，去知乎听更多人的答案", 56, 940);
+        if (lastSourceAuthor) ctx.fillText("已联动知乎答主：@" + lastSourceAuthor, 56, 982);
+        const kanshanImg = el("kanshan");
+        if (kanshanImg && kanshanImg.naturalWidth) {
+          ctx.drawImage(kanshanImg, 700, 910, 140, 170);
+        }
+        const link = document.createElement("a");
+        link.href = c.toDataURL("image/png");
+        link.download = "指间万象-知乎好奇卡-" + label + ".png";
+        link.click();
+        toast("知乎好奇卡已导出，提问文案也已复制，可直接去知乎发问！");
+      } catch {
+        toast("提问文案已复制，可以直接去知乎发问或发想法！");
+      }
+    }
+    el("share-zhihu")?.addEventListener("click", exportZhihuCuriosityCard);
+
+    async function loadHotInspirations() {
+      const wrap = el("hot-sparks");
+      const list = el("hot-sparks-list");
+      if (!wrap || !list || typeof fetch !== "function" || typeof document.querySelector !== "function") return;
+      try {
+        const res = await fetch("/api/explore/inspirations", {cache: "no-store"});
+        if (!res.ok) return;
+        const data = await res.json();
+        const items = Array.isArray(data.items) ? data.items : [];
+        if (!items.length) return;
+        list.replaceChildren();
+        for (const item of items.slice(0, 3)) {
+          const a = document.createElement("a");
+          a.className = "spark-card";
+          a.href = safeSourceUrl(item.url) || "https://www.zhihu.com/";
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          const tag = document.createElement("span");
+          tag.className = "spark-tag";
+          tag.textContent = item.tag || "知乎灵感";
+          const title = document.createElement("span");
+          title.className = "spark-title";
+          title.textContent = item.title || "";
+          const hint = document.createElement("span");
+          hint.className = "spark-hint";
+          hint.textContent = item.hint || "";
+          a.append(tag, title, hint);
+          list.append(a);
+        }
+        wrap.hidden = false;
+      } catch {}
+    }
 
     // 无摄像头空状态下的快捷示范图体验（仅用户主动点击时加载）
     async function tryBuiltInSample(filename) {
@@ -3363,6 +3925,9 @@
     });
     const initialMemory = readStoredMemory();
     if (initialMemory) renderMemory(initialMemory);
+    atlasItems = readAtlas();
+    renderAtlas();
+    loadHotInspirations();
     renderSpeechToggle();
     renderFloatToggle();
     initFloating();

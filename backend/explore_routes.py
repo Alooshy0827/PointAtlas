@@ -76,6 +76,19 @@ class SpeechSelection(Selection):
     segment: int | None = Field(default=None, ge=0, le=5)
 
 
+class PerspectiveRequest(Selection):
+    perspective_id: str = Field(min_length=1, max_length=32)
+
+
+class HotspotsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: int = Field(gt=0, le=2**53 - 1)
+
+
+class QuizRequest(Selection):
+    pass
+
+
 class Point(Selection):
     x: float = Field(ge=0, le=1, allow_inf_nan=False)
     y: float = Field(ge=0, le=1, allow_inf_nan=False)
@@ -105,6 +118,7 @@ class Frame:
     digest: bytes
     native_cache: FrameVisionCache = field(default_factory=FrameVisionCache)
     labels: dict[tuple[int, int], dict] = field(default_factory=dict)
+    hotspots: list[dict] | None = None
 
 
 def prepare_frame(data: bytes, previous: Frame | None = None) -> Frame:
@@ -142,6 +156,49 @@ async def inspect_detail(*args, **kwargs):
 async def explain_detail(*args, **kwargs):
     from backend.agents.explanation import explain_detail as explain
     return await explain(*args, **kwargs)
+
+
+async def explain_perspective_source(*args, **kwargs):
+    from backend.agents.explanation import explain_perspective
+    return await explain_perspective(*args, **kwargs)
+
+
+async def scan_frame_hotspots(frame: Frame) -> list[dict]:
+    from backend.agents.point_vision import scan_hotspots
+    with tempfile.TemporaryDirectory(prefix="pointatlas-hotspots-") as directory:
+        path = Path(directory) / "frame.jpg"
+        path.write_bytes(frame.data)
+        return await scan_hotspots(str(path))
+
+
+async def generate_quiz_for_source(*, label: str, source: dict) -> dict | None:
+    from backend.agents.zhida_narrator import generate_zhihu_quiz
+    return await generate_zhihu_quiz(label=label, source=source)
+
+
+async def get_hot_inspirations() -> list[dict]:
+    from backend.agents.zhihu_search import fetch_hot_inspirations
+    return await fetch_hot_inspirations(limit=3)
+
+
+def _public_perspectives(items: list[dict] | None, active_id: str = "p0") -> list[dict]:
+    out: list[dict] = []
+    for item in items or ():
+        if not isinstance(item, dict) or not item.get("id") or not item.get("author"):
+            continue
+        ev = str(item.get("evidence") or "").strip()
+        out.append({
+            "id": str(item["id"]),
+            "lens": str(item.get("lens") or "principle"),
+            "lens_label": str(item.get("lens_label") or "行家拆解"),
+            "kind": str(item.get("kind") or "science"),
+            "author": str(item["author"]),
+            "title": str(item.get("title") or ""),
+            "excerpt": ev[:88] + ("…" if len(ev) > 88 else ""),
+            "url": str(item.get("url") or ""),
+            "active": str(item["id"]) == active_id,
+        })
+    return out
 
 
 async def analyze_frame_scene(frame: Frame):
@@ -239,6 +296,8 @@ class Session:
     point: tuple[float, float] | None = None
     detail: dict | None = None
     explanation: dict | None = None
+    active_answer: tuple[int, int, dict] | None = None
+    quiz_cache: dict[tuple[int, str], dict] = field(default_factory=dict)
     last_status: str = ""
     last_question: str = ""
     first_tellings: dict[tuple[str, str, str], dict] = field(default_factory=dict)
@@ -302,7 +361,7 @@ class Session:
 
     def forget_detail(self):
         self.cancel_speech()
-        self.detail = self.point = self.explanation = None
+        self.detail = self.point = self.explanation = self.active_answer = None
         self.last_status = self.last_question = ""
 
     def close(self):
@@ -538,6 +597,11 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
             "unavailable" if explanation["status"] == "unavailable" else "no_match"),
             text=explanation["text"], mode=explanation["kind"], narration=explanation.get("narration", "none"),
             sources=[source] if matched else [], query=explanation.get("query", ""))
+        if matched and explanation.get("zhihu_question"):
+            result["zhihu_question"] = explanation["zhihu_question"]
+        if matched and explanation.get("perspectives"):
+            active_id = explanation.get("active_perspective_id", "p0")
+            result["perspectives"] = _public_perspectives(explanation["perspectives"], active_id)
     else:
         cached_telling = None
         result.update(status="clarify" if status == "needs_confirmation" else "unclear",
@@ -657,6 +721,7 @@ def start_point(point: Point, session: Session) -> PointRun:
     previous = session.detail if same_detail else None
     answer = session.explanation if same_detail else None
     session.interrupt()
+    session.active_answer = None
     if not same_detail:
         session.forget_detail()
     session.selection = point.selection
@@ -806,6 +871,10 @@ async def speak_answer(selection: SpeechSelection, request: Request, session: Se
             or run is None or not run.terminal.is_set()):
         raise stale()
     answer = await run.result()
+    if (session.active_answer is not None
+            and session.active_answer[0] == selection.version
+            and session.active_answer[1] == selection.selection):
+        answer = session.active_answer[2]
     raw_text = (answer.get("text") or "").strip()
     if answer.get("status") not in {"ok", "unclear", "no_match", "unavailable", "clarify"} or not 0 < len(raw_text) <= MAX_SPEECH_CHARS:
         raise HTTPException(422, "当前内容暂不支持语音生成。")
@@ -969,3 +1038,99 @@ async def stop(selection: Selection, session: Session = Depends(current_session)
     session.interrupt()
     session.selection = selection.selection
     return {"ok": True}
+
+
+@router.post("/perspective")
+async def switch_perspective(body: PerspectiveRequest, session: Session = Depends(current_session)):
+    """Switch to another real Zhihu author perspective from the current search batch."""
+    run = session.run
+    if (body.version != session.version or body.selection != session.selection
+            or run is None or not run.terminal.is_set()
+            or not isinstance(session.explanation, dict)):
+        raise stale()
+    perspectives = session.explanation.get("perspectives") or []
+    picked = next((p for p in perspectives if isinstance(p, dict) and p.get("id") == body.perspective_id), None)
+    if picked is None:
+        raise HTTPException(404, "未找到对应的知乎视角。")
+    label = (session.detail or {}).get("label") or (await run.result()).get("detail") or "这个细节"
+    query = session.explanation.get("query", "")
+    explanation = await explain_perspective_source(
+        picked, label, query=query,
+        persona_style=session.memory.persona.content_style,
+        live_capture=bool((session.detail or {}).get("live_capture", False)),
+    )
+    if session.closed or body.version != session.version or body.selection != session.selection or session.run is not run:
+        raise stale()
+    source = explanation.get("source")
+    matched = explanation.get("status") == "matched" and source is not None
+    if not matched:
+        raise HTTPException(422, explanation.get("text") or "这个视角暂时无法讲述。")
+    base = dict(await run.result())
+    base.update(
+        status="ok",
+        text=explanation["text"],
+        mode=explanation["kind"],
+        narration=explanation.get("narration", "zhida"),
+        sources=[source],
+        perspectives=_public_perspectives(perspectives, body.perspective_id),
+    )
+    if session.explanation.get("zhihu_question"):
+        base["zhihu_question"] = session.explanation["zhihu_question"]
+    session.explanation = {
+        **session.explanation,
+        "kind": explanation["kind"],
+        "text": explanation["text"],
+        "source": source,
+        "narration": explanation.get("narration", "zhida"),
+        "active_perspective_id": body.perspective_id,
+    }
+    session.cancel_speech()
+    session.active_answer = (body.version, body.selection, base)
+    return base
+
+
+@router.post("/hotspots")
+async def discover_hotspots(body: HotspotsRequest, session: Session = Depends(current_session)):
+    """Scan the current uploaded photo once for 3-4 interactive curiosity hotspots."""
+    if body.version != session.version or session.frame is None:
+        raise stale()
+    frame = session.frame
+    if frame.hotspots is None:
+        hotspots = await scan_frame_hotspots(frame)
+        if session.closed or body.version != session.version or session.frame is not frame:
+            raise stale()
+        frame.hotspots = hotspots
+    return {"version": body.version, "hotspots": list(frame.hotspots)}
+
+
+@router.post("/quiz")
+async def build_quiz(body: QuizRequest, session: Session = Depends(current_session)):
+    """Generate a grounded 3-option Zhihu trivia challenge for the active discovery."""
+    run = session.run
+    if (body.version != session.version or body.selection != session.selection
+            or run is None or not run.terminal.is_set()
+            or not isinstance(session.explanation, dict)):
+        raise stale()
+    source = session.explanation.get("source")
+    if not isinstance(source, dict) or not source.get("evidence"):
+        return {"available": False}
+    cache_key = (body.version, str(source.get("url") or source.get("evidence")[:40]))
+    if cache_key in session.quiz_cache:
+        return dict(session.quiz_cache[cache_key])
+    label = (session.detail or {}).get("label") or (await run.result()).get("detail") or "这个细节"
+    quiz = await generate_quiz_for_source(label=label, source=source)
+    if session.closed or body.version != session.version or body.selection != session.selection:
+        raise stale()
+    if not quiz:
+        return {"available": False}
+    if len(session.quiz_cache) >= 24:
+        del session.quiz_cache[next(iter(session.quiz_cache))]
+    session.quiz_cache[cache_key] = quiz
+    return dict(quiz)
+
+
+@router.get("/inspirations")
+async def zhihu_inspirations():
+    """Return 3 child-safe curiosity sparks from Zhihu Hot (cached, zero login)."""
+    items = await get_hot_inspirations()
+    return {"items": items}

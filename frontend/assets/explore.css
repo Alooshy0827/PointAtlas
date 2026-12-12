@@ -1135,9 +1135,255 @@ img.media:not([src]) { visibility: hidden; }
   .sheet { max-height: min(42vh, 400px); }
 }
 
+/* ── 决赛增强模块（100% 沿用手绘纸感令牌） ─────────────────── */
+
+/* 1. 知乎同款好奇提问条 */
+.zhihu-q-banner {
+  margin: 0 0 8px; padding: 6px 10px;
+  display: flex; align-items: center; gap: 7px;
+  background: var(--sheet-soft); border: var(--line-soft); border-radius: 10px;
+  font-size: 12.5px; line-height: 1.45; color: var(--ink-soft);
+}
+.zhihu-q-banner::before {
+  content: "知"; flex: none; width: 18px; height: 18px; border-radius: 5px;
+  background: var(--blue); color: var(--sheet);
+  font: 700 11px/18px var(--body); text-align: center;
+}
+
+/* 2. 知乎多答主视角圆桌（横向手绘便签卡） */
+.perspectives-wrap {
+  margin: 10px 0 2px; display: flex; flex-direction: column; gap: 6px;
+}
+.perspectives-head {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 11.5px; font-weight: 600; color: var(--muted);
+}
+.perspectives-head i {
+  font-style: normal; display: inline-grid; place-items: center;
+  width: 16px; height: 16px; border-radius: 4px;
+  border: var(--line-soft); background: var(--sheet); color: var(--blue);
+  font-size: 10px; font-weight: 700;
+}
+.perspectives-list {
+  display: flex; gap: 7px; overflow-x: auto; padding-bottom: 3px;
+  scrollbar-width: none;
+}
+.perspectives-list::-webkit-scrollbar { display: none; }
+.perspective-card {
+  flex: 0 0 auto; width: 186px; padding: 8px 10px; text-align: left;
+  display: flex; flex-direction: column; gap: 3px;
+  background: var(--sheet-soft); border: var(--line-soft); border-radius: 12px;
+  color: var(--ink-soft);
+  transition: transform .12s var(--ease-quick), border-color .15s, background-color .15s, box-shadow .15s;
+}
+.perspective-card:hover:not(:disabled) { border-color: var(--ink); background: var(--sheet); }
+.perspective-card[data-active="true"] {
+  background: var(--sheet); border: var(--line); color: var(--ink);
+  box-shadow: 2px 2px 0 rgba(28, 27, 25, 0.09);
+}
+.perspective-card:disabled { opacity: .6; }
+.perspective-top {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  font-size: 11px;
+}
+.perspective-lens {
+  display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--ink);
+}
+.perspective-lens i {
+  width: 6px; height: 6px; border-radius: 50%; background: var(--blue); display: inline-block;
+}
+.perspective-card[data-lens="story"] .perspective-lens i { background: var(--red); }
+.perspective-card[data-lens="funfact"] .perspective-lens i { background: var(--green); }
+.perspective-author {
+  color: var(--muted); max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.perspective-title {
+  font-size: 12px; line-height: 1.38; color: inherit;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+
+/* 3. 整图好奇雷达按钮 + 脉动宝藏光点 */
+.radar-btn {
+  position: fixed; right: 14px; top: calc(14px + env(safe-area-inset-top)); z-index: 47;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 13px; border: var(--line); border-radius: var(--pill);
+  background: var(--sheet); color: var(--ink);
+  box-shadow: 2px 2px 0 rgba(28, 27, 25, 0.10);
+  font-size: 12.5px; font-weight: 600; line-height: 1.3;
+  transition: transform .12s var(--ease-quick), background-color .15s;
+}
+.radar-btn:hover:not(:disabled) { background: var(--mark); }
+.radar-btn:active:not(:disabled) { transform: translate(1px, 1px); }
+.radar-btn[data-active="true"] { background: var(--mark); }
+.radar-btn[data-loading="true"] .radar-ico { animation: radar-spin 1.1s linear infinite; }
+.radar-ico {
+  width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9;
+  stroke-linecap: round; stroke-linejoin: round; flex: none;
+}
+@keyframes radar-spin { to { transform: rotate(360deg); } }
+
+.photo-hotspots { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.hotspot-pin {
+  position: absolute; transform: translate(-50%, -50%);
+  pointer-events: auto; border: 0; background: none; padding: 0;
+  display: inline-flex; flex-direction: column; align-items: center; gap: 4px;
+}
+.hotspot-dot {
+  position: relative; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--mark); border: 1.5px solid var(--ink);
+  box-shadow: 0 0 0 3px rgba(255, 253, 247, 0.85);
+  display: grid; place-items: center;
+}
+.hotspot-dot::after {
+  content: ""; position: absolute; inset: -6px; border-radius: 50%;
+  border: 1.5px dashed var(--ink); opacity: .75;
+  animation: hotspot-pulse 2s ease-in-out infinite;
+}
+.hotspot-dot i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink); }
+.hotspot-tag {
+  padding: 2px 9px; border-radius: var(--pill);
+  background: var(--sheet); border: var(--line);
+  box-shadow: 2px 2px 0 rgba(28, 27, 25, 0.12);
+  font-size: 11.5px; font-weight: 600; line-height: 1.35; color: var(--ink);
+  white-space: nowrap;
+}
+.hotspot-pin:hover .hotspot-tag { background: var(--mark); }
+.hotspot-pin[data-visited="true"] { opacity: .45; }
+.hotspot-pin[data-visited="true"] .hotspot-dot::after { animation: none; }
+@keyframes hotspot-pulse {
+  0%, 100% { transform: scale(.92); opacity: .85; }
+  50% { transform: scale(1.18); opacity: .35; }
+}
+
+/* 4. 知乎冷知识猜猜看互动卡片 */
+.quiz-bar { margin-top: 8px; display: flex; align-items: center; gap: 8px; }
+.pill.small.quiz-trigger {
+  display: inline-flex; align-items: center; gap: 5px;
+  background: var(--sheet); border: var(--line); color: var(--ink); font-weight: 600;
+}
+.pill.small.quiz-trigger::before {
+  content: ""; width: 13px; height: 13px; flex: none;
+  background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231c1b19' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z'/%3E%3C/svg%3E");
+}
+.quiz-card {
+  margin-top: 10px; padding: 11px 12px;
+  background: var(--sheet-soft); border: var(--line); border-radius: var(--radius);
+  box-shadow: 2px 2px 0 rgba(28, 27, 25, 0.08);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.quiz-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.quiz-badge {
+  font-size: 11px; font-weight: 700; color: var(--ink);
+  background: var(--mark); border: var(--line); border-radius: var(--pill);
+  padding: 1px 8px;
+}
+.quiz-q { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.5; color: var(--ink); }
+.quiz-opts { display: flex; flex-direction: column; gap: 6px; }
+.quiz-opt {
+  width: 100%; text-align: left; padding: 7px 11px;
+  background: var(--sheet); border: var(--line-soft); border-radius: 10px;
+  font-size: 13px; line-height: 1.45; color: var(--ink);
+  display: flex; align-items: center; gap: 8px;
+  transition: border-color .15s, background-color .15s;
+}
+.quiz-opt:hover:not(:disabled) { border-color: var(--ink); background: var(--sheet-soft); }
+.quiz-opt-key {
+  flex: none; width: 20px; height: 20px; border-radius: 50%;
+  border: var(--line-soft); background: var(--sheet-soft);
+  font-size: 11px; font-weight: 700; display: inline-grid; place-items: center;
+}
+.quiz-opt[data-state="correct"] {
+  background: rgba(123, 143, 105, 0.18); border-color: var(--green); font-weight: 600;
+}
+.quiz-opt[data-state="correct"] .quiz-opt-key { background: var(--green); border-color: var(--green); color: var(--sheet); }
+.quiz-opt[data-state="wrong"] {
+  background: rgba(177, 93, 76, 0.14); border-color: var(--red);
+}
+.quiz-opt[data-state="wrong"] .quiz-opt-key { background: var(--red); border-color: var(--red); color: var(--sheet); }
+.quiz-result {
+  margin: 2px 0 0; padding: 7px 10px; border-radius: 10px;
+  background: var(--sheet); border: var(--line-dash);
+  font-size: 12.5px; line-height: 1.55; color: var(--ink-soft);
+}
+.quiz-result strong { color: var(--ink); }
+
+/* 5. 我的万象发现图鉴（可视化集邮印章墙） */
+.atlas-section {
+  padding-top: 8px; border-top: var(--line-dash);
+  display: flex; flex-direction: column; gap: 7px;
+}
+.atlas-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.atlas-stats { font-size: 11px; color: var(--muted); }
+.atlas-grid {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px;
+  max-height: 186px; overflow-y: auto; padding-right: 2px;
+}
+.atlas-grid:empty { display: none; }
+.atlas-stamp {
+  background: var(--sheet); border: var(--line-soft); border-radius: 10px;
+  padding: 5px; display: flex; flex-direction: column; gap: 4px; text-align: left;
+}
+.atlas-thumb {
+  position: relative; width: 100%; aspect-ratio: 1; border-radius: 7px;
+  overflow: hidden; background: var(--source); border: var(--line-soft);
+  display: grid; place-items: center;
+}
+.atlas-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.atlas-thumb-fallback { font: 400 18px/1 var(--hand); color: var(--muted); }
+.atlas-star {
+  position: absolute; right: 4px; top: 4px;
+  width: 18px; height: 18px; border-radius: 50%;
+  background: var(--mark); border: 1px solid var(--ink);
+  font-size: 10px; line-height: 16px; text-align: center;
+}
+.atlas-label { font-size: 12px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.atlas-author { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 6. 空状态：今日知乎奇妙灵感 */
+.hot-sparks {
+  margin-top: 14px; width: min(560px, calc(100vw - 36px));
+  pointer-events: auto; display: flex; flex-direction: column; gap: 7px;
+}
+.hot-sparks-head {
+  margin: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  font-size: 12px; font-weight: 600; color: var(--muted);
+}
+.hot-sparks-head i {
+  font-style: normal; width: 18px; height: 18px; border-radius: 5px;
+  background: var(--blue); color: var(--sheet);
+  display: inline-grid; place-items: center; font-size: 11px; font-weight: 700;
+}
+.hot-sparks-list {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
+}
+.spark-card {
+  padding: 9px 10px; text-align: left; text-decoration: none;
+  background: rgba(255, 253, 247, 0.92); border: var(--line-soft); border-radius: 12px;
+  box-shadow: 2px 2px 0 rgba(28, 27, 25, 0.06);
+  display: flex; flex-direction: column; gap: 4px; color: var(--ink);
+  transition: transform .12s var(--ease-quick), border-color .15s;
+}
+.spark-card:hover { border-color: var(--ink); transform: translateY(-1px); }
+.spark-tag { font-size: 10.5px; font-weight: 600; color: var(--blue); }
+.spark-title {
+  font-size: 12px; font-weight: 600; line-height: 1.4; color: var(--ink);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.spark-hint { font-size: 10.5px; color: var(--muted); line-height: 1.35; }
+
+@media (max-width: 600px) {
+  .hot-sparks-list { grid-template-columns: 1fr; }
+  .hot-sparks { max-width: 340px; }
+  .atlas-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .perspective-card { width: 164px; }
+  .radar-btn { right: 10px; top: calc(10px + env(safe-area-inset-top)); min-height: 36px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pip, .island, .island-body, .sub-island, .pose-img, .kanshan-body,
   .memory-panel, .nudge-card, .source-box, .guide-actions, .trail-bar,
   .options > *, .qa-thread > li, .nudge-avatar img,
-  .icon-btn[data-emphasis="true"] { transition: none !important; animation: none !important; }
+  .icon-btn[data-emphasis="true"], .hotspot-dot::after, .radar-btn[data-loading="true"] .radar-ico { transition: none !important; animation: none !important; }
 }

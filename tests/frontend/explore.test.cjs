@@ -1509,3 +1509,36 @@ test("正文句子挂角标，点角标展开出处并高亮对应那一条", as
   const rows = get("sources").children;
   assert.deepEqual(rows.map(row => row["data-hl"]), ["true", "true", "true", "false", "false", "false", "false"]);
 });
+
+test("决赛增强：显性展示知乎同款提问、多答主视角圆桌、猜猜看入口与本地图鉴印章", async () => {
+  const storage = new Map();
+  const localStorage = {
+    getItem: k => (storage.has(k) ? storage.get(k) : null),
+    setItem: (k, v) => { storage.set(k, String(v)); },
+    removeItem: k => { storage.delete(k); }
+  };
+  const {get, clickPoint, points} = await openDemo({globals: {window: {localStorage, addEventListener() {}}}});
+  clickPoint(52, 48);
+  await flush();
+  points[0].resolve({
+    status: "ok", detail: "屋脊兽", mode: "science", narration: "zhida",
+    text: "屋脊兽最早是用来罩住固定瓦片的大铁钉，防止雨水渗进木头里。",
+    zhihu_question: "为什么故宫屋檐上要排一排屋脊兽？",
+    perspectives: [
+      {id: "p0", lens: "funfact", lens_label: "冷知识", kind: "science", author: "艺旅文化", title: "什么是中国屋脊兽？", excerpt: "屋脊兽最早…", url: "https://www.zhihu.com/question/1001/answer/2001", active: true},
+      {id: "p1", lens: "story", lens_label: "亲历故事", kind: "story", author: "古建漫游者", title: "带孩子看故宫屋脊兽", excerpt: "我小时候…", url: "https://zhuanlan.zhihu.com/p/3001", active: false}
+    ],
+    sources: [{url: "https://www.zhihu.com/question/1001/answer/2001", title: "什么是中国屋脊兽？", author: "艺旅文化", evidence: "屋脊兽最早是用来罩住固定瓦片的大铁钉"}]
+  });
+  await flush();
+  assert.equal(get("zhihu-question").hidden, false);
+  assert.match(get("zhihu-question").textContent, /为什么故宫屋檐上要排一排屋脊兽？/);
+  assert.equal(get("perspectives-wrap").hidden, false);
+  assert.equal(get("perspectives-list").children.length, 2);
+  assert.equal(get("perspectives-list").children[0]["data-active"], "true");
+  assert.equal(get("quiz-bar").hidden, false);
+  assert.equal(get("atlas-grid").children.length, 1);
+  assert.match(get("atlas-stats").textContent, /1 枚印章 · 1 位知乎答主/);
+  assert.equal(get("share-zhihu").disabled, false);
+  assert.equal(get("radar-btn").hidden, false);
+});

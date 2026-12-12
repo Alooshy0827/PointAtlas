@@ -399,3 +399,122 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
             if best is None or score > best[0]:
                 best = (score, kind, source)
     return (best[1], best[2]) if best else None
+
+
+_FUNFACT_CUES = re.compile(
+    r"其实|最早|原来|竟然|居然|冷知识|反而|传说|没想到|之所以|有趣的是|由来|演变|并不是|不只是"
+)
+_QUESTION_TITLE_CUES = re.compile(r"[？?]$|为什么|为何|怎么|什么|如何|哪些|是不是|有没有")
+_ZHIHU_TITLE_SUFFIX = re.compile(r"\s*[-–—|｜]\s*知乎(?:专栏|回答)?\s*$")
+
+
+def _clean_zhihu_title(title: str) -> str:
+    return _ZHIHU_TITLE_SUFFIX.sub("", _text(title)).strip()
+
+
+def _classify_lens(kind: str, source: dict) -> tuple[str, str]:
+    if kind == "story":
+        return "story", "亲历故事"
+    combined = f"{source.get('title', '')} {source.get('evidence', '')}"
+    if _FUNFACT_CUES.search(combined):
+        return "funfact", "冷知识"
+    return "principle", "行家拆解"
+
+
+def extract_zhihu_question(items, primary_source=None) -> str:
+    """Return a clean real Zhihu question title from matched search results, if available."""
+    candidates = []
+    if isinstance(primary_source, dict):
+        candidates.append((primary_source.get("url", ""), primary_source.get("title", "")))
+    for item in items or ():
+        if isinstance(item, dict):
+            candidates.append((item.get("Url", ""), item.get("Title", "")))
+    for url, raw_title in candidates:
+        title = _clean_zhihu_title(raw_title)
+        if not (6 <= len(title) <= 44) or not _safe(title) or SHOPPING_TITLE.search(title):
+            continue
+        is_q_url = "/question/" in str(url)
+        if is_q_url or _QUESTION_TITLE_CUES.search(title):
+            if not title.endswith(("？", "?")):
+                title += "？"
+            return title
+    return ""
+
+
+def match_perspectives(items, detail, anchors, primary_kind: str, primary_source: dict, *,
+                       limit: int = 3, use_scene_context: bool = True) -> list[dict]:
+    """Extract up to `limit` distinct real Zhihu author perspectives from one search batch."""
+    if not isinstance(primary_source, dict) or not primary_source.get("url"):
+        return []
+    lens, lens_label = _classify_lens(primary_kind, primary_source)
+    picked: list[dict] = [{
+        "id": "p0",
+        "lens": lens,
+        "lens_label": lens_label,
+        "kind": primary_kind,
+        "author": primary_source.get("author", ""),
+        "title": _clean_zhihu_title(primary_source.get("title", "")) or primary_source.get("title", ""),
+        "evidence": primary_source.get("evidence", ""),
+        "url": primary_source.get("url", ""),
+        "active": True,
+    }]
+    if not items or limit <= 1:
+        return picked
+
+    def _post_key(url: str):
+        pid = _post_id(url)
+        return tuple(pid) if isinstance(pid, list) else pid
+
+    used_posts = {_post_key(primary_source["url"])}
+    used_authors = {primary_source.get("author", "").strip()}
+    remaining_items = [
+        item for item in items
+        if isinstance(item, dict) and _post_key(str(item.get("Url", ""))) not in used_posts
+    ]
+
+    # Prefer a contrasting kind first (e.g., if primary is science, try story first for diversity)
+    kind_order = ["story", "science"] if primary_kind == "science" else ["science", "story"]
+    for idx in range(1, limit):
+        if not remaining_items:
+            break
+        pref = kind_order[(idx - 1) % len(kind_order)]
+        # Exclude already-used authors first so roundtable showcases distinct Zhihu voices
+        fresh_author_items = [
+            it for it in remaining_items
+            if _text(it.get("AuthorName")) not in used_authors
+        ]
+        pool = fresh_author_items or remaining_items
+        nxt = match_source(pool, detail, anchors, refused=primary_source,
+                           different_post=True, use_scene_context=use_scene_context,
+                           preferred_kind=pref)
+        if not nxt:
+            nxt = match_source(pool, detail, anchors, refused=primary_source,
+                               different_post=True, use_scene_context=use_scene_context)
+        if not nxt:
+            break
+        n_kind, n_source = nxt
+        post_key = _post_key(n_source["url"])
+        if post_key in used_posts:
+            break
+        used_posts.add(post_key)
+        used_authors.add(n_source.get("author", "").strip())
+        remaining_items = [
+            it for it in remaining_items
+            if _post_key(str(it.get("Url", ""))) not in used_posts
+        ]
+        n_lens, n_label = _classify_lens(n_kind, n_source)
+        # If two non-story perspectives share the same lens label, distinguish the second clearly
+        if any(p["lens"] == n_lens for p in picked) and n_lens == "principle":
+            n_lens, n_label = "funfact", "另一视角"
+        picked.append({
+            "id": f"p{len(picked)}",
+            "lens": n_lens,
+            "lens_label": n_label,
+            "kind": n_kind,
+            "author": n_source.get("author", ""),
+            "title": _clean_zhihu_title(n_source.get("title", "")) or n_source.get("title", ""),
+            "evidence": n_source.get("evidence", ""),
+            "url": n_source.get("url", ""),
+            "active": False,
+        })
+    return picked
