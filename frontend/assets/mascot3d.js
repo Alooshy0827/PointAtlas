@@ -165,7 +165,7 @@ const STIFFNESS = {
   earL: 170, earR: 170, handLX: 120, handLY: 120, handLZ: 120, handRX: 120, handRY: 120, handRZ: 120,
   legL0: 160, legL1: 160, legR0: 160, legR1: 160, tail: 130, eye: 900, mouth: 700, nose: 320
 };
-const DAMPING = 0.62;   // 阻尼比：小于 1 会带一点回弹，卡通感来自这里
+const DAMPING = 0.9;    // 阻尼比：贴近 iOS 的收尾手感，落定干净、几乎不回弹
 
 // 手的位置（相对肩膀，x 向外、y 向上、z 向前），手肘用两段骨骼的解析 IK 解出来。
 const HAND = {

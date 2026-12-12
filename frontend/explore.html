@@ -48,7 +48,7 @@
     <p class="whisper" id="kanshan-whisper" aria-hidden="true"></p>
   </div>
 
-  <!-- 灵动岛：一级只留「讲述」和「一排图标」，其余都退到二级 -->
+  <!-- 灵动岛：透明外层容器，里面是「讲稿岛」+ 可选的「附属岛」+「操作岛」三张纸卡 -->
   <section class="island" id="island" data-state="intro" aria-label="指间万象">
     <div class="island-body" id="island-body">
       <div class="island-inner">
@@ -65,6 +65,19 @@
         <!-- 讲述（讲稿纸）：先小气泡，再展开 -->
         <section class="guide" id="guide" data-mood="ready" data-busy="false" data-speaking="false" data-open="false"
                  data-empty="true" aria-label="刘看山的讲述">
+          <!-- 最上面：看山的头像 + 他这一问（对话卡） -->
+          <div class="nudge-card" id="guide-nudge-card">
+            <span class="nudge-avatar" aria-hidden="true">
+              <img src="/assets/kanshan-line-front.png" alt="" draggable="false">
+            </span>
+            <div class="nudge-body">
+              <span class="nudge-kicker" aria-hidden="true">看山想问</span>
+              <p class="guide-nudge" id="guide-nudge" hidden></p>
+            </div>
+          </div>
+          <!-- 正文 + 标题条合成同一张纸卡：标题条钉在卡顶（这一页是什么），正文在下面滚动 -->
+          <div class="sheet-card">
+          <!-- 卡顶：这一页的标题条（天空 / 来源 / 改名称 / 收起） -->
           <div class="guide-head-bar" id="guide-head-bar">
             <button type="button" class="guide-handle" id="drawer-handle" aria-expanded="false" aria-controls="sheet">
               <span class="peek-head">
@@ -84,116 +97,100 @@
                 <button type="button" class="chip stop" id="stop" hidden>停止</button>
               </p>
               <h2 class="reply-heading" id="reply-heading">你发现了什么？</h2>
+              <!-- 来源证据链：看图 → 认出 → 检索（可能多轮）→ 找到原文 → 读原文；收拢成一行后正文才显形 -->
+              <p class="chain-more" id="chain-more" hidden></p>
+              <ol class="chain" id="chain" data-state="idle" hidden aria-label="这次是怎么查到的"></ol>
               <p class="reply" id="reply"></p>
-              <div class="nudge-card" id="guide-nudge-card">
-                <span class="nudge-avatar" aria-hidden="true">
-                  <img src="/assets/kanshan-line-front.png" alt="" draggable="false">
-                </span>
-                <div class="nudge-body">
-                  <span class="nudge-kicker" aria-hidden="true">看山想问</span>
-                  <p class="guide-nudge" id="guide-nudge" hidden></p>
-                </div>
-              </div>
             </div>
             <ol class="qa-thread" id="qa-thread" hidden></ol>
-            <details class="source-box" id="source-box" hidden>
-              <summary>
-                <span class="source-summary-copy">
-                  <span class="source-credit" id="source-credit"></span>
-                  <span class="source-heading" id="source-heading"></span>
-                </span>
-                <svg class="source-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-              </summary>
-              <div class="sources" id="sources"></div>
-            </details>
             <div class="options" id="options"></div>
             <div class="guide-actions" id="guide-actions" hidden>
-              <button type="button" class="pill small retake" id="retake-photo" hidden>换个角度重拍</button>
               <button type="button" class="pill small" id="zoom-detail" hidden>放大这里再指</button>
               <button type="button" class="pill small solid" id="retry" hidden>再试一次</button>
             </div>
-            <div class="voice-dock" id="voice-dock">
-              <button type="button" class="voice-hero" id="mic" aria-pressed="false" data-recording="false" data-transcribing="false" hidden>
-                <span class="voice-hero-ring" aria-hidden="true">
-                  <svg class="voice-hero-ico" viewBox="0 0 24 24" aria-hidden="true">
-                    <rect x="9" y="3.5" width="6" height="11" rx="3"/>
-                    <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/>
-                    <path d="M12 18v3"/>
-                    <path d="M8.5 21h7"/>
-                  </svg>
-                </span>
-                <span class="voice-hero-copy">
-                  <strong class="voice-hero-title" id="mic-title">点一下，开口问刘看山</strong>
-                  <small class="voice-hero-sub" id="mic-sub">直接说出你的好奇，不用打字</small>
-                </span>
-                <span class="voice-hero-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-              </button>
-              <button type="button" class="kbd-toggle" id="typing-toggle" aria-pressed="false" aria-controls="question-form" title="展开打字输入框">
-                <svg class="kbd-ico" viewBox="0 0 24 24" aria-hidden="true">
-                  <rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/>
-                  <path d="M6.5 9.5h.01M10 9.5h.01M13.5 9.5h.01M17 9.5h.01M7 14.5h10"/>
-                </svg>
-                <span>打字</span>
-              </button>
-            </div>
-            <form class="question-form" id="question-form" data-editing-name="false" data-collapsed="true">
-              <label class="sr-only" for="question" id="question-label">关于这个细节，你还想问什么？</label>
-              <input type="text" id="question" name="question" maxlength="200" autocomplete="off" enterkeyhint="send"
-                     placeholder="也可以在这里打字追问…" disabled>
-              <button type="submit" class="pill small solid" id="ask" aria-label="发送问题" disabled>发送</button>
-            </form>
-            <p class="speech-status" id="speech-status" role="status"></p>
 
-            <!-- 养成画像与跨图记忆面板（二级折叠） -->
-            <section class="memory-panel" id="memory-panel" aria-label="刘看山的养成与探索记忆" hidden>
-              <div class="memory-head">
-                <div>
-                  <strong id="persona-title">成长中的看山</strong>
-                  <span class="memory-stats" id="memory-stats">已互动 0 轮 · 0 张跨图记忆</span>
-                </div>
-                <button type="button" class="pill small" id="memory-clear">清空记忆</button>
-              </div>
-              <p class="persona-note" id="persona-note">理性知识与温暖故事均衡搭配，会用轻松适中的节奏引导你观察。</p>
-              <div class="persona-bar" aria-label="理性科普与温暖故事倾向">
-                <span class="bar-label">理性科普</span>
-                <div class="bar-track"><span class="bar-fill" id="persona-science-bar"></span></div>
-                <span class="bar-label">温暖故事</span>
-              </div>
-              <div class="persona-prefs">
-                <div class="pref-row" role="group" aria-label="讲解风格偏好">
-                  <span class="pref-label">讲解风格</span>
-                  <button type="button" class="pill small" id="pref-style-auto" data-active="true">随我养成</button>
-                  <button type="button" class="pill small" id="pref-style-science" data-active="false">理性科普</button>
-                  <button type="button" class="pill small" id="pref-style-story" data-active="false">温暖故事</button>
-                  <button type="button" class="pill small" id="pref-style-balanced" data-active="false">均衡</button>
-                </div>
-                <div class="pref-row" role="group" aria-label="提问引导频次">
-                  <span class="pref-label">提问频次</span>
-                  <button type="button" class="pill small" id="pref-pace-auto" data-active="true">随我养成</button>
-                  <button type="button" class="pill small" id="pref-pace-active" data-active="false">爱追问</button>
-                  <button type="button" class="pill small" id="pref-pace-gentle" data-active="false">适中</button>
-                  <button type="button" class="pill small" id="pref-pace-quiet" data-active="false">安静伴</button>
-                </div>
-              </div>
-              <div class="memory-history">
-                <span class="pref-label">跨图探索记忆（保存在本机）</span>
-                <ul class="memory-list" id="memory-list"></ul>
-                <p class="memory-empty" id="memory-empty">换新照片时，看山会自动总结上一张照片的发现留在这里～</p>
-              </div>
-            </section>
-
-            <div class="sheet-foot">
-              <button type="button" class="pill small" id="float-toggle" aria-pressed="true"
-                      title="刘看山正在随你飘动，点击可改为安静停靠">飘动</button>
-              <button type="button" class="pill small" id="memory-toggle" aria-pressed="false" aria-expanded="false"
-                      title="查看刘看山的探索记忆与养成偏好">成长中的看山</button>
-              <p class="meta"><span id="file-name"></span><span id="formats">支持拖拽 · JPG / PNG / WebP</span></p>
-            </div>
-            <!-- 发现轨迹：只在讲稿纸展开时出现 -->
+          </div>
+          <!-- 卡片最下面一层（不随正文滚动）：发现轨迹 + 这张图是什么 + 出处小票，越次要越靠右靠下 -->
+          <div class="sheet-bottom">
             <div class="trail-bar" id="trail-bar" data-empty="none" hidden>
               <p class="trail-caption" id="trail-caption"></p>
               <div class="trail-list" id="trail-list"></div>
             </div>
+            <p class="meta"><span id="file-name"></span><span id="formats">支持拖拽 · JPG / PNG / WebP</span></p>
+            <details class="source-box" id="source-box" hidden>
+              <summary>
+                <span class="source-pill" id="source-credit"></span>
+                <svg class="source-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </summary>
+            </details>
+          </div>
+          <!-- 原文信息摊在卡片这一层（不在正文滚动区里，免得被滚动裁掉），点小票才往下展开 -->
+          <div class="source-pop">
+            <p class="source-heading" id="source-heading"></p>
+            <div class="sources" id="sources"></div>
+          </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 附属岛：设置。声音、手记、养成记忆都收进这一张卡，工具栏只留一个入口 -->
+    <div class="sub-island" id="memory-island" data-open="false">
+      <div class="sub-island-shell">
+        <section class="memory-panel" id="memory-panel" aria-label="设置" hidden>
+          <div class="settings-head">
+            <strong>设置</strong>
+            <button type="button" class="pill small" id="settings-close">收起</button>
+          </div>
+          <div class="settings-tools" role="group" aria-label="朗读与手记">
+            <button type="button" class="icon-btn" id="read-aloud" aria-pressed="true" aria-label="关声音" title="关闭自动朗读">
+              <svg class="ico ico-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.6h3.2L12 6v12l-4.8-3.6H4z"/><path d="M15.3 9.3a4 4 0 0 1 0 5.4"/><path d="M17.9 6.9a7.3 7.3 0 0 1 0 10.2"/></svg>
+              <svg class="ico ico-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.6h3.2L12 6v12l-4.8-3.6H4z"/><path d="M15.6 9.6l4.8 4.8"/><path d="M20.4 9.6l-4.8 4.8"/></svg>
+              <span class="ico-label">声音</span>
+            </button>
+            <button type="button" class="icon-btn solid" id="save-note" aria-label="保存手记" title="保存这条发现手记" disabled>
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5v10"/><path d="M8 11l4 4 4-4"/><path d="M5 19h14"/></svg>
+              <span class="ico-label">手记</span>
+            </button>
+          </div>
+          <div class="memory-head">
+            <div>
+              <strong id="persona-title">成长中的看山</strong>
+              <span class="memory-stats" id="memory-stats">已互动 0 轮 · 0 张跨图记忆</span>
+            </div>
+            <button type="button" class="pill small" id="memory-clear">清空记忆</button>
+          </div>
+          <p class="persona-note" id="persona-note">理性知识与温暖故事均衡搭配，会用轻松适中的节奏引导你观察。</p>
+          <div class="persona-bar" aria-label="理性科普与温暖故事倾向">
+            <span class="bar-label">理性科普</span>
+            <div class="bar-track"><span class="bar-fill" id="persona-science-bar"></span></div>
+            <span class="bar-label">温暖故事</span>
+          </div>
+          <div class="persona-prefs">
+            <div class="pref-row" role="group" aria-label="讲解风格偏好">
+              <span class="pref-label">讲解风格</span>
+              <button type="button" class="pill small" id="pref-style-auto" data-active="true">随我养成</button>
+              <button type="button" class="pill small" id="pref-style-science" data-active="false">理性科普</button>
+              <button type="button" class="pill small" id="pref-style-story" data-active="false">温暖故事</button>
+              <button type="button" class="pill small" id="pref-style-balanced" data-active="false">均衡</button>
+            </div>
+            <div class="pref-row" role="group" aria-label="提问引导频次">
+              <span class="pref-label">提问频次</span>
+              <button type="button" class="pill small" id="pref-pace-auto" data-active="true">随我养成</button>
+              <button type="button" class="pill small" id="pref-pace-active" data-active="false">爱追问</button>
+              <button type="button" class="pill small" id="pref-pace-gentle" data-active="false">适中</button>
+              <button type="button" class="pill small" id="pref-pace-quiet" data-active="false">安静伴</button>
+            </div>
+            <div class="pref-row" role="group" aria-label="看山跟随状态">
+              <span class="pref-label">看山</span>
+              <button type="button" class="pill small" id="float-toggle" aria-pressed="true"
+                      title="刘看山正在随你飘动，点击可改为安静停靠">飘动</button>
+            </div>
+          </div>
+          <div class="memory-history">
+            <span class="pref-label">跨图探索记忆（保存在本机）</span>
+            <ul class="memory-list" id="memory-list"></ul>
+            <p class="memory-empty" id="memory-empty">换新照片时，看山会自动总结上一张照片的发现留在这里～</p>
           </div>
         </section>
       </div>
@@ -204,29 +201,66 @@
     <span class="sr-only" id="guide-status" role="status" aria-live="polite">北极狐探索伙伴 · 等你指一指</span>
     <span class="sr-only" id="frozen-badge" hidden>画面已冻结</span>
 
-    <!-- 一级：通话计时 + 一排图标 -->
-    <nav class="controls" id="controls" aria-label="画面与手记">
-      <span class="call-time" title="通话时长"><i class="dot" aria-hidden="true"></i><span id="timer">00:00</span></span>
-      <button type="button" class="icon-btn live" id="resume-live" hidden aria-label="回到实时" title="回到实时">
+    <!-- 操作岛：语音 / 打字 / 翻转 / 相册 / 设置，全在同一排 -->
+    <div class="dock" id="dock">
+      <!-- 两端的极淡线描：左边刘看山、右边知乎的「知」，只做纸面质感，不抢内容 -->
+      <img class="dock-deco dock-deco-left" src="/assets/kanshan-line-front.png" alt="" aria-hidden="true">
+      <svg class="dock-deco dock-deco-right" viewBox="0 0 48 48" aria-hidden="true">
+        <rect x="7" y="7" width="34" height="34" rx="9"/>
+        <text x="24" y="31" text-anchor="middle">知</text>
+      </svg>
+      <form class="question-form" id="question-form" data-editing-name="false" data-collapsed="true">
+        <label class="sr-only" for="question" id="question-label">关于这个细节，你还想问什么？</label>
+        <input type="text" id="question" name="question" maxlength="200" autocomplete="off" enterkeyhint="send"
+               placeholder="也可以在这里打字追问…" disabled>
+        <button type="submit" class="pill small solid" id="ask" aria-label="发送问题" disabled>发送</button>
+      </form>
+      <p class="speech-status" id="speech-status" role="status"></p>
+
+      <nav class="controls" id="controls" aria-label="画面与设置">
+      <div class="voice-dock" id="voice-dock">
+        <button type="button" class="voice-hero" id="mic" aria-pressed="false" data-recording="false" data-transcribing="false" hidden>
+          <span class="voice-hero-ring" aria-hidden="true">
+            <svg class="voice-hero-ico" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="9" y="3.5" width="6" height="11" rx="3"/>
+              <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/>
+              <path d="M12 18v3"/>
+              <path d="M8.5 21h7"/>
+            </svg>
+          </span>
+          <span class="voice-hero-copy">
+            <strong class="voice-hero-title" id="mic-title">语音问看山</strong>
+            <small class="voice-hero-sub" id="mic-sub">直接说出你的好奇，不用打字</small>
+          </span>
+          <span class="voice-hero-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        </button>
+        <button type="button" class="kbd-toggle" id="typing-toggle" aria-pressed="false" aria-controls="question-form" title="展开打字输入框">
+          <svg class="kbd-ico" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/>
+            <path d="M6.5 9.5h.01M10 9.5h.01M13.5 9.5h.01M17 9.5h.01M7 14.5h10"/>
+          </svg>
+          <span>打字</span>
+        </button>
+      </div>
+      <button type="button" class="icon-btn live" id="resume-live" hidden aria-label="回到实时" title="回到实时画面继续拍">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M19.5 4.5v4.2h-4.2"/></svg>
+        <span class="ico-label">实时</span>
       </button>
       <button type="button" class="icon-btn" id="btn-flip" aria-label="翻转镜头" title="翻转镜头">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5h3.3L8.8 6h6.4l1.5 2.5H20v10.5H4z"/><path d="M9.6 12.4a2.6 2.6 0 0 1 4.5-1.2"/><path d="M14.4 14.6a2.6 2.6 0 0 1-4.5 1.2"/></svg>
+        <span class="ico-label" id="btn-flip-label">翻转</span>
       </button>
-      <button type="button" class="icon-btn" id="btn-album" aria-label="相册" title="相册">
+      <button type="button" class="icon-btn" id="btn-album" aria-label="相册" title="从相册选一张图">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="8.6" cy="10" r="1.4"/><path d="M4.5 17.5l4.6-4.6 3.4 3.4 2.8-2.8 4.2 4.2"/></svg>
+        <span class="ico-label">相册</span>
       </button>
-      <button type="button" class="icon-btn" id="btn-memory" aria-pressed="false" aria-label="记忆与养成" title="查看刘看山的记忆与养成">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20v-7"/><path d="M12 13c-3.5 0-6-2.2-6-6 3.5 0 6 2.2 6 6Z"/><path d="M12 15c3.5 0 6-2.2 6-6-3.5 0-6 2.2-6 6Z"/></svg>
+      <button type="button" class="icon-btn" id="btn-settings" aria-pressed="false" aria-expanded="false"
+              aria-label="设置" title="设置：声音、手记与养成记忆">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v2.2M12 18.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M3.5 12h2.2M18.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/></svg>
+        <span class="ico-label">设置</span>
       </button>
-      <button type="button" class="icon-btn" id="read-aloud" aria-pressed="true" aria-label="关声音" title="关闭自动朗读">
-        <svg class="ico ico-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.6h3.2L12 6v12l-4.8-3.6H4z"/><path d="M15.3 9.3a4 4 0 0 1 0 5.4"/><path d="M17.9 6.9a7.3 7.3 0 0 1 0 10.2"/></svg>
-        <svg class="ico ico-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.6h3.2L12 6v12l-4.8-3.6H4z"/><path d="M15.6 9.6l4.8 4.8"/><path d="M20.4 9.6l-4.8 4.8"/></svg>
-      </button>
-      <button type="button" class="icon-btn solid" id="save-note" aria-label="保存手记" title="保存手记" disabled>
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5v10"/><path d="M8 11l4 4 4-4"/><path d="M5 19h14"/></svg>
-      </button>
-    </nav>
+      </nav>
+    </div>
 
     <!-- 提示气泡（从岛上方弹出） -->
     <p class="toast" id="upload-error" role="alert" hidden></p>

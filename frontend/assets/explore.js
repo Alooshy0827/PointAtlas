@@ -350,7 +350,8 @@
       && !!cameraApi && typeof AudioCtx === "function";
     const memoryToggle = el("memory-toggle");
     const memoryPanel = el("memory-panel");
-    const memoryNavBtn = el("btn-memory");
+    const memorySubIsland = el("memory-island");
+    const settingsBtn = el("btn-settings");
     const speechApi = window.SpeechRecognition || window.webkitSpeechRecognition || null;
     // 计时器在受限环境里可能不存在，统一走这两个入口。
     const later = (fn, ms) => typeof setTimeout === "function" ? setTimeout(fn, ms) : 0;
@@ -431,6 +432,7 @@
     let mascotPos = null;
     let mascotTarget = null;  // 点击处的屏幕坐标
     let moveTimer = 0;
+    let landTimer = 0;
     let homeTimer = 0;
 
     function toast(text, duration = 3200) {
@@ -442,7 +444,7 @@
     }
 
     // 提示行只在需要你动手时出现（冻结、重试、键盘点选、放大），平时不占岛面。
-    const ACTIONABLE = /回到实时|重试|回车|放大/;
+    const ACTIONABLE = /回实时|回到实时|重试|回车|放大/;
     function syncNote() {
       note.hidden = busy || !ACTIONABLE.test(hintEl.textContent || "");
     }
@@ -498,11 +500,35 @@
       return avatar.offsetWidth || 92;
     }
 
-    // 停靠位：岛的右上角，脚踩在岛的边线上。
+    // 停靠位：有「看山想问」那张卡时，家就是他头像框里；没有卡就站在岛左上角
+    // （头像框在左边，站在左侧时进出框的位移最短，衔接最顺）。
+    function frameBox() {
+      const slot = frameEl();
+      return slot && slot.getClientRects().length ? slot.getBoundingClientRect() : null;
+    }
     function homeSpot() {
-      const box = island.getBoundingClientRect();
+      const rect = frameBox();
       const size = mascotSize();
-      return {x: box.left + box.width - size - 10, y: box.top - size + 16};
+      if (rect) return {x: rect.left + (rect.width - size) / 2, y: rect.top + (rect.height - size) / 2};
+      const box = island.getBoundingClientRect();
+      return {x: box.left + 6, y: box.top - size + 6};
+    }
+    // 起跳位：优先站在岛的左外侧、跟头像框齐高；左边实在放不下，就站到框的正上方
+    // （离框最近，蹦下去就是一小段弧，不会横穿整个画面）
+    function approachSpot() {
+      const rect = frameBox();
+      const size = mascotSize();
+      if (!rect) return homeSpot();
+      const box = island.getBoundingClientRect();
+      const vw = typeof window !== "undefined" && typeof window.innerWidth === "number" ? window.innerWidth : 1280;
+      let x = box.left - size * 0.62;
+      if (x < 6) {
+        return {
+          x: Math.max(6, Math.min(vw - size - 6, rect.left - size * 0.45)),
+          y: Math.max(56, box.top - size + 4)
+        };
+      }
+      return {x, y: rect.top + rect.height / 2 - size * 0.86};
     }
 
     function placeMascot(x, y) {
@@ -510,26 +536,707 @@
       avatar.style.transform = "translate(" + Math.round(x) + "px, " + Math.round(y) + "px)";
     }
 
+    // ── 看山的家 = 「看山想问」左边那个头像框 ─────────────────
+    // 同一时刻画面上只能有一只看山：在家时缩在框里、大只的那个收起来；
+    // 出门问问题时空框、大只的那个在外面跑，回来再缩进框里。
+    let mascotInFrame = false;   // 大只的那个是否已经停进框里
+    let frameHead = false;       // 框里那颗脑袋是否亮着（出门时灭、缩进去之后才亮）
+    let diving = false;          // 正在蓄力/蹦进框：期间布局变化别插手中断
+    let leavingUntil = 0;        // 刚出门：这段时间内别把他又塞回框里
+    let diveTimer = 0;
+    let pendingRun = 0;          // 「从框里长出来再跑」的延迟起跑
+    let pendingSpot = null;
+    let awaitReveal = 0;
+    let liveHold = false;        // 2D 正在缩下去：这 200ms 还留着它，别一刀切掉
+    let pendingReveal = null;    // 等他入框之后才把两张卡一起弹出来
+    let popPlaying = false;      // 两张卡正在「弹出来」：这一拍只许播一次
+    let landedAt = 0;            // 上一次落进框的时刻：刚落定时别因为一次抖动就把他又拽出门
+    let homeWhenSheet = false;   // 把「回家」排到讲稿纸展开之后
+    let talkingHome = false;     // 讲述中：头像框放大出卡，框里交给 3D 说话
+    let talkTimer = 0;
+    let talkAlign = 0;           // 讲述中持续把 3D 对到圆框中心
+    const CHARGE_MS = 180;       // 蓄力下压
+    const HOP_STEPS = 14;
+    const HOP_STEP_MS = 28;      // 蹦进框：约 390ms
+    // 卡在 DOM 里就算（busy / 气泡态卡整体隐藏时它没有 rects，状态仍要记着）
+    function frameEl() {
+      if (typeof document === "undefined" || typeof document.querySelector !== "function") return null;
+      return document.querySelector(".nudge-avatar");
+    }
+    function frameShown() {
+      const slot = frameEl();
+      return !!(slot && slot.getClientRects().length);
+    }
+    // 卡重新出现/隐藏时把「框里的脑袋」同步回来，别出现两只看山
+    function syncFrameLive() {
+      const slot = frameEl();
+      const inFrame = mascotInFrame ? "true" : "false";
+      if (avatar.getAttribute("data-inframe") !== inFrame) avatar.setAttribute("data-inframe", inFrame);
+      if (slot) {
+        const live = (frameHead || liveHold) ? "true" : "false";
+        if (slot.getAttribute("data-live") !== live) slot.setAttribute("data-live", live);
+      }
+    }
+    // 答案还没领回来（他在跑、在蹦、还没落进框）：正文／追问／小票先不露面，
+    // 等他归位、两张卡弹出的同一拍再一起出现（见 revealCards）
+    function bodyWait(on) {
+      if (typeof document === "undefined" || typeof document.querySelector !== "function") return;
+      const card = document.querySelector(".sheet-card");
+      if (!card) return;
+      const next = on ? "wait" : "in";
+      if (card.getAttribute("data-body") !== next) card.setAttribute("data-body", next);
+    }
+    // ── 来源证据链 ────────────────────────────────────────────────
+    // 把后端推来的真实进度画成一条看得懂的链：看图 → 认出 → 检索（可能多轮）→ 找到原文 → 读原文。
+    // 口径：每一拍至少给 1 秒看清；缓存命中缺拍就老实写「命中记忆」；链先收拢，正文再显形。
+    const CHAIN_MIN_MS = 1000;
+    const CHAIN_VISIBLE = 2;     // 卡片就那么高：只留最新两条，更早的收成上面一行「前面还有 N 步」
+    const CHAIN_MARKS = "①②③④⑤⑥⑦⑧⑨⑩";
+    const chainMark = n => CHAIN_MARKS[n - 1] || "(" + n + ")";
+    const chainNode = (kind, label, value) => ({kind, label, value: String(value || "")});
+    let chainSteps = [];        // 已经亮出来的节点
+    let chainQueue = [];        // 还没轮到的事件
+    let chainTimer = 0;
+    let chainLastAt = 0;        // 上一拍亮出来的时刻
+    let chainSealed = false;    // 答案已到手：不再接新节点
+    let chainCollapsed = false; // 已经收拢成一行
+    let chainOpen = false;      // 用户点开了「前面还有 N 步」
+    let chainSearches = 0;
+    let chainOnDone = null;     // 收拢完再做的事（正文显形）
+    let citeSources = [];       // 这次真正用到的知乎原文，按 ①②③ 编号
+
+    function chainHas(kind) {
+      return chainSteps.some(step => step.kind === kind) || chainQueue.some(step => step.kind === kind);
+    }
+
+    function chainReset() {
+      cancelLater(chainTimer);
+      chainTimer = 0;
+      chainSteps = [];
+      chainQueue = [];
+      chainLastAt = 0;
+      chainSealed = false;
+      chainCollapsed = false;
+      chainOpen = false;
+      chainSearches = 0;
+      chainOnDone = null;
+      citeSources = [];
+      const box = el("chain");
+      if (box) {
+        if (typeof box.replaceChildren === "function") box.replaceChildren();
+        box.hidden = true;
+        if (typeof box.setAttribute === "function") {
+          box.setAttribute("data-state", "idle");
+          box.setAttribute("data-open", "false");
+        }
+      }
+      const more = el("chain-more");
+      if (more) { more.hidden = true; more.textContent = ""; }
+    }
+
+    function chainPush(node) {
+      if (chainSealed || !node) return;
+      chainQueue.push(node);
+      chainPump();
+    }
+
+    // 一拍一拍地放：上一拍没看够 1 秒就等着
+    function chainPump() {
+      if (chainTimer) return;
+      if (!chainQueue.length) { chainMaybeFinish(); return; }
+      const wait = chainLastAt ? Math.max(0, CHAIN_MIN_MS - (Date.now() - chainLastAt)) : 0;
+      if (wait > 0) { chainTimer = later(chainPump, wait); return; }
+      chainShow(chainQueue.shift());
+      chainTimer = later(() => { chainTimer = 0; chainPump(); }, CHAIN_MIN_MS);
+    }
+
+    function chainMaybeFinish() {
+      if (!chainSealed || chainQueue.length || chainCollapsed) return;
+      if (chainTimer) return;
+      const left = chainLastAt ? CHAIN_MIN_MS - (Date.now() - chainLastAt) : 0;
+      if (left > 0) { chainTimer = later(() => { chainTimer = 0; chainMaybeFinish(); }, left); return; }
+      chainCollapse();
+    }
+
+    function chainShow(node) {
+      chainLastAt = Date.now();
+      chainSteps.push(node);
+      const box = el("chain");
+      if (!box || typeof document === "undefined" || typeof document.createElement !== "function") return;
+      const li = document.createElement("li");
+      li.className = "chain-node";
+      li.setAttribute("data-kind", node.kind);
+      li.setAttribute("data-live", "true");
+      const dot = document.createElement("span");
+      dot.className = "chain-dot";
+      const body = document.createElement("span");
+      body.className = "chain-body";
+      const label = document.createElement("span");
+      label.className = "chain-label";
+      label.textContent = node.label;
+      const value = document.createElement("span");
+      value.className = "chain-value";
+      value.textContent = node.value;
+      body.append(label);
+      body.append(value);
+      li.append(dot);
+      li.append(body);
+      const kids = box.children || [];
+      const prev = kids.length ? kids[kids.length - 1] : null;
+      if (prev && typeof prev.setAttribute === "function") prev.setAttribute("data-live", "false");
+      box.append(li);
+      box.hidden = false;
+      if (typeof box.setAttribute === "function") box.setAttribute("data-state", "playing");
+      chainWindow();
+    }
+
+    // 卡片就这么高：只留最新两条，更早的卷起来，在上面留一行「前面还有 N 步」（点一下全展开）
+    function chainWindow() {
+      const box = el("chain");
+      if (!box || !box.children) return;
+      const nodes = Array.from(box.children).filter(kid => kid && kid.className === "chain-node");
+      let hidden = 0;
+      for (let i = nodes.length - 1, shown = 0; i >= 0; i -= 1) {
+        const kid = nodes[i];
+        if (typeof kid.setAttribute !== "function") continue;
+        if (shown < CHAIN_VISIBLE) { shown += 1; kid.setAttribute("data-old", "false"); }
+        else { hidden += 1; kid.setAttribute("data-old", "true"); }
+      }
+      const more = el("chain-more");
+      if (!more) return;
+      more.hidden = hidden === 0 || chainCollapsed;
+      if (!hidden) return;
+      const text = chainOpen ? "收起前面的步骤" : "前面还有 " + hidden + " 步 · 点开看全部";
+      if (more.textContent !== text) {
+        more.textContent = text;
+        if (typeof more.offsetWidth === "number") {   // 数字变了就轻轻弹一下
+          more.setAttribute("data-bump", "false");
+          void more.offsetWidth;
+          more.setAttribute("data-bump", "true");
+        }
+      }
+    }
+
+    const chainMore = el("chain-more");
+    if (chainMore && typeof chainMore.addEventListener === "function") {
+      chainMore.addEventListener("click", () => {
+        chainOpen = !chainOpen;
+        const box = el("chain");
+        if (box && typeof box.setAttribute === "function") box.setAttribute("data-open", String(chainOpen));
+        chainWindow();
+      });
+    }
+
+    function chainSummary() {
+      const parts = [];
+      const known = chainSteps.find(step => step.kind === "known");
+      if (known && known.value) parts.push("认出「" + known.value + "」");
+      const searches = chainSteps.filter(step => step.kind === "search").length;
+      if (searches) parts.push("检索 " + searches + " 次");
+      if (chainSteps.some(step => step.kind === "memory")) parts.push("命中记忆");
+      const hit = chainSteps.find(step => step.kind === "hit");
+      if (hit && hit.value) parts.push(hit.value);
+      return "证据链 · " + (parts.join(" → ") || "已查完");
+    }
+
+    function chainCollapse() {
+      chainCollapsed = true;
+      const more = el("chain-more");
+      if (more) more.hidden = true;
+      const box = el("chain");
+      if (box && chainSteps.length && typeof document !== "undefined" && typeof document.createElement === "function") {
+        const sum = document.createElement("li");
+        sum.className = "chain-sum";
+        sum.textContent = chainSummary();
+        box.append(sum);
+        if (typeof box.setAttribute === "function") box.setAttribute("data-state", "done");
+      }
+      const done = chainOnDone;
+      chainOnDone = null;
+      if (done) later(done, 300);   // 等「收拢」这一下走完，正文再显形
+    }
+
+    // 链还没播完：正文再等一等
+    function chainPending() {
+      return !chainCollapsed && (chainSteps.length > 0 || chainQueue.length > 0);
+    }
+
+    function revealBody() {
+      if (chainPending()) { chainOnDone = () => bodyWait(false); return; }
+      bodyWait(false);
+    }
+
+    function chainFromEvent(event, data) {
+      if (event === "stage" && data.stage === "vision_queue") return chainNode("queue", "排队", "等图片排好队");
+      if (event === "stage" && data.stage === "vision") return chainNode("vision", "看图", "正在辨认这一处");
+      if (event === "recognized") return chainNode("known", "认出", data.detail || "");
+      if (event === "searching") {
+        chainSearches += 1;
+        return chainNode("search", "检索 " + chainMark(chainSearches), data.query || "");
+      }
+      if (event === "matched") return chainNode("hit", "找到原文", [data.title, data.author].filter(Boolean).join(" · "));
+      return null;
+    }
+
+    // 答案到手：补上缺的那几拍（缓存命中 = 没有检索也没有 matched），然后封口等收拢
+    function chainSeal(data) {
+      if (chainSealed) return;
+      if (data && data.status === "ok") {
+        if (!chainHas("search") && !chainHas("hit")) chainPush(chainNode("memory", "命中记忆", "这一处之前查过，直接想起来"));
+        const sources = Array.isArray(data.sources) ? data.sources.filter(s => s && safeSourceUrl(s.url) && s.title) : [];
+        const clue = sources.map(s => s.evidence || s.excerpt).find(Boolean);
+        if (clue) chainPush(chainNode("read", "读原文", String(clue).slice(0, 48)));
+      }
+      chainSealed = true;
+      chainPump();
+    }
+
+    // ── 句子角标 ①②③：点一下，高亮对应的出处 ──────────────────────
+    function citeEvidence(source) {
+      return String((source && (source.evidence || source.excerpt)) || "");
+    }
+    function citeGrams(text) {
+      const clean = String(text || "").replace(/[\s，。！？、：；,.:;!?“”"'‘’（）()《》\-—…]/g, "");
+      const set = new Set();
+      for (let i = 0; i + 1 < clean.length; i += 1) set.add(clean.slice(i, i + 2));
+      return set;
+    }
+    function citeScore(sentence, evidence) {
+      const a = citeGrams(sentence);
+      if (!a.size) return 0;
+      const b = citeGrams(evidence);
+      let hit = 0;
+      for (const gram of a) if (b.has(gram)) hit += 1;
+      return hit / a.size;
+    }
+    // 这一句该挂哪个角标：只有一篇原文时整段都出自它；多篇时按与原文线索的重合度挑
+    function citeFor(sentence) {
+      if (!citeSources.length) return 0;
+      if (citeSources.length === 1) return 1;
+      let best = 0;
+      let bestScore = 0;
+      citeSources.forEach((source, i) => {
+        const score = citeScore(sentence, citeEvidence(source));
+        if (score > bestScore) { bestScore = score; best = i + 1; }
+      });
+      return bestScore >= 0.18 ? best : 0;
+    }
+    // 正文按句拆成 span.sent（讲述时逐句高亮用），顺手把角标挂上去
+    function buildReply(text) {
+      const reply = el("reply");
+      const parts = String(text || "").match(/[^。！？!?]+[。！？!?]?/g) || [String(text || "")];
+      const spans = parts.map(part => {
+        const span = document.createElement("span");
+        span.className = "sent";
+        span.textContent = part;
+        return span;
+      });
+      if (typeof reply.replaceChildren === "function") reply.replaceChildren();
+      for (const span of spans) reply.append(span);
+      attachCitations(spans);
+      return spans;
+    }
+    function attachCitations(spans) {
+      if (!citeSources.length || typeof document === "undefined" || typeof document.createElement !== "function") return;
+      for (const span of spans) {
+        const n = citeFor(span.textContent);
+        if (!n) continue;
+        const mark = document.createElement("button");
+        mark.type = "button";
+        mark.className = "cite";
+        mark.setAttribute("data-n", String(n));
+        mark.setAttribute("data-mark", chainMark(n));
+        mark.setAttribute("aria-label", "查看出处 " + n);
+        mark.title = "看这条出处";
+        mark.addEventListener("click", () => highlightSource(n));
+        span.append(mark);   // 角标本身没有文字（由 CSS ::before 画），不污染正文文本
+      }
+    }
+    function highlightSource(n) {
+      const box = el("source-box");
+      if (box) { box.hidden = false; box.open = true; }
+      const rows = el("sources");
+      if (rows && rows.children) {
+        for (const row of rows.children) {
+          if (!row || typeof row.setAttribute !== "function") continue;
+          const mine = typeof row.getAttribute === "function" && row.getAttribute("data-n") === String(n);
+          row.setAttribute("data-hl", String(!!mine));
+        }
+      }
+      const pop = typeof document !== "undefined" && typeof document.querySelector === "function" ? document.querySelector(".source-pop") : null;
+      if (pop && typeof pop.scrollIntoView === "function") pop.scrollIntoView({block: "nearest"});
+    }
+
+    // 他落进框的那一刻，两张卡（看山想问 + 正文）与框里的 2D 脑袋同时出现
+    // 注意：这里的入場动画只许放一次。布局抖动（弹簧、ResizeObserver）会把 parkMascot 反复叫进来，
+    // 每叫一次就重挂一次 data-pop，动画从 0% 重播（opacity .35）——两张卡就会「一直闪」。
+    function revealCards() {
+      const returning = !!(guide && typeof guide.getAttribute === "function" && guide.getAttribute("data-return") === "true");
+      const fired = pendingReveal;
+      if (!returning && !fired && !popPlaying) return;   // 已经弹过了，别重播
+      if (guide && typeof guide.removeAttribute === "function") guide.removeAttribute("data-return");
+      revealBody();               // 链还没播完就再等等：链条先收拢，正文再显形
+      if (returning && !popPlaying && guide && typeof guide.setAttribute === "function") {
+        popPlaying = true;
+        guide.setAttribute("data-pop", "true");
+        later(() => {
+          popPlaying = false;
+          if (guide && typeof guide.removeAttribute === "function") guide.removeAttribute("data-pop");
+        }, 460);
+      }
+      pendingReveal = null;
+      if (fired) fired();
+    }
+    // 讲稿卡直接出，不再等他；他自己往回跑（见 present 里的 mascotHome 排期）
+    function revealSheet() {
+      cancelLater(awaitReveal);
+      awaitReveal = 0;
+      if (guide && guide.getAttribute("data-await") === "true") guide.setAttribute("data-await", "false");
+    }
+    // 回家：跑到框边 → 蓄力下压 → 蹦成一条弧线缩进框里 → 框里那颗脑袋才亮
+    function enterFrame() {
+      if (leavingUntil && Date.now() < leavingUntil) return;   // 刚出门，别拽回来
+      if (talkingHome) {           // 正在框里讲：只跟着框走，别把 3D 换成 2D
+        frameHead = false;
+        syncFrameLive();
+        if (frameShown()) {
+          const spot = talkSpot();
+          if (spot) placeMascot(spot.x, spot.y);
+        }
+        return;
+      }
+      mascotAway = false;
+      mascotPinned = false;
+      avatar.setAttribute("data-away", "false");
+      avatar.setAttribute("data-moving", "false");
+      const slot = frameEl();
+      if (!slot) {                 // 根本没这张卡（首屏）：退回岛左上角站着
+        mascotInFrame = false;
+        frameHead = false;
+        avatar.setAttribute("data-home", "false");
+        const box = island.getBoundingClientRect();
+        placeMascot(box.left + 6, box.top - mascotSize() + 6);
+        revealCards();
+        return;
+      }
+      if (mascotInFrame) {         // 已经在框里：跟着框走，不重播入框动作
+        if (diving) return;        // 正在蹦进去，别打断
+        frameHead = !narrating;    // 马上要开讲：别先亮 2D 头再换 3D，那一换就是闪
+        syncFrameLive();
+        if (!landedAt) landedAt = Date.now();
+        if (frameShown()) placeMascot(homeSpot().x, homeSpot().y);
+        revealCards();
+        if (narrating) enterTalking();
+        return;
+      }
+      mascotInFrame = true;
+      diving = true;
+      frameHead = false;           // 缩进去之前框是空的
+      syncFrameLive();
+      cancelLater(diveTimer);
+      avatar.setAttribute("data-home", "false");
+      if (frameShown()) {          // 先挪到起跳位，蹲一下
+        const stand = approachSpot();
+        placeMascot(stand.x, stand.y);
+        avatar.setAttribute("data-charge", "true");
+        diveTimer = later(() => {
+          avatar.setAttribute("data-charge", "false");
+          hopIntoFrame();
+        }, CHARGE_MS);
+      } else {
+        diving = false;
+        avatar.setAttribute("data-home", "true");
+        frameHead = true;
+        syncFrameLive();
+        revealCards();
+      }
+    }
+
+    // 蹦进框：横向位移 + 正弦弧线 + 一路缩小，落到框心时压扁「吸」进去，框里再盖一颗 2D 线稿脑袋
+    function hopIntoFrame() {
+      const size = mascotSize();
+      const start = mascotPos || homeSpot();
+      const lift = 34;
+      let i = 0;
+      avatar.style.transition = "none";     // 弧线每帧自己算，别让位移过渡插手
+      avatar.setAttribute("data-diving", "true");
+      kanshanBody.style.transition = "transform 90ms linear, opacity 240ms linear";
+      play3d("hop");
+      diveTimer = later(function step() {
+        i += 1;
+        const t = Math.min(1, i / HOP_STEPS);
+        // 框每帧重算：万一岛的排版在跑动中变了，他也不會扑空到旧位置
+        const target = homeSpot();
+        const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+        placeMascot(start.x + (target.x - start.x) * ease,
+          start.y + (target.y - start.y) * ease - Math.sin(Math.PI * t) * lift);
+        // 3D → 2D 不靠透明度：一路缩小，最后一小段往框底「落」下去并压扁
+        const drop = t > 0.76 ? (t - 0.76) / 0.24 * 9 : 0;
+        if (drop) placeMascot(target.x, target.y + drop);
+        const s = 1 - 0.76 * t;
+        kanshanBody.style.transform = "scale(" + s.toFixed(3) + ")" +
+          (t > 0.72 ? " scaleY(" + (1 - (t - 0.72) / 0.28 * 0.9).toFixed(3) + ")" : "");
+        kanshanBody.style.opacity = "1";
+        if (t < 1) { diveTimer = later(step, HOP_STEP_MS); return; }
+        // 落进框：大只的收起来，框里的 2D 线稿从框底浮上来
+        kanshanBody.style.transition = "";
+        kanshanBody.style.transform = "";
+        kanshanBody.style.opacity = "";
+        avatar.style.transition = "";
+        avatar.setAttribute("data-diving", "false");
+        avatar.setAttribute("data-home", "true");
+        avatar.setAttribute("data-charge", "false");
+        placeMascot(target.x, target.y);
+        diving = false;
+        // 接下来要开讲就别先亮 2D 头：亮 330ms 再换成 3D，正落在「卡片弹出来」那一拍，看着就是一下闪
+        frameHead = !narrating;
+        landedAt = Date.now();
+        syncFrameLive();
+        revealCards();
+        if (narrating) enterTalking();   // 他归位时正文正在读：现在才把框放大、换 3D 讲
+      }, HOP_STEP_MS);
+    }
+
+    // 出门：框里那颗 2D 先缩到框底不见了，同一位置的 3D 再从头「顶」上来，然后跑走
+    function leaveFrame() {
+      if (!mascotInFrame) { frameHead = false; syncFrameLive(); return; }
+      const hadHead = frameHead;
+      const rect = frameBox();
+      const size = mascotSize();
+      mascotInFrame = false;
+      diving = false;
+      frameHead = false;
+      leavingUntil = Date.now() + 760;      // 出门动作期间别被 layoutChanged 拽回去
+      cancelLater(diveTimer);
+      diveTimer = 0;
+      const slot = frameEl();
+      if (hadHead && slot) {                // 2D 往框底沉下去，180ms 内它还亮着
+        liveHold = true;
+        slot.setAttribute("data-sink", "true");
+        later(() => {
+          liveHold = false;
+          const now = frameEl();
+          if (now) now.removeAttribute("data-sink");
+          syncFrameLive();
+        }, 185);
+      }
+      syncFrameLive();
+      // 2D 沉下去那 180ms 里 3D 先别露头，免得同一处出现两只
+      if (frameShown()) {
+        const spot = homeSpot();
+        avatar.style.transition = "none";
+        placeMascot(spot.x, spot.y);
+        avatar.style.transition = "";
+      }
+      // 框还在（哪怕这一问已经清空）：多留一会儿，让「沉下去 → 顶上来」这一整段都看得见
+      if (guide) {
+        guide.setAttribute("data-leaving", "true");
+        later(() => { if (guide) guide.setAttribute("data-leaving", "false"); }, 760);
+      }
+      // 3D 从框口顶上来：起手就是框口那么大（框宽 / 看山宽），正好接住刚沉下去的 2D，
+      // 再顶出一点回弹，最后站成原尺寸
+      const s0 = rect && size ? Math.max(0.14, Math.min(0.34, rect.width / size)) : 0.26;
+      const riseAt = hadHead ? 185 : 0;
+      later(() => {
+        avatar.setAttribute("data-diving", "true");
+        avatar.setAttribute("data-home", "false");
+        avatar.style.transition = "none";
+        kanshanBody.style.transition = "none";
+        kanshanBody.style.transform = "scale(" + s0.toFixed(3) + ")";
+        kanshanBody.style.opacity = "1";
+        if (typeof avatar.offsetHeight === "number") void avatar.offsetHeight;
+        kanshanBody.style.transition = "transform 300ms var(--spring) 40ms";
+        kanshanBody.style.transform = "translateY(-6px) scale(1.06)";
+        later(() => {
+          kanshanBody.style.transition = "transform 230ms var(--ease-quick)";
+          kanshanBody.style.transform = "";
+        }, 340);
+        later(() => { kanshanBody.style.transition = ""; avatar.style.transition = ""; }, 620);
+        later(() => { avatar.setAttribute("data-diving", "false"); }, 340);
+      }, riseAt);
+    }
+
+    // 讲述时的圆框：框放大到卡片外面，框里换成 3D 说话，讲完再回到 2D
+    const TALK_SCALE = 4.8;        // 与 CSS 里 .nudge-card[data-talking] .nudge-avatar 的 scale 保持一致
+    // 3D 画布 168 见方、底边贴着 pip 底；刘看山基本占满整块画布，所以画布里身体中心≈画布中心（0.5）。
+    // 讲的时候画布缩到 .68（见 CSS）＝约 114px 高，坐在放大后 154px 的实心圆框里。
+    const MASCOT3D = {scale: 0.68, center: 84};
+    const TALK_ART_MID = 0.5;      // 画布上沿往下 50% ≈ 看山身体中心
+    const TALK_ART_LIFT = 6;       // 讲的时候略微偏上一点，头和耳朵留出空间，别顶到框沿
+    // 放大后的圆框在哪儿：transform-origin 是 0% 100%（左下角钉住），所以左下角不动、往右上长
+    function talkCircle(base) {
+      if (!base) return null;
+      const w = base.width * TALK_SCALE;
+      const h = base.height * TALK_SCALE;
+      return {left: base.left, bottom: base.bottom, width: w, height: h, cx: base.left + w / 2, cy: base.bottom - h / 2};
+    }
+    // 3D 看山的站位：身体中心对准圆框中心（略偏上一点）。
+    // 画布是底边贴着 pip 底的 168 见方，这里按「画布实测」估身体中心，再用差值把 pip 推到位
+    // （差值归零后自己就稳住了，窄屏缩放也不会跑偏）
+    function talkSpotAt(cx, cy) {
+      const w = avatar.offsetWidth || 124;
+      const h = avatar.offsetHeight || 124;
+      const x = cx - w / 2;
+      const want = cy - TALK_ART_LIFT;      // 身体中心要比框心略高一点
+      const cv = el("kanshan-3d");
+      const cr = cv && cv.getBoundingClientRect ? cv.getBoundingClientRect() : null;
+      if (cr && cr.height) {
+        const baseY = mascotPos ? mascotPos.y : cr.bottom - h;
+        return {x, y: baseY + (want - (cr.top + cr.height * TALK_ART_MID))};
+      }
+      return {x, y: want + MASCOT3D.center * MASCOT3D.scale - h};
+    }
+    function talkSpot() {
+      const ring = frameBox();
+      if (!ring) return null;
+      return talkSpotAt(ring.left + ring.width / 2, ring.top + ring.height / 2);
+    }
+
+    function enterTalking() {
+      if (talkingHome) return;
+      if (!mascotInFrame || diving || !frameShown()) return;   // 他不在框里就先别放大框
+      const slot = frameEl();
+      const base = slot ? slot.getBoundingClientRect() : null; // 趁还没放大，先记下小框的位置
+      talkingHome = true;
+      cancelLater(talkTimer);
+      avatar.style.transition = "none";   // 讲的时候不看位移过渡：对位要一眼到位，不能一路滑过去
+      if (guide) guide.setAttribute("data-talking", "true");
+      const card = el("guide-nudge-card");
+      if (card) card.setAttribute("data-talking", "true");
+      avatar.setAttribute("data-talking", "true");   // 3D 画布按圆框的量级放大（他人还在框里藏着，看不出跳变）
+      // 框一放大，框里那颗 2D 会跟着被放大成一只 139px 的大狐狸，和外面那只撞成两只——
+      // 先把它收掉：框长开的这 300ms 就是一只空虚线圆，长稳了 3D 再站进去
+      frameHead = false;
+      syncFrameLive();
+      if (!mascot3d) {             // 没有 WebGL：外面那只是他自己，先收起来，别跟框里的 2D 撞成两只
+        frameHead = true;
+        syncFrameLive();
+        avatar.setAttribute("data-home", "true");
+        return;
+      }
+      // 圆框先长开（340ms），长稳了再把 3D 摆进框心，免得在小圈里闪一下大狐狸
+      talkTimer = later(function () {
+        if (!talkingHome) return;
+        const ring = talkCircle(base);
+        avatar.style.transition = "none";   // 一口气挪到放大后的框心，别从旧位置滑过去
+        if (ring) {
+          // 连算两遍：第一遍按画布尺寸粗放，第二遍用实测差值把看山的身体中心吃准到圆框中心
+          const one = talkSpotAt(ring.cx, ring.cy);
+          placeMascot(one.x, one.y);
+          const two = talkSpotAt(ring.cx, ring.cy);
+          placeMascot(two.x, two.y);
+        } else {
+          const h = homeSpot();
+          placeMascot(h.x, h.y);
+        }
+        avatar.style.transition = "";
+        frameHead = false;         // 2D 沉回框底
+        syncFrameLive();
+        avatar.setAttribute("data-home", "false");
+        avatar.setAttribute("data-away", "false");
+        play3d("talk");
+        // 框还在弹簧过冲、正文换行也会让卡片重排：讲的过程中持续微调，让看山一直坐在框心。
+        // 不能只调前几秒——链条收拢、卡片变矮时整张卡会往下挪，他不跟就会从圆框上面「探出头」来
+        cancelLater(talkAlign);
+        const align = function () {
+          if (!talkingHome) return;
+          const fix = talkSpot();
+          // 死区：差不到 3px 就别动他了，否则每隔 320ms 都去追一次亚像素，会看着一直在飘
+          if (fix && (!mascotPos || Math.abs(fix.x - mascotPos.x) > 3 || Math.abs(fix.y - mascotPos.y) > 3)) {
+            placeMascot(fix.x, fix.y);
+          }
+          talkAlign = later(align, 320);
+        };
+        talkAlign = later(align, 160);
+      }, 320);
+    }
+    function exitTalking() {
+      if (!talkingHome) return;
+      talkingHome = false;
+      cancelLater(talkTimer);
+      talkTimer = 0;
+      cancelLater(talkAlign);
+      talkAlign = 0;
+      const card = el("guide-nudge-card");
+      // 没有 WebGL：框里本来就是 2D，直接把圆框收回去
+      if (!mascot3d) {
+        if (card) card.removeAttribute("data-talking");
+        frameHead = true;
+        syncFrameLive();
+        avatar.style.transition = "";
+        if (guide) guide.removeAttribute("data-talking");
+        return;
+      }
+      // 交接三拍，不做硬切，也不靠透明度：
+      // ① 圆框还撑着，3D 往框底缩下去（190ms）② 3D 收起、2D 从框底浮上来 ③ 圆框带着 2D 一起收回小框
+      avatar.setAttribute("data-sink", "true");
+      later(function () {
+        if (talkingHome) return;
+        avatar.setAttribute("data-home", "true");   // 3D 收
+        avatar.removeAttribute("data-talking");     // 画布恢复原尺寸（此时他已经被藏起来了，看不到跳变）
+        avatar.removeAttribute("data-sink");
+        avatar.style.transition = "";               // 恢复位移过渡（他待会儿还要跑动）
+        frameHead = true;                           // 2D 浮起（float-up）
+        syncFrameLive();
+      }, 190);
+      later(function () {
+        if (talkingHome) return;
+        if (card) card.removeAttribute("data-talking");
+        if (guide) guide.removeAttribute("data-talking");
+      }, 420);
+    }
+
     function parkMascot() {
       if (mascotAway) return;
-      const spot = homeSpot();
-      placeMascot(spot.x, spot.y);
+      if (talkingHome) return;     // 正在框里讲：别打断他的圆框
+      // 正在跑（跑回框边、跑去点位）或正在蓄力/蹦：别在半路把他按进框里，
+      // 否则会从很远处「飘」进框。到位之后 runTo 会自己接 enterFrame。
+      if (diving) return;
+      if (avatar.getAttribute("data-moving") === "true") return;
+      if (pendingRun) return;
+      if (!frameShown()) {
+        // 刚落定 500ms 内不要因为一次布局抖动就把「框明明还在」判成没了——
+        // 否则会出现 parkMascot → leaveFrame → enterFrame → 再落框 的死循环（看山和两张卡一起闪）
+        if (landedAt && Date.now() - landedAt < 500) return;
+        // 卡被收起（首屏 / 气泡 / 忙）：大只的那个退回岛左上角站着，框里那颗脑袋收掉
+        leaveFrame();
+        const spot = homeSpot();
+        placeMascot(spot.x, spot.y);
+        return;
+      }
+      enterFrame();
     }
 
     function runTo(x, y, facing) {
+      cancelLater(pendingRun);
+      pendingRun = 0;
+      pendingSpot = null;
       const from = mascotPos || homeSpot();
       const size = mascotSize();
       const rightward = x + size / 2 >= from.x + size / 2;
       avatar.setAttribute("data-facing", facing || (rightward ? "right" : "left"));
       avatar.setAttribute("data-moving", "true");
-      placeMascot(x, y);
-      cancelLater(moveTimer);
+      // 位移时长跟距离挂钩，和「跑」的动画同一个节拍；不再用那 780ms 的通用过渡（那样是飘过去的）
       const far = Math.hypot(x - from.x, y - from.y);
+      const dur = Math.min(900, Math.max(280, far * 0.9));
+      avatar.style.transition = "transform " + Math.round(dur) + "ms cubic-bezier(.33,.66,.35,1)";
+      placeMascot(x, y);
+      // 尺寸变化（说话态 92→124）也跟着同一条过渡走，别只动位移
+      cancelLater(moveTimer);
       moveTimer = later(() => {
         avatar.setAttribute("data-moving", "false");
+        avatar.style.transition = "";
+        // 归位落地：先压一下再站直，别硬生生停住
+        avatar.setAttribute("data-land", "true");
+        landTimer = later(() => avatar.setAttribute("data-land", "false"), 300);
         // 跑到点击处站定：抬手指向圈出来的那一块
         if (mascotAway && mascotTarget) play3d(pointShot());
-      }, Math.min(900, Math.max(280, far * 0.9)));
+        else {
+          play3d("hop");
+          // 跑回家了：在原地缩进那个头像框，缩完就把大只的藏起来
+          if (!mascotAway) enterFrame();
+        }
+      }, dur);
     }
 
     // 跑到点击处：站在点的左边、脚边；左边放不下就站右边；被岛挡住时让到岛的外侧或上沿。
@@ -554,48 +1261,91 @@
       return {x, y};
     }
 
+    // 同一处起跑请求去重：连点两下 / 布局回声，不要把「长出来」那 300ms 抢掉
+    function requestRun(x, y) {
+      if (pendingRun) return;   // 正等他「从框里长出来」，起跑由那一枪统一发起
+      runTo(x, y);
+    }
+
     function mascotGoTo(clientX, clientY) {
       if (typeof clientX !== "number" || typeof clientY !== "number") return;
+      const wasHome = mascotInFrame;
+      leaveFrame();
       cancelLater(homeTimer);
       homeTimer = 0;
       mascotTarget = {x: clientX, y: clientY};
       mascotAway = true;
       mascotPinned = false;
       avatar.setAttribute("data-away", "true");
+      // 刚从框里顶出来：等这一个动作走完再起跑，不然「顶出来」被跑动盖掉。
+      // 期间 layoutChanged 会走 requestRun；落点没变就直接跳过，别抢跑。
+      if (wasHome) {
+        const spot = standSpot(clientX, clientY);
+        cancelLater(pendingRun);
+        pendingSpot = spot;
+        pendingRun = later(() => {
+          pendingRun = 0;
+          pendingSpot = null;
+          if (!mascotAway || !mascotTarget) return;
+          const live = standSpot(mascotTarget.x, mascotTarget.y);
+          runTo(live.x, live.y);
+        }, 840);
+        return;
+      }
       const spot = standSpot(clientX, clientY);
-      runTo(spot.x, spot.y);
+      requestRun(spot.x, spot.y);
     }
 
     // 岛的尺寸变了（展开成讲稿纸、收成气泡）：停靠位跟着走，在外面讲的要给它让位。
     function relocateMascot() {
       if (!mascotAway) {
+        if (talkingHome) {          // 框在长/在缩：3D 始终贴在框心
+          if (!frameShown()) {
+            // 同上：刚讲起来别被一次抖动判死，不然会 enterTalking ↔ exitTalking 反复（框一直闪）
+            if (landedAt && Date.now() - landedAt < 500) return;
+            exitTalking();
+            parkMascot();
+            return;
+          }
+          const spot = talkSpot();
+          if (spot) placeMascot(spot.x, spot.y);
+          return;
+        }
         parkMascot();
         return;
       }
       if (mascotPinned || !mascotTarget) return;
+      if (diving) return;                                                      // 正要蹦进框：别再改道
+      if (pendingReveal) return;   // 答案到手、正要回家：别再为岛让位，免得先跑右边再折回来
       const spot = standSpot(mascotTarget.x, mascotTarget.y);
-      if (!mascotPos || spot.x !== mascotPos.x || spot.y !== mascotPos.y) runTo(spot.x, spot.y);
+      // 只挪一点点就算了，免得他在同一个位置左右蹭
+      if (mascotPos && Math.hypot(spot.x - mascotPos.x, spot.y - mascotPos.y) < 40) return;
+      requestRun(spot.x, spot.y);
     }
 
-    // 讲完或回到实时：跑回岛里。
+    // 讲完或回到实时：跑回框边站定，再蓄力蹦进「看山想问」那个头像框。
     function mascotHome() {
       cancelLater(homeTimer);
       homeTimer = 0;
       mascotTarget = null;
       if (!mascotAway && !mascotPinned) {
-        parkMascot();
+        if (mascotInFrame) { parkMascot(); return; }
+        const spot = approachSpot();
+        runTo(spot.x, spot.y);
         return;
       }
       mascotAway = false;
       mascotPinned = false;
       avatar.setAttribute("data-away", "false");
-      const spot = homeSpot();
+      const spot = approachSpot();
       runTo(spot.x, spot.y);
     }
 
+    let stayInPlace = false;   // 实时画面这一轮：不做「收卡 → 跳回框里」那套，看山留在原地
+
     function scheduleHome(delay = 2400) {
       cancelLater(homeTimer);
-      homeTimer = later(mascotHome, delay);
+      homeTimer = stayInPlace ? 0 : later(mascotHome, delay);
     }
 
     function pointToClient(position) {
@@ -744,26 +1494,20 @@
       narrating = false;
       for (const span of talkingSpans) span.classList?.remove?.("on");
       talkingSpans = [];
+      exitTalking();
     }
 
     // 讲述时小窗出框放大，正文逐句高亮；可选朗读由 read() 负责。
     function narrate(text, totalDurationMs = 0) {
       stopTalking();
       if (!text || !text.trim()) return;
-      const reply = el("reply");
       const parts = text.match(/[^。！？!?]+[。！？!?]?/g) || [text];
-      const spans = parts.map(part => {
-        const span = document.createElement("span");
-        span.className = "sent";
-        span.textContent = part;
-        return span;
-      });
-      reply.replaceChildren();
-      for (const span of spans) reply.append(span);
+      const spans = buildReply(text);   // 句子 + 角标一起搭好
       talkingSpans = spans;
       narrating = true;
       avatar.setAttribute("data-speaking", "true");
       play3d(pointShot());
+      enterTalking();              // 框放大出卡，框里换 3D 开口讲
       const totalChars = Math.max(1, parts.reduce((sum, p) => sum + p.length, 0));
       const baseMs = totalDurationMs > 0 ? totalDurationMs : Math.max(3600, text.length * 165);
       let index = 0;
@@ -774,7 +1518,7 @@
         index += 1;
         talking = index < spans.length
           ? later(step, hold)
-          : later(() => { stopTalking(); actions(); if (!remoteSpeech) mascotHome(); }, 1000);
+          : later(() => { stopTalking(); actions(); if (!remoteSpeech && !stayInPlace) mascotHome(); }, 1000);
       };
       step();
     }
@@ -935,7 +1679,9 @@
       const stylePref = persona.override_style || "auto";
       const pacePref = persona.override_pace || "auto";
 
-      memoryToggle.textContent = longTerm.length ? (title + " · " + longTerm.length) : title;
+      const navLabel = longTerm.length ? (title + " · " + longTerm.length) : title;
+      if (memoryToggle) memoryToggle.textContent = navLabel;
+      if (settingsBtn) settingsBtn.title = "设置 · " + navLabel;
       el("persona-title").textContent = title;
       el("memory-stats").textContent = "已互动 " + totalTurns + " 轮 · " + longTerm.length + " 张跨图记忆";
       el("persona-note").textContent = persona.trait_note || "理性知识与温暖故事均衡搭配，会用轻松适中的节奏引导你观察。";
@@ -1006,6 +1752,8 @@
       question.disabled = !(ready && point) || busy || transcribing;
       el("ask").disabled = question.disabled || !question.value.trim();
       micButton.disabled = canRecordAsr ? (!ready || busy || transcribing) : question.disabled;
+      // 语音条现在长在操作岛上：还没指出要看的地方时不占位置，免得摆一个点不动的入口。
+      el("voice-dock").hidden = !point;
       micButton.setAttribute("data-recording", String(recording));
       micButton.setAttribute("data-transcribing", String(transcribing));
       if (canRecordAsr) {
@@ -1017,7 +1765,7 @@
           ? "放心慢慢说，说完再点一次发给看山"
           : transcribing ? "马上交给刘看山回答" : "直接说出你的好奇，不用打字";
       }
-      el("guide-actions").hidden = el("retake-photo").hidden && el("zoom-detail").hidden && retry.hidden;
+      el("guide-actions").hidden = el("zoom-detail").hidden && retry.hidden;
       syncTypingForm();
       const isAudible = !!remoteSpeech?.playing;
       guide.setAttribute("data-busy", String(busy || transcribing));
@@ -1052,6 +1800,7 @@
     }
 
     function clearEvidence() {
+      chainReset();
       el("options").replaceChildren();
       el("sources").replaceChildren();
       el("source-box").hidden = true;
@@ -1064,13 +1813,24 @@
       currentRegion = null;
       currentLabel = "";
       regionBox.hidden = true;
-      el("retake-photo").hidden = true;
       el("zoom-detail").hidden = true;
       el("name-detail").hidden = true;
       missingName = false;
       typingOpen = false;
       setNameInput(false);
     }
+
+    // 后端没有合适出处时的通用兜底句（与 guide 看山想问重复，命中就不重复展示）。
+    const GENERIC_FALLBACKS = [
+      "我找到的帖子还不足以解释你问的这一处",
+      "这里还没有适合讲给你听的依据",
+      "先指一处你想了解的细节吧",
+      "我们只聊眼前这个物品吧",
+      "刚才还没有找到能解释这里的帖子",
+      "只凭这个细节，我还找不到合适的帖子",
+      "这段原文还不足以回答这个问题",
+      "我暂时连不上知乎"
+    ];
 
     const SPEECH_SEGMENT_THRESHOLD = 72;
 
@@ -1347,16 +2107,6 @@
       mark(keyboardPoint || point);
     }
 
-    el("retake-photo").addEventListener("click", () => {
-      if (frozen && frameFromCamera && !!stream) {
-        el("resume-live").fire?.("click");
-        if (typeof el("resume-live").click === "function") el("resume-live").click();
-        return;
-      }
-      const useCamera = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
-      const picker = el(useCamera ? "camera" : "upload");
-      if (typeof picker.click === "function") picker.click();
-    });
     el("zoom-detail").addEventListener("click", () => {
       if (!ready || !point) return;
       setZoom(point);
@@ -1425,6 +2175,7 @@
       const flipLabel = cameraApi ? "翻转镜头" : "拍实物";
       el("btn-flip").setAttribute("aria-label", flipLabel);
       el("btn-flip").title = flipLabel;
+      el("btn-flip-label").textContent = cameraApi ? "翻转" : "拍照";
       // 冻结期间始终给出回到实时画面的入口，别让用户猜怎么恢复镜头。
       const canResume = frozen && frameFromCamera && !!stream;
       el("resume-live").hidden = !canResume;
@@ -1532,12 +2283,13 @@
 
     // 冻结期间在提示里补一句怎么回到镜头。
     function idleHint(base) {
-      return frozen && frameFromCamera && stream ? base + " · 点岛里的环形箭头回到实时" : base;
+      return frozen && frameFromCamera && stream ? base + " · 点底部「实时」继续拍" : base;
     }
 
     // 显式回到实时画面：只有这个入口会恢复镜头，收起讲述不再偷偷恢复。
     function backToLive() {
       if (!frozen) return;
+      el("resume-live").setAttribute("data-emphasis", "false");
       collapseIsland();
       resumeLive();
       mascotHome();
@@ -1580,6 +2332,12 @@
       }
       // 岛变高 / 变矮时，画面要不要上移、圈选处会不会被挡住，都要重新算。
       layoutChanged();
+      // 讲稿纸展开、头像框真的在画面上了，这时候才让他往回跑（避免框还在下面时就开跑）
+      if (next === "sheet" && homeWhenSheet) {
+        homeWhenSheet = false;
+        cancelLater(homeTimer);
+        homeTimer = later(mascotHome, 220);
+      }
     }
 
     // 有结果：先弹两行小气泡，停一下再展开成讲稿纸。
@@ -1841,6 +2599,8 @@
         setHint("已找到出处");
         setWhisper(data.author ? "找到了，听听" + data.author + "怎么说！" : "找到写过它的原文啦！", 0);
       } else return;
+      const node = chainFromEvent(event, data);
+      if (node) chainPush(node);
       el("guide-status").textContent = el("stage-hint").textContent;
     }
 
@@ -1994,22 +2754,33 @@
       const rows = el("sources");
       const validSources = (Array.isArray(data.sources) ? data.sources : [])
         .filter(source => source && safeSourceUrl(source.url) && source.title);
-      if (!data.query && !validSources.length) return;
+      citeSources = validSources;
+      // 只有真的找到了知乎原文才展开这张便签；只翻到检索词就不占地方了。
+      if (!validSources.length) return null;
+      let index = 0;
+      const tag = row => {
+        if (row && typeof row.setAttribute === "function") {
+          row.setAttribute("data-n", String(index));
+          row.setAttribute("data-hl", "false");
+        }
+        return row;
+      };
       const addText = text => {
         const line = document.createElement("p");
         line.textContent = text;
         rows.append(line);
+        return line;
       };
-      if (data.query) addText("知乎检索词 · " + data.query);
       for (const source of validSources) {
+        index += 1;
         const link = document.createElement("a");
         link.href = safeSourceUrl(source.url);
         link.target = "_blank";
         link.rel = "noopener noreferrer";
         link.textContent = source.title + " ↗";
-        rows.append(link);
-        addText(source.author ? "作者 · " + source.author : "作者信息未提供");
-        if (source.excerpt || source.evidence) addText("原文线索 · " + (source.excerpt || source.evidence));
+        rows.append(tag(link));
+        tag(addText(source.author ? "作者 · " + source.author : "作者信息未提供"));
+        if (source.excerpt || source.evidence) tag(addText("原文线索 · " + (source.excerpt || source.evidence)));
       }
       if (validSources.length && data.narration === "zhida") {
         addText("这段讲述由知乎直答根据原文生成。");
@@ -2063,10 +2834,20 @@
         unavailable: ["检索暂时不可用", detail]
       };
       if (!labels[data.status]) throw new Error("这次探索未能完成，可以再试一次。");
-      const displayBody = cleanDisplayText(data.text || "", data);
+      // 识别不到（提示「再指近一点 / 光线有点暗 / 画面有点模糊」）时不用再「收卡 → 跳回框里」：
+      // 讲稿纸原地展开，看山留在画面上。正常识别出来的流程照旧要收回去。
+      stayInPlace = data.status === "unclear";
+      let displayBody = cleanDisplayText(data.text || "", data);
+      responseGuide = (data.guide || "").trim();
+      // 没有合适出处时，后端会同时给一句通用兜底和一句看山想问，两句话意思重复：
+      // 只留更具体的那句看山的话，避免同一块区域说两遍。
+      if (data.status !== "ok" && responseGuide
+        && GENERIC_FALLBACKS.some(line => displayBody.includes(line))) {
+        displayBody = "";
+      }
       showNote(...labels[data.status], displayBody);
       responseText = displayBody;
-      responseGuide = (data.guide || "").trim();
+      chainSeal(data);            // 答案到手：补上缺拍（命中记忆 / 读原文），封口等收拢
       const guideNudge = el("guide-nudge");
       guideNudge.textContent = responseGuide;
       guideNudge.hidden = !responseGuide;
@@ -2076,6 +2857,7 @@
       mark(point);
       layoutChanged();
       const source = showSources(data);
+      if (data.status === "ok" && responseText.trim()) buildReply(responseText);   // 正文按句拆开并挂上 ①②③
       if (currentLabel && (data.status === "ok" || data.status === "no_match")) {
         recordTurn(questionText, source?.author);
       }
@@ -2099,8 +2881,10 @@
       setNameInput(missingName);
       el("name-detail").hidden = false;
       el("zoom-detail").hidden = !missingName || zoomed;
-      el("retake-photo").hidden = !(missingName || data.status === "no_match"
-        || data.photo_quality === "dark" || data.photo_quality === "blurry");
+      // 「换个角度重拍」不再单独占一行：需要重拍时强调底部操作岛里的「实时」按钮。
+      const suggestRetake = missingName || data.status === "no_match"
+        || data.photo_quality === "dark" || data.photo_quality === "blurry";
+      el("resume-live").setAttribute("data-emphasis", String(!!suggestRetake));
       if (data.sub_detail && (data.status === "ok" || data.status === "no_match")) {
         addDrillOption(data.sub_detail, data.sub_detail_query || data.sub_detail);
       }
@@ -2140,7 +2924,30 @@
         question.value = queued.text;
       }
       // 讲稿纸已经展开着（追问）就不再退回小气泡。
-      if (islandState !== "sheet") showBubble();
+      // 答案到手时他还站在画面上：先让他跑回去蹦进框，卡再浮出来，别一坨东西同时动。
+      // 正文先出来；等他回框这件事排到「讲稿纸展开、头像框真的在画面里」之后再做
+      // 他还在画面上跑：先让他跑回去蹦进框，落进框的那一刻两张卡才一起弹出（见 revealCards）
+      // 实时画面这一轮不做「收卡 → 跳回框里」：卡片原地展开，看山留在原地
+      if (stayInPlace) {
+        cancelLater(homeTimer);
+        homeTimer = 0;
+        pendingReveal = null;
+        showSheet();
+        revealBody();
+      } else if (mascotAway && frameEl()) {
+        cancelLater(homeTimer);
+        homeTimer = 0;
+        pendingReveal = () => showSheet();
+        homeWhenSheet = false;
+        if (guide && typeof guide.setAttribute === "function") guide.setAttribute("data-return", "true");   // 先把空的头像框亮出来，让「蹦回去」看得见
+        mascotHome();
+        // 兜底：路上被打断也得把答案给出来
+        later(() => { if (pendingReveal) revealCards(); }, 2600);
+      } else {
+        pendingReveal = null;
+        if (islandState !== "sheet") showBubble();
+        revealBody();             // 他没出门：用不着等归位，链收拢后正文直接给
+      }
       const deferNarrate = speakEnabled && canUseCustomVoice && !!spokenReply().trim();
       if (data.status === "ok" && responseText.trim() && !deferNarrate) narrate(responseText);
       else if (data.status !== "ok" && !deferNarrate) scheduleHome(2600);
@@ -2149,13 +2956,20 @@
 
     async function explore(position, message = "", {rename = false, retryStamp = null, mayRestore = true, emotion = ""} = {}) {
       if (!ready || !position) return;
+      stayInPlace = false;   // 每一轮先按「正常流程」走；答案回来时再按结果决定要不要留在原地
       if (!message) correctedName = "";
       const nameToRestore = rename ? message : correctedName;
       const stamp = retryStamp && clock.current(retryStamp) ? retryStamp : clock.point();
       if (point && (rename || point.x !== position.x || point.y !== position.y)) clearConversation();
       // 新指一处时岛先收成进度卡，让画面重新露出来；冻结帧保持不动。
+      // 但要是他正窝在头像框里，得先让他从框里「长出来」跑掉，再收卡——不然框先没了就看不到出门动作。
       stopTalking();
-      setIslandState("busy");
+      const fromFrame = mascotInFrame;
+      // 他正窝在头像框里：先让「2D 沉下去 → 3D 顶上来」这一整段演完（约 820ms），再收卡
+      if (fromFrame) later(() => {
+        if (islandState === "sheet" || islandState === "intro") setIslandState("busy");
+      }, 800);
+      else setIslandState("busy");
       invalidatePoint();
       clearEvidence();
       point = position;
@@ -2178,6 +2992,7 @@
       if (zoomed) body.zoomed = true;
       if (frameFromCamera) body.live_capture = true;
       setHint("看山正在细看这里…");
+      bodyWait(true);              // 先把他要讲的那段收起来，等他归位再显形
       showNote("探索中", "让我看看。", "我先看你指的位置，再找能解释它的知乎内容。");
       actions();
       try {
@@ -2215,6 +3030,8 @@
         setHint(idleHint("可以重试，或指一处新细节"));
         setWhisper(error.status === 409 ? "这个位置变了，再指给我看吧～" : "这次没查完，再试一次吧～", 2600);
         showNote("未能完成", "再找一次？", errorText(error));
+        chainReset();              // 这次没走完的链直接撤掉
+        bodyWait(false);           // 这次不走「归位再弹卡」：正文直接给出来
         showSheet();
         scheduleHome(2600);
       } finally {
@@ -2235,6 +3052,7 @@
         setMood("stopped");
         setWhisper("好，先歇一小会儿～", 2400);
         showNote("已停止", "我们歇一下。", "想继续时，再指一处，或填一个想了解的名称。");
+        bodyWait(false);           // 链被撤了，正文别再藏着
         setHint(idleHint("点一下画面里的细节"));
         showSheet();
         mascotHome();
@@ -2304,6 +3122,9 @@
         mascotTarget = {x: mascotTarget.x, y: mascotTarget.y - panDelta};
       }
       relocateMascot();
+      // 家就是那个头像框：卡片出现 / 收起来时，重新对准框心，并把框里的脑袋状态同步回来
+      if (mascotInFrame) parkMascot();
+      else syncFrameLive();
     }
     if (typeof ResizeObserver === "function") {
       new ResizeObserver(layoutChanged).observe(subject);
@@ -2416,16 +3237,32 @@
       }
     });
 
-    // ── 养成与记忆面板交互 ─────────────────────────────────────
+    // ── 养成与记忆面板交互（一级只留工具栏的「记忆」图标，不再多一个文字按钮） ──
+    // 面板是讲稿岛下方的附属岛：展开收合走 grid 0fr → 1fr，和主岛同一套阻尼。
+    let memoryHideTimer = 0;
     function setMemoryOpen(open) {
       memoryOpen = !!open;
-      memoryPanel.hidden = !memoryOpen;
-      memoryToggle.setAttribute("aria-pressed", String(memoryOpen));
-      memoryToggle.setAttribute("aria-expanded", String(memoryOpen));
-      memoryNavBtn.setAttribute("aria-pressed", String(memoryOpen));
+      cancelLater(memoryHideTimer);
+      memoryHideTimer = 0;
+      if (memoryOpen) {
+        memoryPanel.hidden = false;
+        // 先把 grid 行高定在 0fr、强制一次回流，再展开，过渡才会真的跑起来。
+        memorySubIsland?.setAttribute("data-open", "false");
+        if (memorySubIsland) void memorySubIsland.offsetHeight;
+        memorySubIsland?.setAttribute("data-open", "true");
+      } else {
+        memorySubIsland?.setAttribute("data-open", "false");
+        memoryHideTimer = later(() => { if (!memoryOpen) memoryPanel.hidden = true; }, 820);
+      }
+      if (memoryToggle) {
+        memoryToggle.setAttribute("aria-pressed", String(memoryOpen));
+        memoryToggle.setAttribute("aria-expanded", String(memoryOpen));
+      }
+      settingsBtn.setAttribute("aria-pressed", String(memoryOpen));
+      settingsBtn.setAttribute("aria-expanded", String(memoryOpen));
     }
-    memoryToggle.addEventListener("click", () => setMemoryOpen(!memoryOpen));
-    memoryNavBtn.addEventListener("click", () => {
+    if (memoryToggle) memoryToggle.addEventListener("click", () => setMemoryOpen(!memoryOpen));
+    settingsBtn.addEventListener("click", () => {
       if (islandState !== "sheet") {
         showSheet();
         setMemoryOpen(true);
@@ -2433,6 +3270,22 @@
         setMemoryOpen(!memoryOpen);
       }
     });
+    el("settings-close")?.addEventListener("click", () => setMemoryOpen(false));
+    // 点设置以外的任何地方（画面、讲稿、操作岛…）就自动收回，面板不一直挂着
+    if (document && typeof document.addEventListener === "function") {
+      document.addEventListener("pointerdown", event => {
+        const target = event.target;
+        if (!target || typeof target.closest !== "function") return;
+        // 原文小票同理：点别处就把它收回去
+        const sourceBox = el("source-box");
+        if (sourceBox && sourceBox.open && !target.closest("#source-box") && !target.closest(".source-pop")) {
+          sourceBox.open = false;
+        }
+        if (!memoryOpen) return;
+        if (target.closest("#memory-island") || target.closest("#btn-settings")) return;
+        setMemoryOpen(false);
+      }, true);
+    }
     for (const style of ["auto", "science", "story", "balanced"]) {
       el("pref-style-" + style).addEventListener("click", async () => {
         const res = await syncMemoryToServer({override_style: style});
@@ -2481,15 +3334,7 @@
     el("try-coffee").addEventListener("click", () => tryBuiltInSample("sample-coffee.png"));
     el("try-ticket").addEventListener("click", () => tryBuiltInSample("sample-ticket.png"));
 
-    // ── 通话计时 ───────────────────────────────────────────────
-    const timer = el("timer");
-    let seconds = 0;
-    if (typeof setInterval === "function") {
-      setInterval(() => {
-        seconds += 1;
-        timer.textContent = String(Math.floor(seconds / 60)).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
-      }, 1000);
-    }
+    // ── 通话计时已撤掉（底部只留一排图标，不占一行） ────────────
 
     window.addEventListener("pagehide", () => {
       stopVoiceCapture(true);

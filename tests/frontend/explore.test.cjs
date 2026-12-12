@@ -114,7 +114,7 @@ async function openDemo({stream, customSpeech, Audio, AudioContext, createElemen
     return pending.promise;
   };
   vm.runInNewContext(fs.readFileSync(scriptPath, "utf8"), {
-    document: {getElementById: get, createElement},
+    document: {getElementById: get, createElement, querySelector: selector => (selector === ".sheet-card" ? get("sheet-card") : null)},
     window: {...browser, Audio, AudioContext, speechSynthesis: speech, SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } }},
     ResizeObserver: class { observe() {} }, fetch, FormData, Blob, URL, AbortController, TypeError,
     ...(stream ? {TextDecoder, ReadableStream} : {}), ...globals
@@ -158,11 +158,11 @@ test("点一下直接讲述，保留追问与原文出处，不调用浏览器�
   const rows = get("sources").children;
   assert.equal(get("source-credit").textContent, "知乎原文 · 作者");
   assert.equal(get("source-heading").textContent, "旧车票");
-  assert.equal(rows.length, 5);
-  assert.equal(rows[1].rel, "noopener noreferrer");
-  assert.equal(rows[2].textContent, "作者 · 作者");
-  assert.equal(rows[3].textContent, "原文线索 · 手里的纸票");
-  assert.equal(rows[4].textContent, "这段讲述由知乎直答根据原文生成。");
+  assert.equal(rows.length, 4);
+  assert.equal(rows[0].rel, "noopener noreferrer");
+  assert.equal(rows[1].textContent, "作者 · 作者");
+  assert.equal(rows[2].textContent, "原文线索 · 手里的纸票");
+  assert.equal(rows[3].textContent, "这段讲述由知乎直答根据原文生成。");
   assert.equal(speech.current, null);
   get("stop").fire("click");
   await flush();
@@ -283,7 +283,8 @@ test("无匹配后可以改名，断线重试保留改名意图，追问恢复�
   points[0].resolve({status: "no_match", detail: "头盔", text: "还没有合适的文章。", query: "头盔"});
   await flush();
   assert.equal(get("source-credit").textContent, "");
-  assert.equal(get("source-heading").textContent, "查看本次检索词");
+  // 只翻到检索词、没有知乎原文时不再占一张便签。
+  assert.equal(get("source-box").hidden, true);
   get("name-detail").fire("click");
   assert.equal(get("ask")["aria-label"], "按这个名称探索");
   get("question").value = "胸章";
@@ -651,7 +652,7 @@ test("刘看山小窗可点按打招呼、可拖到别处，飘动开关切换�
   assert.equal(get("float-toggle").textContent, "飘动");
   // 待命时停靠在灵动岛右上角
   assert.equal(get("avatar")["data-away"], "false");
-  assert.equal(get("avatar").style.transform, "translate(98px, -76px)");
+  assert.equal(get("avatar").style.transform, "translate(6px, -86px)");
   get("kanshan-body").fire("click");
   assert.equal(get("avatar")["data-hop"], "true");
   assert.match(get("kanshan-whisper").textContent, /点一下画面/);
@@ -684,7 +685,7 @@ test("刘看山：点选时从岛里跑到点击处，讲完跑回岛里", async
     globals: {window, setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout}
   });
   const docked = get("avatar").style.transform;
-  assert.equal(docked, "translate(98px, -76px)");
+  assert.equal(docked, "translate(6px, -86px)");
   clickPoint(60, 40);
   await flush();
   // 岛挡着点击处时让到岛的外侧；朝向跑来的方向
@@ -705,11 +706,10 @@ test("刘看山：点选时从岛里跑到点击处，讲完跑回岛里", async
   await flush();
   assert.equal(get("avatar")["data-speaking"], "true");
   timers.drain();
-  // 讲完：跑回岛里停靠
+  // 讲完：跑回停靠位（测试里没有「看山想问」卡，退回岛角）
   assert.equal(get("avatar")["data-away"], "false");
-  assert.equal(get("avatar")["data-facing"], "left");
-  assert.equal(get("avatar").style.transform, docked);
   assert.equal(get("avatar")["data-moving"], "false");
+  assert.equal(get("avatar").style.transform, docked);
 });
 
 test("同细节追问保留此前讲述、问句、回复与署名，限四条，改名、切点及换图清空", async () => {
@@ -910,7 +910,7 @@ test("实时摄像头下点选先冻结当前帧并上传，同一帧再点不�
   points[1].resolve(finding("杯碟"));
   await flush();
   assert.equal(get("island")["data-state"], "bubble");
-  assert.match(get("stage-hint").textContent, /回到实时/);
+  assert.match(get("stage-hint").textContent, /「实时」/);
   // 岛在「小气泡 ↔ 讲稿纸」之间变形只是收起讲述，不偷偷恢复镜头；回到实时只能点显式入口。
   get("drawer-handle").fire("click");
   assert.equal(get("island")["data-state"], "sheet");
@@ -1122,7 +1122,8 @@ test("儿童引导语、多条追问芯片与拍暗重拍入口按状态展示",
   assert.equal(get("guide-nudge").hidden, false);
   assert.equal(get("guide-nudge").textContent, "真有意思吧！要不要再瞧瞧旁边的咖啡杯？");
   assert.deepEqual(get("options").children.map(b => b.textContent), ["它有什么用？", "它为什么长这样？", "再多讲一点吧"]);
-  assert.equal(get("retake-photo").hidden, true);
+  // 讲得出来时不在底部「实时」按钮上强调重拍。
+  assert.equal(get("resume-live")["data-emphasis"], "false");
   assert.equal(speech.current, null);
 
   clickPoint(120, 50);
@@ -1134,7 +1135,24 @@ test("儿童引导语、多条追问芯片与拍暗重拍入口按状态展示",
   await flush();
   assert.equal(get("reply-heading").textContent, "光线有点暗");
   assert.equal(get("guide-nudge").hidden, false);
-  assert.equal(get("retake-photo").hidden, false);
+  assert.equal(get("resume-live")["data-emphasis"], "true");
+});
+
+test("没有合适出处时，通用兜底句不再和看山想问重复", async () => {
+  const {get, points, clickPoint} = await openDemo();
+  clickPoint(80, 40);
+  await flush();
+  points[0].resolve({
+    status: "no_match", detail: "眼睛",
+    text: "我找到的帖子还不足以解释你问的这一处。我们换个细节看看吧。",
+    guide: "我认出这里像眼睛，不过知乎里这次还没翻到最适合讲给小朋友听的故事。"
+  });
+  await flush();
+  // 兜底句和看山想问说的是一件事，只留看山那句更具体的。
+  assert.equal(get("reply").textContent, "");
+  assert.equal(get("guide-nudge").hidden, false);
+  assert.match(get("guide-nudge").textContent, /像眼睛/);
+  assert.equal(get("resume-live")["data-emphasis"], "true");
 });
 
 test("16kHz 单声道 WAV 编码器与养成记忆面板可正确工作并支持清空 localStorage", async () => {
@@ -1168,10 +1186,11 @@ test("16kHz 单声道 WAV 编码器与养成记忆面板可正确工作并支持
   });
   await flush();
   assert.equal(get("persona-title").textContent, "理性小百科");
-  assert.equal(get("memory-toggle").textContent, "理性小百科 · 1");
+  // 一级只剩一个「设置」入口，记忆、声音、手记都收在里面。
+  assert.match(get("btn-settings").title, /理性小百科 · 1/);
   assert.equal(get("memory-list").children.length, 1);
   assert.ok(store.size > 0);
-  get("btn-memory").fire("click");
+  get("btn-settings").fire("click");
   assert.equal(get("memory-panel").hidden, false);
   get("memory-clear").fire("click");
   await flush();
@@ -1328,4 +1347,137 @@ test("方案 A：支持语音时默认收起打字框，点击键盘按钮或改
   get("question-form").fire("submit");
   await flush();
   assert.equal(get("question-form")["data-collapsed"], "true");
+});
+
+// ── 来源证据链：每一拍至少 1 秒、检索多轮都画、缓存缺拍写「命中记忆」、链收拢后正文才显形 ──
+function fakeClock() {
+  let now = 1000000;
+  let seq = 0;
+  const timers = [];
+  const globals = {
+    Date: {now: () => now},
+    setTimeout: (fn, ms) => { timers.push({id: ++seq, at: now + (ms || 0), fn}); return seq; },
+    clearTimeout: id => { const i = timers.findIndex(t => t.id === id); if (i >= 0) timers.splice(i, 1); }
+  };
+  const advance = ms => {
+    const target = now + ms;
+    for (let guard = 0; guard < 500; guard += 1) {
+      const due = timers.filter(t => t.at <= target).sort((a, b) => a.at - b.at)[0];
+      if (!due) break;
+      timers.splice(timers.indexOf(due), 1);
+      now = Math.max(now, due.at);
+      due.fn();
+    }
+    now = target;
+  };
+  return {globals, advance};
+}
+
+const chainNodes = get => get("chain").children
+  .filter(li => li.className === "chain-node")
+  .map(li => ({kind: li["data-kind"], old: li["data-old"], label: li.children[1].children[0].textContent, value: li.children[1].children[1].textContent}));
+
+test("证据链按真实进度逐拍出现，每拍至少 1 秒，收拢成一行后正文才显形", async () => {
+  const clock = fakeClock();
+  const {calls, stream} = controlledStreams();
+  const {get, clickPoint} = await openDemo({stream, globals: clock.globals});
+  clickPoint(60, 40);
+  await flush();
+  const call = calls[0];
+  call.emit("stage", {stage: "vision_queue"});
+  await flush();
+  assert.deepEqual(chainNodes(get).map(n => n.label), ["排队"]);
+  call.emit("stage", {stage: "vision"});
+  call.emit("recognized", {detail: "胡须", region: [0.2, 0.3, 0.25, 0.2]});
+  call.emit("searching", {query: "猫 胡须"});
+  call.emit("searching", {query: "胡须 作用"});
+  call.emit("matched", {author: "作者甲", title: "谈胡须", kind: "story"});
+  await flush();
+  // 一拍只放一个：差 1 毫秒都不许挤进来
+  for (let expected = 2; expected <= 6; expected += 1) {
+    clock.advance(999);
+    assert.equal(chainNodes(get).length, expected - 1);
+    clock.advance(1);
+    assert.equal(chainNodes(get).length, expected);
+  }
+  assert.deepEqual(chainNodes(get).map(n => n.label), ["排队", "看图", "认出", "检索 ①", "检索 ②", "找到原文"]);
+  assert.equal(chainNodes(get)[4].value, "胡须 作用");   // 第二轮换了检索词，也照样画出来
+  // 卡片就那么高：只留最新两条，更早的卷成上面一行
+  assert.deepEqual(chainNodes(get).map(n => n.old), ["true", "true", "true", "true", "false", "false"]);
+  assert.equal(get("chain-more").hidden, false);
+  assert.match(get("chain-more").textContent, /前面还有 4 步/);
+  get("chain-more").fire("click");
+  assert.equal(get("chain")["data-open"], "true");
+  assert.match(get("chain-more").textContent, /收起/);
+  get("chain-more").fire("click");
+  assert.equal(get("chain")["data-open"], "false");
+  assert.equal(get("sheet-card")["data-body"], "wait");  // 链没收拢，正文不露面
+  call.emit("result", {...call.body, ...finding("胡须")});
+  await flush();
+  assert.equal(get("sheet-card")["data-body"], "wait");
+  clock.advance(1000);
+  await flush();
+  const last = get("chain").children.at(-1);
+  assert.equal(last.className, "chain-sum");
+  assert.match(last.textContent, /认出「胡须」\s*→\s*检索 2 次\s*→\s*谈胡须/);
+  assert.equal(get("chain")["data-state"], "done");
+  clock.advance(400);                                        // 收拢动画走完，正文才显形
+  await flush();
+  assert.equal(get("sheet-card")["data-body"], "in");    // 收拢完，正文才显形
+});
+
+test("缓存命中缺拍时，证据链老实写「命中记忆」，不假装检索过", async () => {
+  const clock = fakeClock();
+  const {calls, stream} = controlledStreams();
+  const {get, clickPoint} = await openDemo({stream, globals: clock.globals});
+  clickPoint(60, 40);
+  await flush();
+  const call = calls[0];
+  call.emit("recognized", {detail: "车票", region: [0.2, 0.3, 0.25, 0.2]});
+  await flush();
+  call.emit("result", {...call.body, ...finding("车票")});
+  await flush();
+  clock.advance(2000);
+  await flush();
+  const labels = chainNodes(get).map(n => n.label);
+  assert.deepEqual(labels, ["认出", "命中记忆"]);
+  assert.ok(!labels.some(label => label.startsWith("检索")));
+  assert.equal(get("chain-more").hidden, true);   // 只有两步，用不着「前面还有 N 步」
+});
+
+test("识别不到时不再收卡跳回：讲稿纸原地展开，看山留在原地", async () => {
+  const {get, clickPoint, points} = await openDemo();
+  clickPoint(60, 40);
+  await flush();
+  points[0].resolve({status: "unclear", detail: "", text: "从 this 角度，看山只看到了它的一小部分。", photo_quality: "far"});
+  await flush();
+  assert.equal(get("reply-label").textContent, "还没看清");
+  assert.equal(get("island")["data-state"], "sheet");          // 原地展开，没有退回小气泡
+  assert.equal(get("guide")["data-return"], undefined);        // 也没有「先把卡收掉、等看山蹦回来」
+  // 正常识别出来的那一轮照旧走原来的流程（不再原地展开）
+  clickPoint(80, 60);
+  await flush();
+  points[1].resolve({status: "ok", detail: "票孔", mode: "story", text: "作者讲起旧车票。", sources: []});
+  await flush();
+  assert.equal(get("island")["data-state"], "bubble");
+});
+
+test("正文句子挂角标，点角标展开出处并高亮对应那一条", async () => {
+  const {get, clickPoint, points} = await openDemo();
+  clickPoint(60, 40);
+  await flush();
+  points[0].resolve({status: "ok", detail: "票孔", mode: "story", narration: "zhida", text: "作者讲起旧车票。它是硬纸板做的。",
+    sources: [
+      {url: "https://www.zhihu.com/question/1/answer/2", title: "旧车票", author: "作者", evidence: "硬纸板做的"},
+      {url: "https://www.zhihu.com/question/3/answer/4", title: "另一种票", author: "另一位", evidence: "软纸印的"}
+    ]});
+  await flush();
+  const marks = get("reply").children.map(span => span.children.find(child => child.className === "cite")).filter(Boolean);
+  assert.equal(marks.length, 1);                              // 只给真正对得上的那句挂角标，不硬凑
+  assert.deepEqual(marks.map(mark => mark["data-mark"]), ["①"]);   // 「硬纸板做的」对得上第一篇的原文线索
+  assert.equal(get("reply").textContent, "有位朋友讲起旧车票。它是硬纸板做的。");  // 角标不带文字，不污染正文
+  marks[0].fire("click");
+  assert.equal(get("source-box").open, true);
+  const rows = get("sources").children;
+  assert.deepEqual(rows.map(row => row["data-hl"]), ["true", "true", "true", "false", "false", "false", "false"]);
 });
