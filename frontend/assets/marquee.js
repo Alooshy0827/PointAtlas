@@ -1,11 +1,13 @@
-// 抠图描边跑马灯（demo）
-// 浏览器里跑 RMBG-1.4 抠出主体 → 描出轮廓 → 一段暖黄光沿着轮廓跑（跑马灯）+ 背景压暗，强调主体。
-// 「宝藏图谱」的每个宝藏点共用同一套效果。预算不够（模型慢 / 加载失败 / 不支持）立刻退回现有的虚线圈选。
-// 只有带 ?marquee=1 才加载（见 explore.js 末尾），默认行为完全不变。
+// Apple Intelligence 风格物体点选动效控制器（指间万象定制暖金流光色板，非彩虹色）
+// 点击即显暖金局部呼吸扫描；识别/整图 U²-Net-P 抠图完成后，背景渐暗、主体原色放大浮起、暖金流光沿真实轮廓持续流动并伴随短暂扫光。
+// 若无本地分割模型或超时，则诚实退回后端 region 区域聚焦（或清空），不阻塞原有探索流程。
+import { ObjectHighlight, POINTATLAS_WARM_PALETTE, selectionPath } from "./object-highlight.mjs";
+
 const SVG_NS = "http://www.w3.org/2000/svg";
-const CROP = 0.5;             // 裁切边长 = 图片短边的一半：点哪儿就抠哪一块
-const HARD_TIMEOUT = 9000;    // 模型就绪后，单次抠图的硬超时
-const LOAD_TIMEOUT = 40000;   // 第一次还要等模型加载，给宽一点
+const WHOLE_MAX = 320;
+const HOTSPOT_CROP = 0.5;
+const HARD_TIMEOUT = 9000;
+const LOAD_TIMEOUT = 40000;
 
 function el(name, attrs) {
   const node = document.createElementNS(SVG_NS, name);
@@ -22,57 +24,156 @@ function ringToPath(ring) {
   return d + "Z";
 }
 
-export function createMarquee({photo, img, stage, getPoint, getHotspots, budgetMs = 2500, forcedDevice = "", targetSize = 320}) {
-  const state = {ready: false, device: "", inputSize: 0, slow: false, dead: false, reason: "", loadMs: 0, lastMs: 0, runs: 0, events: []};
-  const note = event => {
-    state.events.push(event);
-    if (state.events.length > 14) state.events.shift();
-    if (typeof hudBox !== "undefined" && hudBox) hudBox.setAttribute("data-events", JSON.stringify(state.events));
-  };
-  const pending = new Map();
-  let seq = 0;
-  let selKey = "";
-  let hotKey = "";
-  let hotQueue = [];
-  let hotBusy = false;
+function normalizeBbox(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  if (Array.isArray(raw) && raw.length === 4) {
+    const [x1, y1, x2, y2] = raw.map(Number);
+    if (![x1, y1, x2, y2].every(Number.isFinite)) return null;
+    const x = Math.max(0, Math.min(1, x1));
+    const y = Math.max(0, Math.min(1, y1));
+    const width = Math.max(0, Math.min(1 - x, x2 - x));
+    const height = Math.max(0, Math.min(1 - y, y2 - y));
+    return width > 0.02 && height > 0.02 ? {x, y, width, height} : null;
+  }
+  const x = Number(raw.x);
+  const y = Number(raw.y);
+  const width = Number(raw.width ?? (raw.x2 - raw.x));
+  const height = Number(raw.height ?? (raw.y2 - raw.y));
+  if (![x, y, width, height].every(Number.isFinite)) return null;
+  return width > 0.02 && height > 0.02 ? {x, y, width, height} : null;
+}
 
-  // ── 画面上的三层：压暗、底线、跑马灯 ───────────────────────────
-  const svg = el("svg", {class: "photo-marquee", id: "photo-marquee", viewBox: "0 0 1000 1000", preserveAspectRatio: "none", "aria-hidden": "true"});
-  const groups = {selection: el("g", {"data-kind": "selection"}), hotspots: el("g", {"data-kind": "hotspots"})};
-  svg.append(groups.selection, groups.hotspots);
-  photo.append(svg);
-  photo.setAttribute("data-marquee", "off");
+export function createMarquee({
+  photo,
+  img,
+  stage,
+  getPoint,
+  getHotspots,
+  budgetMs = 2500,
+  forcedDevice = "",
+  targetSize = 320,
+  showHud = false,
+  palette = POINTATLAS_WARM_PALETTE,
+}) {
+  const state = {
+    ready: false,
+    device: "",
+    inputSize: targetSize,
+    slow: false,
+    dead: false,
+    reason: "",
+    loadMs: 0,
+    lastMs: 0,
+    runs: 0,
+    events: [],
+  };
 
   const hudBox = document.createElement("div");
   hudBox.className = "marquee-hud";
   hudBox.id = "marquee-hud";
   hudBox.hidden = true;
-  stage.append(hudBox);
+  if (showHud) stage.append(hudBox);
+
+  const note = event => {
+    state.events.push(event);
+    if (state.events.length > 14) state.events.shift();
+    if (showHud) hudBox.setAttribute("data-events", JSON.stringify(state.events));
+  };
+
   function hud(text, tone) {
+    if (!showHud) return;
     hudBox.hidden = false;
     hudBox.textContent = text;
     hudBox.setAttribute("data-tone", tone || "info");
   }
 
-  function clearGroup(kind) {
-    groups[kind].replaceChildren();
+  // 宝藏图谱轮廓层（仅描边 + 暖金跑马灯，不压暗背景）
+  const svg = el("svg", {class: "photo-marquee", id: "photo-marquee", viewBox: "0 0 1000 1000", preserveAspectRatio: "none", "aria-hidden": "true"});
+  const hotspotGroup = el("g", {"data-kind": "hotspots"});
+  svg.append(hotspotGroup);
+  photo.append(svg);
+  photo.setAttribute("data-marquee", "off");
+
+  const pending = new Map();
+  let seq = 0;
+  let imageVersion = 0;
+  let selectionToken = 0;
+  let selKey = "";
+  let hotKey = "";
+  let hotQueue = [];
+  let hotBusy = false;
+
+  // 当前活动的主体浮起高亮实例
+  let effect = null;
+  let activePoint = null;
+  let activeContour = null;
+  let activeOutcome = null;   // {status: "identified"|"unknown", name, bbox}
+  let contourDone = false;
+
+  function clearHotspotGroup() {
+    hotspotGroup.replaceChildren();
   }
 
-  function draw(kind, rings, id) {
-    const group = groups[kind];
+  function clearSelection() {
+    selectionToken += 1;
+    selKey = "";
+    activePoint = null;
+    activeContour = null;
+    activeOutcome = null;
+    contourDone = false;
+    if (effect) {
+      effect.clear();
+      effect = null;
+    }
+    photo.setAttribute("data-marquee", "off");
+  }
+
+  function drawHotspot(rings, id) {
     const d = rings.map(ringToPath).join("");
-    const holder = id ? el("g", {"data-id": String(id)}) : group;
+    const holder = el("g", {"data-id": String(id)});
     holder.append(el("path", {class: "mq-line", d}), el("path", {class: "mq-run", d, pathLength: "1"}));
-    if (id) group.append(holder);
-    // 压暗只给选中主体用：整张图 + 最外圈，奇偶填充后圈外变暗、圈内（包括洞）保持原样
-    if (kind === "selection") group.prepend(el("path", {class: "mq-dim", "fill-rule": "evenodd", d: "M0 0H1000V1000H0Z" + ringToPath(rings[0])}));
+    hotspotGroup.append(holder);
   }
 
-  // ── 抠图请求 ─────────────────────────────────────────────────
+  function applyHighlightState() {
+    if (!effect || effect.closed || !activePoint) return;
+    // 只有识别成功且拿到可靠轮廓（优先 U²-Net-P 整图轮廓，其次后端 bbox）才压暗并浮起主体
+    if (activeOutcome && activeOutcome.status === "unknown") {
+      if (activeContour && selectionPath(activeContour, activePoint)) {
+        // 识别没认出名字但有可靠物体轮廓时，不强行压暗误导，温和消失
+        effect.complete({status: "unknown"});
+      } else {
+        effect.complete({status: "unknown"});
+      }
+      photo.setAttribute("data-marquee", "off");
+      return;
+    }
+    const validContour = activeContour && selectionPath(activeContour, activePoint) ? activeContour : null;
+    if (validContour) {
+      const name = activeOutcome?.name || "";
+      effect.complete({status: "identified", name, region: validContour});
+      photo.setAttribute("data-marquee", "on");
+      return;
+    }
+    // 尚未拿到整图抠图结果：若抠图已结束（或模型不可用）且后端识别给出了合法 region，退回区域聚焦
+    if ((contourDone || state.dead || state.slow) && activeOutcome && activeOutcome.status === "identified") {
+      const validBbox = activeOutcome.bbox && selectionPath(activeOutcome.bbox, activePoint) ? activeOutcome.bbox : null;
+      if (validBbox) {
+        effect.complete({status: "identified", name: activeOutcome.name, region: validBbox});
+        photo.setAttribute("data-marquee", "on");
+      } else {
+        effect.clear();
+        effect = null;
+        photo.setAttribute("data-marquee", "off");
+      }
+    }
+  }
+
+  // ── 后台 U²-Net-P 分割 Worker ─────────────────────────────────
   let worker = null;
   try {
     worker = new Worker(new URL("./marquee-worker.js", import.meta.url), {type: "module"});
-  } catch (error) {
+  } catch {
     state.dead = true;
     state.reason = "浏览器不支持模块 Worker";
   }
@@ -80,25 +181,39 @@ export function createMarquee({photo, img, stage, getPoint, getHotspots, budgetM
   function die(reason) {
     state.dead = true;
     state.reason = reason;
-    photo.setAttribute("data-marquee", "off");
-    clearGroup("selection");
-    clearGroup("hotspots");
-    hud("已降级为圈选 · " + reason, "warn");
+    clearHotspotGroup();
+    hud("抠图不可用，已切换区域聚焦 · " + reason, "warn");
+    applyHighlightState();
   }
 
-  function post(kind, id, crop, onRings, onFallback) {
+  function post(kind, id, payload, onDone, onFallback) {
+    if (!worker || state.dead) {
+      onFallback("worker unavailable");
+      return;
+    }
     const jobId = ++seq;
-    const job = {kind, id, onRings, onFallback, timer: 0};
+    const job = {kind, id, onDone, onFallback, timer: 0};
     pending.set(jobId, job);
     job.timer = setTimeout(() => {
       if (!pending.delete(jobId)) return;
-      state.slow = true;                       // 超时也算性能不够：之后不再尝试
+      state.slow = true;
       state.reason = "抠图超时";
       onFallback(state.reason);
-      hud("已降级为圈选 · " + state.reason, "warn");
+      hud("已切换区域聚焦 · " + state.reason, "warn");
     }, state.ready ? HARD_TIMEOUT : LOAD_TIMEOUT);
-    note({type: "post", kind, id, size: [crop.width, crop.height], ready: state.ready});
-    worker.postMessage({type: "matte", id: jobId, buffer: crop.buffer, width: crop.width, height: crop.height, u: crop.u, v: crop.v, crop: crop.crop}, [crop.buffer]);
+    note({type: "post", kind, id, size: [payload.width, payload.height], ready: state.ready});
+    const transfer = payload.buffer ? [payload.buffer] : [];
+    worker.postMessage({
+      type: "matte",
+      id: jobId,
+      buffer: payload.buffer,
+      width: payload.width,
+      height: payload.height,
+      u: payload.u,
+      v: payload.v,
+      crop: payload.crop,
+      imageKey: payload.imageKey || "",
+    }, transfer);
   }
 
   if (worker) {
@@ -106,7 +221,7 @@ export function createMarquee({photo, img, stage, getPoint, getHotspots, budgetM
     worker.onmessage = event => {
       const msg = event.data || {};
       if (msg.type === "progress") {
-        hud("抠图跑马灯 · 模型加载 " + Math.round(msg.progress || 0) + "%");
+        hud("暖金流光抠图 · 模型加载 " + Math.round(msg.progress || 0) + "%");
         return;
       }
       if (msg.type === "ready") {
@@ -114,7 +229,7 @@ export function createMarquee({photo, img, stage, getPoint, getHotspots, budgetM
         state.device = msg.device;
         state.inputSize = msg.inputSize;
         state.loadMs = msg.ms;
-        hud("抠图跑马灯 · " + (msg.device === "webgpu" ? "WebGPU" : "WASM") + " · " + msg.inputSize + "px · 模型就绪 " + (msg.ms / 1000).toFixed(1) + "s");
+        hud("暖金流光抠图 · " + (msg.device === "webgpu" ? "WebGPU" : "WASM") + " · " + msg.inputSize + "px · 就绪 " + (msg.ms / 1000).toFixed(1) + "s");
         return;
       }
       if (msg.type === "error") {
@@ -133,34 +248,55 @@ export function createMarquee({photo, img, stage, getPoint, getHotspots, budgetM
       state.lastMs = msg.ms;
       state.device = msg.device || state.device;
       state.runs += 1;
-      note({type: "rings", kind: job.kind, ms: msg.ms, waitMs: msg.waitMs, n: msg.rings.length, device: msg.device, inputSize: msg.inputSize, mask: msg.maskSize});
+      note({type: "rings", kind: job.kind, ms: msg.ms, waitMs: msg.waitMs, n: msg.rings.length, contour: !!msg.contour, device: msg.device, inputSize: msg.inputSize, mask: msg.maskSize});
       if (msg.ms > budgetMs) {
-        // 性能不够：这一次和以后都立刻用回原来的圈选，不再等模型
         state.slow = true;
         state.reason = (msg.device === "webgpu" ? "WebGPU" : "WASM") + " " + msg.ms + "ms 超过预算 " + budgetMs + "ms";
         job.onFallback(state.reason);
-        hud("已降级为圈选 · " + state.reason, "warn");
+        hud("已切换区域聚焦 · " + state.reason, "warn");
         return;
       }
-      if (!msg.rings || !msg.rings.length) {
+      if ((!msg.rings || !msg.rings.length) && !msg.contour) {
         note({type: "empty", kind: job.kind});
         job.onFallback("没抠出主体");
         return;
       }
-      job.onRings(msg.rings);
-      hud("抠图跑马灯 · " + (msg.device === "webgpu" ? "WebGPU" : "WASM") + " · " + msg.ms + "ms（预算 " + budgetMs + "ms）");
+      job.onDone(msg);
+      hud("暖金流光抠图 · " + (msg.device === "webgpu" ? "WebGPU" : "WASM") + " · " + msg.ms + "ms（预算 " + budgetMs + "ms）");
     };
     worker.postMessage({type: "warm", device: forcedDevice, size: targetSize});
-    hud("抠图跑马灯 · 模型加载中…");
-  } else {
-    hud("已降级为圈选 · " + state.reason, "warn");
+    hud("暖金流光抠图 · 模型加载中…");
   }
 
-  function cropAt(point) {
+  function wholeImagePayload(point) {
     const nw = img.naturalWidth;
     const nh = img.naturalHeight;
     if (!nw || !nh || !img.complete) return null;
-    const side = Math.max(32, Math.min(nw, nh, Math.round(Math.min(nw, nh) * CROP)));
+    const scale = Math.min(1, WHOLE_MAX / Math.max(nw, nh));
+    const w = Math.max(32, Math.round(nw * scale));
+    const h = Math.max(32, Math.round(nh * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d", {willReadFrequently: true});
+    ctx.drawImage(img, 0, 0, nw, nh, 0, 0, w, h);
+    const data = ctx.getImageData(0, 0, w, h);
+    return {
+      buffer: data.data.buffer,
+      width: w,
+      height: h,
+      u: point.x,
+      v: point.y,
+      crop: {x: 0, y: 0, w: 1, h: 1},
+      imageKey: String(imageVersion) + ":" + nw + "x" + nh,
+    };
+  }
+
+  function cropHotspot(point) {
+    const nw = img.naturalWidth;
+    const nh = img.naturalHeight;
+    if (!nw || !nh || !img.complete) return null;
+    const side = Math.max(32, Math.min(nw, nh, Math.round(Math.min(nw, nh) * HOTSPOT_CROP)));
     const cx = point.x * nw;
     const cy = point.y * nh;
     const x0 = Math.round(Math.max(0, Math.min(nw - side, cx - side / 2)));
@@ -181,29 +317,56 @@ export function createMarquee({photo, img, stage, getPoint, getHotspots, budgetM
     };
   }
 
-  function requestSelection(point, key) {
-    clearGroup("selection");
-    photo.setAttribute("data-marquee", "off");   // 结果出来之前先按原来的虚线圈显示
-    if (!point || state.dead || state.slow) return;
-    const crop = cropAt(point);
-    if (!crop) return;
-    post("selection", "selection", crop, rings => {
-      if (selKey !== key) return;                // 算的时候用户又点了别处：这次作废
-      clearGroup("selection");
-      draw("selection", rings);
-      photo.setAttribute("data-marquee", "on");  // 圈选让位给跑马灯
-    }, () => photo.setAttribute("data-marquee", "off"));
+  function startSelection(point, key) {
+    clearSelection();
+    if (!point || !img || !img.naturalWidth || !img.complete) return;
+    selKey = key;
+    activePoint = {x: point.x, y: point.y};
+    const token = selectionToken;
+    const ver = imageVersion;
+    effect = new ObjectHighlight({
+      image: img,
+      container: photo,
+      point: activePoint,
+      palette,
+      showLabel: false,
+    });
+    if (img.style.transform) {
+      effect.root.style.transform = img.style.transform;
+      effect.root.style.transformOrigin = img.style.transformOrigin || "";
+    }
+    if (state.dead || state.slow) {
+      contourDone = true;
+      return;
+    }
+    const payload = wholeImagePayload(activePoint);
+    if (!payload) {
+      contourDone = true;
+      return;
+    }
+    post("selection", "selection", payload, msg => {
+      if (token !== selectionToken || ver !== imageVersion) return;
+      contourDone = true;
+      activeContour = msg.contour || null;
+      applyHighlightState();
+    }, () => {
+      if (token !== selectionToken || ver !== imageVersion) return;
+      contourDone = true;
+      activeContour = null;
+      applyHighlightState();
+    });
   }
 
   function pumpHotspots() {
     if (hotBusy || !hotQueue.length || state.dead || state.slow) return;
     const spot = hotQueue.shift();
-    const crop = cropAt(spot);
-    if (!crop) return pumpHotspots();
+    const ver = imageVersion;
+    const payload = wholeImagePayload(spot) || cropHotspot(spot);
+    if (!payload) return pumpHotspots();
     hotBusy = true;
-    post("hotspots", spot.id, crop, rings => {
+    post("hotspots", spot.id, payload, msg => {
       hotBusy = false;
-      draw("hotspots", rings, spot.id);
+      if (ver === imageVersion && msg.rings && msg.rings.length) drawHotspot(msg.rings, spot.id);
       pumpHotspots();
     }, () => {
       hotBusy = false;
@@ -212,32 +375,55 @@ export function createMarquee({photo, img, stage, getPoint, getHotspots, budgetM
   }
 
   function requestHotspots(spots) {
-    clearGroup("hotspots");
+    clearHotspotGroup();
     hotQueue = spots.map(spot => ({id: spot.id, x: spot.x, y: spot.y}));
     pumpHotspots();
   }
 
-  // 换图：旧轮廓作废
+  // 换图：旧效果与旧缓存立即失效
   const watch = new MutationObserver(() => {
-    selKey = "";
+    imageVersion += 1;
     hotKey = "";
-    clearGroup("selection");
-    clearGroup("hotspots");
-    photo.setAttribute("data-marquee", "off");
+    clearSelection();
+    clearHotspotGroup();
   });
   watch.observe(img, {attributes: true, attributeFilter: ["src"]});
 
-  // explore.js 在每次 mark()（点选变化、布局变化）和扫描出宝藏点之后调一次；没变化就什么都不做
+  // Escape 键支持清除高亮效果
+  window.addEventListener("keydown", event => {
+    if (event.key === "Escape" && effect) clearSelection();
+  });
+
+  // explore.js 在识别结果返回时回调，驱动聚焦或温和退场
+  function setOutcome(data) {
+    if (!activePoint) return;
+    if (!data || data.status === "unclear") {
+      activeOutcome = {status: "unknown", name: "", bbox: null};
+    } else if (data.status === "ok" || data.status === "no_match") {
+      activeOutcome = {
+        status: "identified",
+        name: data.detail || "",
+        bbox: normalizeBbox(data.region),
+      };
+    } else {
+      activeOutcome = {status: "unknown", name: "", bbox: null};
+    }
+    applyHighlightState();
+  }
+
   function sync() {
-    // 放大看细节时，轮廓跟着图片一起放大
     svg.style.transform = img.style.transform || "";
     svg.style.transformOrigin = img.style.transformOrigin || "";
-    if (state.dead) return;
+    if (effect && effect.root) {
+      effect.root.style.transform = img.style.transform || "";
+      effect.root.style.transformOrigin = img.style.transformOrigin || "";
+      effect.layout();
+    }
     const point = getPoint();
     const key = point ? point.x.toFixed(4) + "," + point.y.toFixed(4) : "";
     if (key !== selKey) {
-      selKey = key;
-      requestSelection(point, key);
+      if (!point) clearSelection();
+      else startSelection(point, key);
     }
     const spots = getHotspots() || [];
     const hk = spots.map(spot => spot.id + ":" + spot.x.toFixed(3) + "," + spot.y.toFixed(3)).join("|");
@@ -247,5 +433,5 @@ export function createMarquee({photo, img, stage, getPoint, getHotspots, budgetM
     }
   }
 
-  return {sync, state, note};
+  return {sync, setOutcome, clear: clearSelection, state, note};
 }

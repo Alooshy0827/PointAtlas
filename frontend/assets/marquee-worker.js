@@ -18,6 +18,7 @@ let loading = null;
 let device = "wasm";
 let inputSize = MODEL_SIZE;
 let forcedDevice = "";
+let cachedMask = null; // {key, mask, mw, mh}：同一张整图只跑一次模型，后续换点或宝藏图谱 <5ms 出轮廓
 
 async function loadModelBytes(progress) {
   const response = await fetch(MODEL_URL, {cache: "force-cache"});
@@ -342,29 +343,72 @@ function smooth(points, rounds) {
 function ringsFromMask(mask, w, h, channels, u, v, crop) {
   const {field, W, H} = downsample(mask, w, h, channels);
   const id = pickComponent(field, W, H, u, v);
-  if (!id) return [];
+  if (!id) return {rings: [], contour: null};
   const {labels} = label(field, W, H);
   const picked = new Float32Array(W * H);
   for (let i = 0; i < W * H; i++) picked[i] = labels[i] === id ? field[i] : 0;
   const loops = trace(picked, W, H);
   const rings = [];
+  let primaryOutline = null;
+  let primaryLength = 0;
   for (const loop of loops) {
-    let pts = simplify(loop, 0.7);
+    let eps = 0.7;
+    let pts = simplify(loop, eps);
     if (pts.length < 4) continue;
-    pts = smooth(pts, 2);
+    // ObjectHighlight 轮廓上限 128 个顶点：自适应抽稀 + 1 轮 Chaikin 圆角，保证丝滑且 ≤ 120 点
+    while (pts.length > 56 && eps < 6) {
+      eps *= 1.35;
+      pts = simplify(loop, eps);
+    }
+    pts = smooth(pts, pts.length <= 28 ? 2 : 1);
+    while (pts.length > 120) {
+      pts = pts.filter((_, idx) => idx % 2 === 0);
+    }
+    if (pts.length < 3) continue;
     const flat = [];
+    const outline = [];
     let length = 0;
     for (let i = 0; i < pts.length; i++) {
-      const x = crop.x + (pts[i][0] / (W - 1)) * crop.w;
-      const y = crop.y + (pts[i][1] / (H - 1)) * crop.h;
-      flat.push(Math.round(x * 10000) / 10000, Math.round(y * 10000) / 10000);
+      const x = Math.max(0, Math.min(1, crop.x + (pts[i][0] / (W - 1)) * crop.w));
+      const y = Math.max(0, Math.min(1, crop.y + (pts[i][1] / (H - 1)) * crop.h));
+      const rx = Math.round(x * 10000) / 10000;
+      const ry = Math.round(y * 10000) / 10000;
+      flat.push(rx, ry);
+      outline.push([rx, ry]);
       const q = pts[(i + 1) % pts.length];
       length += Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]);
     }
-    if (length > (W + H) * 0.35) rings.push({pts: flat, length: Math.round(length)});
+    if (length > (W + H) * 0.28) {
+      rings.push({pts: flat, length: Math.round(length)});
+      if (length > primaryLength) {
+        primaryLength = length;
+        primaryOutline = outline;
+      }
+    }
   }
   rings.sort((a, b) => b.length - a.length);
-  return rings.slice(0, 3);
+  let contour = null;
+  if (primaryOutline && primaryOutline.length >= 3) {
+    let minX = 1, minY = 1, maxX = 0, maxY = 0;
+    for (const [ox, oy] of primaryOutline) {
+      if (ox < minX) minX = ox;
+      if (oy < minY) minY = oy;
+      if (ox > maxX) maxX = ox;
+      if (oy > maxY) maxY = oy;
+    }
+    const bw = maxX - minX;
+    const bh = maxY - minY;
+    if (bw > 0.02 && bh > 0.02) {
+      contour = {
+        x: Math.round(minX * 10000) / 10000,
+        y: Math.round(minY * 10000) / 10000,
+        width: Math.round(bw * 10000) / 10000,
+        height: Math.round(bh * 10000) / 10000,
+        outline: primaryOutline,
+      };
+    }
+  }
+  return {rings: rings.slice(0, 3), contour};
 }
 
 self.onmessage = async event => {
@@ -387,38 +431,46 @@ self.onmessage = async event => {
     try {
       const sess = await ensureModel();
       const began = performance.now();
-      const {buffer, width, height, u, v, crop} = msg;
-      const rgba = new Uint8ClampedArray(buffer);
-      const inputData = preprocessRgba(rgba, width, height);
-      const inputTensor = new Tensor("float32", inputData, [1, 3, MODEL_SIZE, MODEL_SIZE]);
-      const outputs = await sess.run({[sess.inputNames[0]]: inputTensor});
-      const pred = outputs[sess.outputNames[0]];
-      const raw = typeof pred.getData === "function" ? await pred.getData() : pred.data;
-      const dims = pred.dims || [1, 1, MODEL_SIZE, MODEL_SIZE];
-      const mh = dims[dims.length - 2] || MODEL_SIZE;
-      const mw = dims[dims.length - 1] || MODEL_SIZE;
-      let lo = Infinity;
-      let hi = -Infinity;
-      for (let i = 0; i < raw.length; i++) {
-        const val = raw[i];
-        if (val < lo) lo = val;
-        if (val > hi) hi = val;
+      const {buffer, width, height, u, v, crop, imageKey} = msg;
+      let mask, mw, mh;
+      const isWhole = imageKey && crop && crop.x === 0 && crop.y === 0 && crop.w === 1 && crop.h === 1;
+      if (isWhole && cachedMask && cachedMask.key === imageKey) {
+        ({mask, mw, mh} = cachedMask);
+      } else {
+        const rgba = new Uint8ClampedArray(buffer);
+        const inputData = preprocessRgba(rgba, width, height);
+        const inputTensor = new Tensor("float32", inputData, [1, 3, MODEL_SIZE, MODEL_SIZE]);
+        const outputs = await sess.run({[sess.inputNames[0]]: inputTensor});
+        const pred = outputs[sess.outputNames[0]];
+        const raw = typeof pred.getData === "function" ? await pred.getData() : pred.data;
+        const dims = pred.dims || [1, 1, MODEL_SIZE, MODEL_SIZE];
+        mh = dims[dims.length - 2] || MODEL_SIZE;
+        mw = dims[dims.length - 1] || MODEL_SIZE;
+        let lo = Infinity;
+        let hi = -Infinity;
+        for (let i = 0; i < raw.length; i++) {
+          const val = raw[i];
+          if (val < lo) lo = val;
+          if (val > hi) hi = val;
+        }
+        const span = hi - lo;
+        mask = new Uint8ClampedArray(mw * mh);
+        if (span >= 0.08) {
+          const inv = 255 / span;
+          for (let i = 0; i < mask.length; i++) mask[i] = Math.round((raw[i] - lo) * inv);
+        }
+        if (typeof inputTensor.dispose === "function") inputTensor.dispose();
+        for (const t of Object.values(outputs)) {
+          if (t && typeof t.dispose === "function") t.dispose();
+        }
+        if (isWhole) cachedMask = {key: imageKey, mask, mw, mh};
       }
-      const span = hi - lo;
-      const mask = new Uint8ClampedArray(mw * mh);
-      if (span >= 0.08) {
-        const inv = 255 / span;
-        for (let i = 0; i < mask.length; i++) mask[i] = Math.round((raw[i] - lo) * inv);
-      }
-      if (typeof inputTensor.dispose === "function") inputTensor.dispose();
-      for (const t of Object.values(outputs)) {
-        if (t && typeof t.dispose === "function") t.dispose();
-      }
-      const rings = ringsFromMask(mask, mw, mh, 1, u, v, crop);
+      const {rings, contour} = ringsFromMask(mask, mw, mh, 1, u, v, crop);
       self.postMessage({
         type: "rings",
         id: msg.id,
         rings,
+        contour,
         ms: Math.round(performance.now() - began),
         waitMs: Math.round(began - waitBegan),
         device,

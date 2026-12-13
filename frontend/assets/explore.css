@@ -148,7 +148,7 @@ img.media:not([src]) { visibility: hidden; }
 .marker[data-busy="true"] { animation: pulse 1.1s var(--ease-quick) infinite; }
 @keyframes pulse { 50% { transform: scale(1.25); } }
 
-.photo-pins { position: absolute; inset: 0; pointer-events: none; }
+.photo-pins { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
 .photo-pins button {
   position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; padding: 0;
   border-radius: 50%; background: var(--sheet); border: var(--line);
@@ -1668,8 +1668,9 @@ img.media:not([src]) { visibility: hidden; }
 @keyframes mq-run { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 .photo-marquee g[data-kind="hotspots"] .mq-line { stroke-width: 1.2; }
 .photo-marquee g[data-kind="hotspots"] .mq-run { stroke-width: 2.4; stroke-dasharray: .24 .76; animation-duration: 1.15s; }
-/* 跑马灯出结果后，原来的虚线椭圆让位（标签、图钉不动） */
-.photo[data-marquee="on"] .region-box { opacity: 0; transition: opacity .18s var(--ease-quick); }
+/* 暖金流光浮起高亮生效后，原来的虚线椭圆与中心点让位（编号图钉不动） */
+.photo[data-marquee="on"] .region-box,
+.photo[data-marquee="on"] .marker { opacity: 0; transition: opacity .18s var(--ease-quick); }
 
 .marquee-hud {
   position: absolute; left: 12px; top: 12px; z-index: 6; max-width: calc(100% - 24px);

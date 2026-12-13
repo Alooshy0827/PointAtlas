@@ -2607,6 +2607,7 @@
     // 显式回到实时画面：只有这个入口会恢复镜头，收起讲述不再偷偷恢复。
     function backToLive() {
       if (!frozen) return;
+      if (marquee && typeof marquee.clear === "function") marquee.clear();
       el("resume-live").setAttribute("data-emphasis", "false");
       collapseIsland();
       resumeLive();
@@ -3189,6 +3190,7 @@
       currentRegion = data.status === "unclear" ? null : validRegion(data.region);
       setDetail(data.status === "ok" ? detail : data.detail || "");
       mark(point);
+      if (marquee && typeof marquee.setOutcome === "function") marquee.setOutcome(data);
       layoutChanged();
       const source = showSources(data);
       lastZhihuQuestion = data.zhihu_question || "";
@@ -3388,6 +3390,7 @@
       const stamp = clock.point();
       const wasBusy = busy;
       invalidatePoint();
+      if (marquee && typeof marquee.clear === "function") marquee.clear();
       if (wasBusy) {
         clearEvidence();
         missingName = true;
@@ -4366,12 +4369,14 @@
     // 打开即进入通话：直接请求摄像头；被拒或没有摄像头就显示空状态，等你选一张图。
     startCamera(false, false);
 
-    // ── 抠图描边跑马灯（demo）────────────────────────────────────
-    // 地址带 ?marquee=1 才加载 marquee.js：浏览器里跑 RMBG-1.4 抠出主体、描边、跑一圈暖黄光；
-    // 宝藏图谱的每个点共用同一套效果。推理超过预算（默认 2500ms，可用 &budget=8000 调）就立刻退回原来的虚线圈选。
+    // ── Apple 风格物体选中浮起动效（暖金流光，非彩虹色）────────────
+    // 浏览器默认启用（可用 ?marquee=0 关闭；带 ?marquee=1 时额外展示调试耗时 HUD）。
+    // 若本机已部署 u2netp.onnx 则实时整图抠出精确主体轮廓；未部署或超时自动退回后端 region 区域聚焦。
     try {
       const query = String(location.search || "");
-      if (/[?&]marquee(=1)?(&|$)/.test(query)) {
+      const disabled = /[?&]marquee=0(&|$)/.test(query);
+      const showHud = /[?&]marquee(=1)?(&|$)/.test(query);
+      if (!disabled && typeof document.createElementNS === "function") {
         const found = /[?&]budget=(\d+)/.exec(query);
         const budgetMs = found ? Math.max(200, Number(found[1]) || 2500) : 2500;
         const devMatch = /[?&]device=(wasm|webgpu)(&|$)/i.exec(query);
@@ -4381,13 +4386,18 @@
         const script = document.currentScript && document.currentScript.src;
         const base = script ? script.replace(/[^/]*$/, "") : "/assets/";
         import(base + "marquee.js").then(mod => {
-          marquee = mod.createMarquee({photo, img: subject, stage, getPoint: () => keyboardPoint || point, getHotspots: () => photoHotspots, budgetMs, forcedDevice, targetSize});
-          window.__marquee = marquee;     // demo 调试用：控制台里看 state.events
+          marquee = mod.createMarquee({
+            photo, img: subject, stage,
+            getPoint: () => keyboardPoint || point,
+            getHotspots: () => photoHotspots,
+            budgetMs, forcedDevice, targetSize, showHud,
+          });
+          window.__marquee = marquee;
           marquee.sync();
         }).catch(() => {});
       }
     } catch (error) {
-      /* demo 起不来：保持现状 */
+      /* 浏览器不支持动态模块：保持原有圈选 */
     }
   }
 

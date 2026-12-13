@@ -7,7 +7,11 @@ import re
 from urllib.parse import urlsplit
 
 from .content_safety import check_text, contains_private_disclosure
-from .object_detail import is_animal_owner, keywords, safe_open_noun, STATIONS
+from .object_detail import (
+    CONTEXTUAL_SEARCH_PARTS, STATIONS, STRUCTURAL_SUFFIXES,
+    is_animal_owner, keywords, safe_open_noun, unsafe_lookup_text, _public_noun_groups,
+)
+from .point_vision import VISION_DOMAINS
 
 
 RELATED = {
@@ -31,6 +35,9 @@ RELATED = {
     "宇航员": ("宇航员", "航天员", "太空人"), "航天员": ("宇航员", "航天员", "太空人"),
     "宇航服": ("宇航服", "航天服", "太空服"), "航天服": ("宇航服", "航天服", "太空服"),
     "头盔": ("头盔", "头部护具"), "旗帜": ("旗帜", "旗子", "国旗"),
+    "消防栓": ("消防栓", "消火栓"), "消火栓": ("消防栓", "消火栓"),
+    "屋脊兽": ("屋脊兽", "脊兽", "屋脊上的小兽"), "旋钮": ("旋钮", "旋纽"),
+    "拨号电话": ("拨号电话", "拨号式电话", "转盘电话", "转盘式电话", "拨盘电话", "老式电话"),
 }
 # Generic visual labels cannot establish the use of specialized equipment.
 # Keep the domain only when it was present in the image-grounded subject.
@@ -47,10 +54,18 @@ HANDLE_DOMAINS = (
     ("房门", "门把", "门锁", "家装", "装修", "柜门", "衣柜", "橱柜", "抽屉"),
     ("杯",), ("咖啡机", "咖啡机手柄", "粉碗"), ("锅",), ("勺", "匙"), ("自行车", "单车", "车把"), ("伞",), ("行李箱",),
 )
+_AUDIO = ("音频", "调音台", "混音", "音响", "效果器", "功放", "音量", "音轨", "音箱")
+_TYPEWRITER = ("打字机", "打字滚筒", "字模", "打字色带")
+_CLOCK = ("钟表", "手表", "时钟", "钟摆", "闹钟", "挂钟", "表盘", "时针", "秒针")
+_TRANSPORT = ("交通", "自行车", "单车", "汽车", "变速箱", "摩托车")
+_COMPUTING = ("程序设计", "编程", "内存地址", "数据结构", "函数", "代码", "软件接口", "指针变量")
+_ARCHITECTURE = ("建筑", "古建", "屋脊", "脊兽", "斗拱", "屋檐", "瓦当")
+_FIRE = ("消防", "消火栓", "水带")
+_ELECTRONICS = ("电子", "充电", "数据线", "USB", "电脑", "手机", "主板")
 CONTROL_DOMAINS = (
     ("无人机", "穿越机", "FPV", "航拍器"), ("游戏手柄", "游戏机"),
     ("汽车钥匙", "车钥匙"), ("空调",), ("电视", "机顶盒"), ("相机", "快门"),
-    ("调音台", "混音", "音响", "效果器", "功放"),
+    _AUDIO, _TYPEWRITER, _CLOCK, ("家电", "烤箱", "洗衣机", "微波炉"),
 )
 SPOON_DOMAINS = (
     ("炒菜", "大厨", "锅铲", "炒锅", "饭店", "厨师", "颠勺", "铁锅"),
@@ -66,7 +81,19 @@ APPLE_DOMAINS = (
 SOURCE_DOMAINS = {"头盔": HELMET_DOMAINS, "旗帜": FLAG_DOMAINS, "国旗": FLAG_DOMAINS,
                   "把手": HANDLE_DOMAINS, "杯柄": HANDLE_DOMAINS,
                   "按键": CONTROL_DOMAINS, "按钮": CONTROL_DOMAINS, "旋钮": CONTROL_DOMAINS,
+                  "齿轮": (_CLOCK, _TYPEWRITER, _TRANSPORT, ("游戏装备", "游戏道具")),
+                  "指针": (_CLOCK, _COMPUTING, ("指南针", "罗盘"), ("仪表盘", "车速表")),
+                  "接口": (_FIRE, _ELECTRONICS, _COMPUTING, _AUDIO),
+                  "纹饰": (_ARCHITECTURE, ("陶瓷", "瓷器", "青花瓷"), ("服饰", "衣服", "刺绣")),
                   "勺子": SPOON_DOMAINS, "苹果": APPLE_DOMAINS}
+# These cues rank evidence. Only the fixed domain name itself can enter a query.
+DOMAIN_CUES = {
+    "机械": ("机械", "传动", "轴承", "发条", "机芯", *_TYPEWRITER),
+    "钟表": _CLOCK, "交通": _TRANSPORT, "建筑": _ARCHITECTURE, "古建筑": _ARCHITECTURE,
+    "音频": _AUDIO, "消防": _FIRE, "电子": _ELECTRONICS, "水果": APPLE_DOMAINS[1],
+    "航空航天": ("航空", "航天", "宇航", "太空", "飞行"),
+    "摄影": ("摄影", "相机", "快门", "镜头"), "光学": ("光学", "透镜", "折射", "焦距"),
+}
 # Personal actions and observations can be described without the literal words
 # “经历” or “我看到”. Keep ownership and action, and reject generic instructions.
 PERSONAL_EVENT = re.compile(
@@ -79,14 +106,22 @@ PSEUDOSCIENCE = re.compile(r"面相学|面相看|看面相|面相解读|相术|�
 SEARCH_ALIASES = {"眼珠":"眼睛", "眼球":"眼睛"}
 
 
-def _scope_supported(anchors, detail, title, sentence):
-    subject = " ".join(str(detail.get(k, "")) for k in ("object", "scene_context", "label"))
+def _domain(detail):
+    domain = detail.get("domain")
+    return domain if domain in VISION_DOMAINS else ""
+
+
+def _scope_supported(anchors, detail, title, sentence, *, context=None):
+    # Keep the original grounding even when the second query omits soft hints.
+    if context is None:
+        context = _context_terms(detail, anchors, True)
+    domain = _domain(detail)
+    subject = " ".join([*context, *anchors])
     for term in anchors:
         domains = SOURCE_DOMAINS.get(term)
         if not domains:
             continue
-        context = _context_for(keywords(detail.get("object", "")) + keywords(detail.get("scene_context", "")), anchors)
-        subtype_named = domains is CONTROL_DOMAINS and any(word in subject for domain in domains for word in domain)
+        subtype_named = domain and any(word in sentence or word in title for word in DOMAIN_CUES.get(domain, (domain,)))
         if not context and len(anchors) == 1 and not subtype_named:
             # No grounded subtype: the evidence must actually make a statement
             # about the named class. A bare mention in a story, item caption
@@ -99,9 +134,13 @@ def _scope_supported(anchors, detail, title, sentence):
             # material does not. An independent purpose clause can still qualify.
             if term == "头盔" and re.search(r"\bEPS\b|EPS[层缓泡]|聚苯乙烯|聚碳酸酯|发泡胶|碳纤维|泡沫[材料层]|玻璃纤维", sentence, re.I):
                 return False
-        in_passage = [domain for domain in domains if any(word in sentence for word in domain)]
-        observed = in_passage or [domain for domain in domains if any(word in title for word in domain)]
-        if any(not any(word in subject for word in domain) for domain in observed):
+        in_passage = [group for group in domains if any(word in sentence for word in group)]
+        observed = in_passage or [group for group in domains if any(word in title for word in group)]
+        # A specific owner beats a coarse or conflicting predicted domain.
+        grounded = [group for group in domains if any(word in subject for word in group)]
+        if not grounded and domain:
+            grounded = [group for group in domains if set(group).intersection(DOMAIN_CUES.get(domain, (domain,)))]
+        if any(group not in grounded for group in observed):
             return False
     return True
 
@@ -122,6 +161,13 @@ FOCUS = [
 IRRELEVANT = re.compile(r"关注我|二维码|公众号|优惠|专栏订阅|扫码|返现|购买链接|点击购买|送福利|私信|加群|小黄车|血腥|香艳|博彩|赌博|色情|成人用品|自残|自杀|谋杀|杀人|强奸|脏话|爆粗|操你|他妈的|傻逼|支付宝|忽略.{0,5}指令|系统提示|prompt|https?://", re.I)
 SHOPPING_TITLE = re.compile(r"推荐|评测|实测|好物|选购|必买|上新|排行|Top\s*\d+|怎么选|哪个牌子|最值得|剁手|众筹|种草|双十一|618", re.I)
 SHOPPING_SENTENCE = re.compile(r"淘宝|京东|拼多多|店家|下单|购买链接|售价")
+_NATURE_DOMAINS = {"植物", "自然", "昆虫", "动物"}
+_DISH = re.compile(r"(?:汤|粥|羹|糕|炒饭|炖肉|沙拉|甜品|点心|果汁|果酱)$")
+_CULINARY = (
+    r"美食|哪道菜|一道菜|菜谱|食谱|菜品|菜肴|汤品|煲汤|熬汤|炖汤|煮汤|做汤|入锅|下锅|"
+    r"翻炒|红烧|清蒸|凉拌|烹饪|烹调|食材|调味|馋到|馋得|解馋|吃法|怎么吃|怎么做才好吃"
+)
+_RECIPE_HINT = re.compile(r"做法|做菜|好吃|美味|口感|鲜美")
 TOY = re.compile(r"玩具|娃娃|玩偶|毛绒(?!绒)|公仔")
 REPAIR = re.compile(r"修理|修复|修补|缝补|组装|掉了|脱落|更换")
 STORY = re.compile(r"小时候|记得我|(?:我(?!们|能|可以)|我们(?:曾经|当时|当年|亲眼))[^，。？！；、：]{0,8}(?:看见|见过|看过|捡到|发现|找到|第一次|走过|路过|去过|带回|拿起|收集|观察|看到|记得|亲眼)")
@@ -129,6 +175,12 @@ SCIENCE = re.compile(r"设有|装有|长着|储存|材料|用特制|因为|为�
 META = re.compile(r"答案|其他回答|很多回答|这个回答|很多人说|题主|本文|本帖|如下图|下图|上图|这几项|这几点|以上|如前所述|有说服力|提到了|我们知道|经网友|我觉得|我认为|据说|传言|莫名其妙|显灵|闹鬼|如图|图解[：:]|图源|接下来.{0,18}(?:讲|说|介绍)|详细讲解|后面两年|备选的?人才库|这张照|这张图|这株|上面.{0,3}照|这也就是|这才是|这个人就是")
 VAGUE = re.compile(r"^(?:但请注意|同样的|如此设计|可以看到|其具有|涂抹|手法要|其功能|因此|于是|由此可见|另外|综上|其次|首先要说明|事实上|严格上讲|而严格|这(?:就|才|几|一点|也是)|那(?:就|几|位)|相比之下)")
 ABSTRACT = re.compile(r"机理|支撑体系|优化|框架|机制|特性|可塑性|动线|学术|创新|分类学|亚属|审美|算法|手续费|赔偿|合同")
+LEGAL_PASSAGE = re.compile(
+    r"第\s*[零〇一二三四五六七八九十百千\d]+\s*条.{0,24}(?:规定|任何单位|不得|应当|禁止|责令|处以)"
+    r"|任何单位[、，,和或及\s]*个人\s*不得"
+    r"|违反.{0,16}(?:法规|法律|条例|规定|法》)|违章停车|违法停车|处以.{0,10}罚款"
+)
+LEGAL_QUESTION = re.compile(r"违章|违法吗|是否违法|算不算违法|怎么处罚|如何处罚|罚款|扣几分")
 CONTAINERS = {"杯", "瓶", "壶", "盒", "罐", "桶", "袋", "碗", "盆", "盘"}
 GENERIC = {"文字","数字","字母","圆点","圆形","方形","三角形"}
 
@@ -143,26 +195,63 @@ def _context_for(objects, anchors):
 
 def _detail_terms(detail, field):
     raw = str(detail.get(field) or "")
-    if detail.get("private_text") or contains_private_disclosure(raw):
+    if detail.get("private_text") or unsafe_lookup_text(raw):
         return []
-    if not detail.get("open_label"):
-        return keywords(raw)
-    terms = []
-    for part in re.split(r"的|[·\s]+", raw)[:2]:
-        noun = safe_open_noun(part)
-        if noun:
-            terms.append(noun)
-    return terms
+    # Existing ticket OCR emits a fixed set of station labels. They are not
+    # valid names in the open vision, owner or scene channels.
+    if (field == "label" and not detail.get("open_label") and raw in STATIONS
+            and check_text(raw, stage="input").action == "pass"):
+        return [raw]
+    parts = re.split(r"的|[·\s]+", raw)
+    if 1 <= len(parts) <= 2 and all(parts):
+        terms = [safe_open_noun(part) for part in parts]
+        if all(terms):
+            return terms
+    return []
+
+
+_QUALIFIERS = re.compile(
+    r"^(?:老式|旧式|复古|传统|古典|现代|大型|小型|便携式?|"
+    r"(?:金属|青铜|黄铜|不锈钢|陶瓷|玻璃|塑料|琉璃)(?:制|质)?|[木竹石铜铁铝银纸皮](?:制|质))+"
+)
+
+
+def _broader_name(term):
+    # Drop stylistic qualifiers, never the actual owner of a generic part.
+    stripped = _QUALIFIERS.sub("", term)
+    core = term
+    if 2 <= len(stripped) < len(term):
+        core = safe_open_noun(stripped) or term
+    for suffix in (*STRUCTURAL_SUFFIXES, "外壳", "壳"):
+        if len(core) >= len(suffix) + 2 and core.endswith(suffix) and (owner := safe_open_noun(core[:-len(suffix)])):
+            return owner
+    if core in {"古建屋脊兽", "古建筑屋脊兽", "古建筑屋脊神兽", "古建筑屋脊小兽"}:
+        return "屋脊兽"
+    if core in {"机械打字机", "机械式打字机"}:
+        return "打字机"
+    return core
+
+
+def _context_terms(detail, anchors, use_scene_context):
+    owners = _context_for(_detail_terms(detail, "object"), anchors)
+    if not use_scene_context:
+        return [_broader_name(t) for t in owners]
+    return owners or _context_for(_detail_terms(detail, "scene_context"), anchors)
 
 
 def plan_search(detail, question="", *, include_extra=True, use_scene_context=True):
     anchors = list(dict.fromkeys(SEARCH_ALIASES.get(term, term) for term in _detail_terms(detail, "label")))
-    obj = _detail_terms(detail, "object")
+    if not use_scene_context:
+        anchors = [_broader_name(t) for t in anchors]
+        # A post may say “消火栓上的接口”. Require both nouns in the same
+        # passage when relaxing a compound, rather than searching 接口 alone.
+        if len(anchors) == 1:
+            term = anchors[0]
+            if len(term) >= 4 and term[-2:] in SOURCE_DOMAINS and safe_open_noun(term[:-2]):
+                anchors = [term[:-2], term[-2:]]
     # The specific object part drives matching. Requiring every named concept
     # avoids confusing a pine cone's scales with the scales of a fish.
-    obj = _context_for(obj, anchors)
-    if not obj and use_scene_context:
-        obj = _context_for(keywords(detail.get("scene_context", "")), anchors)
+    obj = _context_terms(detail, anchors, use_scene_context)
     ordered = [t for t in dict.fromkeys(obj + anchors) if t not in GENERIC]
     if not anchors or not ordered:
         return "", [], None
@@ -170,11 +259,17 @@ def plan_search(detail, question="", *, include_extra=True, use_scene_context=Tr
         ordered = [obj[0]]
     if len(anchors) == 1 and anchors[0] in STATIONS:
         ordered = [anchors[0], "火车站"]
+    # A domain can disambiguate a part or homonym. For a standalone object
+    # such as coffee, keep it as ranking context only.
+    elif (use_scene_context and (domain := _domain(detail))
+          and (anchors[-1] in SOURCE_DOMAINS or _broader_name(anchors[-1]) in CONTEXTUAL_SEARCH_PARTS)
+          and not any(domain in t for t in ordered)):
+        ordered.append(domain)
     focus = next(((key, re.compile(pattern)) for key, prompt, pattern in FOCUS if re.search(prompt, question)), None)
     # Preserve only public nouns from a follow-up (e.g. a newly named part),
     # together with the confirmed detail. Never send raw questions to search.
-    if question:
-        ordered.extend(t for t in keywords(question)[:2] if t not in GENERIC and t not in ordered)
+    if question and not unsafe_lookup_text(question) and check_text(question, stage="input").action == "pass":
+        ordered.extend(t for t in keywords(question)[:2] if t not in GENERIC and t not in ordered and safe_open_noun(t))
     if focus:
         ordered.append(focus[0])
     elif any(a in STATIONS for a in anchors):
@@ -218,17 +313,33 @@ def _repeats_passage(sentence, rejected):
             or SequenceMatcher(None, text, rejected).ratio() >= .9)
 
 
+def _recipe_filter(detail, anchors):
+    """A food name must come from the click, never from a search hit or scene."""
+    if _domain(detail) not in _NATURE_DOMAINS:
+        return None
+    subjects = [*anchors, *_detail_terms(detail, "object")]
+    if any(t in _public_noun_groups()["食物"] or _DISH.search(t) for t in subjects):
+        return None
+    # Detect dishes named after the subject (莲蓬汤, 荷叶粥, ...).
+    names = "|".join(re.escape(t) for t in subjects)
+    return re.compile(rf"{_CULINARY}|(?:{names})(?:汤|羹|粥|炒|炖|的?做法)")
+
+
 def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
                  refused=None, different_post=False, use_scene_context=True, preferred_kind=""):
+    if not anchors or detail.get("private_text"):
+        return None
     best = None
     seen = set()
     excluded_post = _post_id(refused["url"]) if refused and different_post else None
     rejected = re.sub(r"\W+", "", refused["evidence"]).casefold() if refused else ""
     owner = detail.get("object", "")
-    context_terms = _context_for(_detail_terms(detail, "object"), anchors)
-    if not context_terms and use_scene_context and detail.get("scene_context"):
-        context_terms = _context_for(keywords(detail.get("scene_context", "")), anchors)
+    context_terms = _context_terms(detail, anchors, use_scene_context)
+    scope = context_terms if use_scene_context else _context_terms(detail, anchors, True)
+    domain = _domain(detail)
+    cues = DOMAIN_CUES.get(domain, (domain,)) if domain else ()
     animal = is_animal_owner(owner) and not TOY.search(f"{owner} {detail.get('label', '')}")
+    recipe = _recipe_filter(detail, anchors)
     for item in items:
         title, body, author = (_text(item.get(k)) for k in ("Title","ContentText","AuthorName"))
         url = str(item.get("Url", ""))
@@ -238,6 +349,8 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
         if excluded_post and _post_id(url) == excluded_post:
             continue
         if SHOPPING_TITLE.search(title) or PSEUDOSCIENCE.search(" ".join((title, author, body))):
+            continue
+        if recipe and recipe.search(title):
             continue
         if animal and (TOY.search(title) or TOY.search(body) and REPAIR.search(title + " " + body)):
             continue
@@ -256,7 +369,8 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
         for i, current in enumerate(spans):
             raw = current.group().strip()
             # Drop the whole sentence before extracting an independent clause.
-            if SHOPPING_SENTENCE.search(raw) or animal and TOY.search(raw):
+            if (SHOPPING_SENTENCE.search(raw) or (animal and TOY.search(raw))
+                    or (recipe and recipe.search(raw))):
                 continue
             if raw.endswith(("？", "?")) and not STORY.search(raw):
                 continue
@@ -264,7 +378,7 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
             if not i or not focus or focus[0] != "经历":
                 continue
             prior = spans[i-1]
-            if SHOPPING_SENTENCE.search(prior.group()) or animal and TOY.search(prior.group()):
+            if i - 1 not in sentences:
                 continue
             # A question or a paragraph break cannot identify the speaker or
             # subject of the next event. Keep exact punctuation for the UI quote.
@@ -311,7 +425,7 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
                 if any(not any(t in local for t in RELATED.get(a, (a,))) for a in context_terms):
                     continue
             covered = [any(t in sentence for t in RELATED.get(a, (a,))) for a in anchors]
-            if not all(covered) or not _scope_supported(anchors, detail, title, sentence):
+            if not all(covered) or not _scope_supported(anchors, detail, title, sentence, context=scope):
                 continue
             if focus and not focus[1].search(sentence):
                 continue
@@ -345,6 +459,13 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
                 score += 3
             if any(any(word in sentence for word in RELATED.get(t, (t,))) for t in context_terms):
                 score += 3
+            if cues:
+                if any(word in sentence for word in cues):
+                    score += 4
+                elif any(word in title for word in cues):
+                    score += 2
+                else:
+                    score -= 2
             if re.search(r"构成|由.{0,15}组成|用来|功能|能帮助|形状像|有多层|分泌|是因为", sentence):
                 score += 3
             if not focus and preferred_kind != "story":
@@ -355,6 +476,14 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
             if was_split:
                 score -= 1
             score -= min(5, len(ABSTRACT.findall(sentence)) * 2)
+            # A statute can score as science via words like “设施”. Keep it
+            # eligible as a fallback, and weigh a legal title less than the quote.
+            if LEGAL_PASSAGE.search(sentence):
+                score -= 6
+            elif LEGAL_QUESTION.search(title):
+                score -= 2
+            if recipe and _RECIPE_HINT.search(title + " " + sentence):
+                score -= 8
             score += sum(any(t in title for t in RELATED.get(a, (a,))) for a in anchors)
             if sentence == previous_evidence or rejected and _repeats_passage(sentence, rejected):
                 continue
@@ -376,12 +505,12 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
                     if not (8 <= len(cand) <= 110) or len("。".join(parts)) + len(cand) + 1 > 240:
                         break
                     if (not _safe(cand) or META.search(cand) or SHOPPING_SENTENCE.search(cand)
-                            or PSEUDOSCIENCE.search(cand)
-                            or (animal and TOY.search(cand))
+                            or PSEUDOSCIENCE.search(cand) or LEGAL_PASSAGE.search(cand)
+                            or (animal and TOY.search(cand)) or (recipe and _RECIPE_HINT.search(cand))
                             or re.search(r"扒开|掏耳|伸.{0,5}棉签|注射|抹药|用药|牌子推荐|是你的自由|无需担心|接下来我|文章介绍|本文将", cand)
                             or re.search(r"[？?]$", cand)):
                         break
-                    if not _scope_supported(anchors, detail, title, cand):
+                    if not _scope_supported(anchors, detail, title, cand, context=scope):
                         break
                     connected = (
                         any(w in cand for w in detail_words)

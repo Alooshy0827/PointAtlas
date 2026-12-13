@@ -21,7 +21,8 @@ ASSETS = frozenset({
     "kanshan-line-front.png", "kanshan-line-side.png", "kanshan-line-profile.png",
     "ZCOOLKuaiLe-Regular.ttf",
     "mascot3d.js", "three.module.min.js", "three-LICENSE.txt",
-    "marquee.js", "marquee-worker.js",   # 抠图描边跑马灯 demo（页面带 ?marquee=1 才加载）
+    "marquee.js", "marquee-worker.js",   # 暖金流光主体抠图与宝藏轮廓
+    "object-highlight.mjs", "object-highlight.css",  # Apple 风格物体浮起选中动效组件
 })
 
 

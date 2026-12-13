@@ -306,7 +306,7 @@ class Session:
     perspective_tasks: list[asyncio.Task] = field(default_factory=list, repr=False)
     last_status: str = ""
     last_question: str = ""
-    first_tellings: dict[tuple[str, str, str], dict] = field(default_factory=dict)
+    first_tellings: dict[tuple[str, str, str, str], dict] = field(default_factory=dict)
     memory: CompanionMemory = field(default_factory=CompanionMemory)
     memory_generation: int = 0
     workers: set[asyncio.Task] = field(default_factory=set, repr=False)
@@ -518,6 +518,8 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
                   "method": "point_name", "point_hierarchy": True}
         detail.pop("sub_detail")
         detail.pop("sub_detail_query")
+        if "sub_detail_bbox" in detail:
+            detail["bbox"] = detail.pop("sub_detail_bbox")
         question = ""
     elif is_retry_cmd:
         # Repeat the failed follow-up when there is one, otherwise retry the
@@ -582,7 +584,7 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
     matched = False
     if status == "recognized":
         await run.progress("recognized", {"detail": result["detail"], "region": result["region"]})
-        key = (detail.get("object", ""), detail["label"], detail.get("scene_context", ""))
+        key = (detail.get("object", ""), detail["label"], detail.get("scene_context", ""), detail.get("domain", ""))
         persona = session.memory.persona
         content_style = persona.content_style
         preferred_kind = content_style if content_style in {"science", "story"} else ""

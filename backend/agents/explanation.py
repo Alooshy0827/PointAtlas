@@ -5,7 +5,8 @@ from inspect import isawaitable
 import re
 
 from ..explore_timing import timed
-from .content_safety import check_text, contains_private_disclosure
+from .content_safety import check_text
+from .object_detail import unsafe_lookup_text
 from .source_match import extract_zhihu_question, match_perspectives, match_source, plan_search
 from .zhida_narrator import (
     ZhidaInsufficient,
@@ -83,7 +84,7 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
     if detail.get("private_text") or detail.get("status") != "recognized" or not label:
         return _observation("no_match", "先指一处你想了解的细节吧。")
     question = question.strip()
-    if question and (contains_private_disclosure(question) or check_text(question, stage="input").action != "pass"):
+    if question and (unsafe_lookup_text(question) or check_text(question, stage="input").action != "pass"):
         return _observation("no_match", "我们只聊眼前这个物品吧。你想了解它的哪一处？")
 
     previous = detail.get("previous_explanation") or {}
@@ -132,14 +133,18 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
     # Zhida at most once, irrespective of how many qualifying posts it contains.
     match = None
     refused = None
-    has_scene_context = bool(detail.get("scene_context") and not detail.get("object"))
+    use_scene = True
     for attempt in range(2):
-        use_scene = not (attempt and has_scene_context)
         if attempt and match is None:
-            core, _, _ = plan_search(detail, question, include_extra=False, use_scene_context=use_scene)
-            if focus:
+            use_scene = False
+            core, anchors, focus = plan_search(detail, question, include_extra=False, use_scene_context=False)
+            if not core or (focus and focus[0] != "经历" and core == query):
+                break
+            if focus and focus[0] == "经历":
                 core = core.removesuffix(" 经历")
                 intent = "第一次 亲身经历"
+            elif focus:
+                intent = ""
             else:
                 intent = "原理 科普" if old_passage and not question else "科普 特点"
             query = " ".join(dict.fromkeys((core + " " + intent).split()))
@@ -154,8 +159,6 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
                                  refused=refused, use_scene_context=use_scene,
                                  preferred_kind=preferred_kind)
         if not match:
-            if focus and focus[0] != "经历":
-                break
             continue
         kind, source = match
         try:
@@ -163,13 +166,15 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
                                         persona_style=persona_style, emotion=emotion,
                                         live_capture=live_capture)
             if out.get("status") == "matched":
-                zq = extract_zhihu_question(items, source)
-                if zq:
-                    out["zhihu_question"] = zq
                 persps = match_perspectives(items, detail, anchors, kind, source,
                                             limit=3, use_scene_context=use_scene)
                 if persps:
                     out["perspectives"] = persps
+                # Never borrow a question from a rejected, off-topic search hit.
+                accepted = {p["url"] for p in persps}
+                zq = extract_zhihu_question([i for i in items if i.get("Url") in accepted], source)
+                if zq:
+                    out["zhihu_question"] = zq
             return out
         except ZhidaInsufficient as refusal:
             # The narrator also uses this exception for privacy and attribution
