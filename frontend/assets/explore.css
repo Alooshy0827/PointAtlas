@@ -1681,3 +1681,54 @@ img.media:not([src]) { visibility: hidden; }
   pointer-events: none;
 }
 .marquee-hud[data-tone="warn"] { color: rgb(var(--mark-rgb)); }
+
+/* 知乎黑客松可选 OAuth 登录（与右上角好奇雷达对称的手绘纸感胶囊 + 设置内账号卡） */
+.zhihu-login-pill {
+  position: fixed; left: 14px; top: calc(14px + env(safe-area-inset-top)); z-index: 47;
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 36px; max-width: 170px; padding: 5px 12px 5px 8px;
+  background: var(--sheet); color: var(--ink); border: var(--line); border-radius: var(--pill);
+  font: 600 0.8125rem/1.2 var(--body); cursor: pointer;
+  box-shadow: 2px 2px 0 rgba(var(--ink-rgb), 0.12);
+  transition: transform .15s var(--ease-quick), background .15s var(--ease-quick);
+}
+.zhihu-login-pill:hover { transform: translateY(-1px); background: var(--sheet-soft); }
+.zhihu-login-pill[data-logged-in="true"] { background: var(--sheet-soft); }
+.zhihu-login-pill[hidden] { display: none; }
+.zhihu-pill-badge, .zhihu-oauth-badge {
+  font-style: normal; width: 20px; height: 20px; border-radius: 6px; flex: none;
+  background: var(--blue); color: var(--sheet);
+  display: inline-grid; place-items: center; font-size: 0.75rem; font-weight: 700;
+}
+.zhihu-pill-avatar {
+  width: 20px; height: 20px; border-radius: 50%; object-fit: cover; flex: none;
+  border: 1px solid rgba(var(--ink-rgb), 0.18);
+}
+.zhihu-pill-avatar[hidden], .zhihu-pill-badge[hidden] { display: none; }
+#zhihu-pill-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.zhihu-oauth-card {
+  margin: 8px 0 10px; padding: 10px 11px;
+  background: var(--sheet-soft); border: var(--line-soft); border-radius: var(--radius);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.zhihu-oauth-card[hidden] { display: none; }
+.zhihu-oauth-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.zhihu-oauth-user { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.zhihu-oauth-avatar {
+  width: 34px; height: 34px; border-radius: 50%; object-fit: cover; flex: none;
+  border: var(--line-soft);
+}
+.zhihu-oauth-avatar[hidden], .zhihu-oauth-badge[hidden] { display: none; }
+.zhihu-oauth-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.zhihu-oauth-meta strong { font-size: 0.875rem; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zhihu-oauth-meta span { font-size: 0.75rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zhihu-oauth-btn { text-decoration: none; flex: none; }
+.zhihu-oauth-favs { display: flex; flex-wrap: wrap; gap: 6px; }
+.zhihu-oauth-favs a {
+  font-size: 0.75rem; color: var(--ink-soft); text-decoration: none;
+  padding: 3px 8px; border-radius: var(--pill);
+  background: var(--sheet); border: var(--line-soft);
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.zhihu-oauth-favs a:hover { border-color: var(--ink); color: var(--ink); }

@@ -194,6 +194,21 @@
               <span class="ico-label">知乎卡</span>
             </button>
           </div>
+          <div class="zhihu-oauth-card" id="zhihu-oauth-card" hidden aria-label="知乎账号连接">
+            <div class="zhihu-oauth-row">
+              <div class="zhihu-oauth-user">
+                <img class="zhihu-oauth-avatar" id="zhihu-oauth-avatar" alt="" hidden>
+                <i class="zhihu-oauth-badge" id="zhihu-oauth-badge" aria-hidden="true">知</i>
+                <div class="zhihu-oauth-meta">
+                  <strong id="zhihu-oauth-name">连接知乎账号</strong>
+                  <span id="zhihu-oauth-sub">可选登录 · 记录知乎社区互动，不自动发帖</span>
+                </div>
+              </div>
+              <a class="pill small solid zhihu-oauth-btn" id="zhihu-login-btn" href="/api/oauth/zhihu/login">知乎登录</a>
+              <button type="button" class="pill small" id="zhihu-logout-btn" hidden>退出</button>
+            </div>
+            <div class="zhihu-oauth-favs" id="zhihu-oauth-favs" hidden></div>
+          </div>
           <div class="memory-head">
             <div>
               <strong id="persona-title">成长中的看山</strong>
@@ -315,7 +330,12 @@
     <p class="toast" id="upload-error" role="alert" hidden></p>
   </section>
 
-  <!-- 放大画面时的临时入口 + 整图好奇雷达 -->
+  <!-- 放大画面时的临时入口 + 整图好奇雷达 + 可选知乎登录入口 -->
+  <button type="button" class="zhihu-login-pill" id="zhihu-login-pill" hidden title="可选连接知乎账号，记录知乎社区互动">
+    <img class="zhihu-pill-avatar" id="zhihu-pill-avatar" alt="" hidden>
+    <i class="zhihu-pill-badge" id="zhihu-pill-badge" aria-hidden="true">知</i>
+    <span id="zhihu-pill-label">知乎登录</span>
+  </button>
   <button type="button" class="full-view" id="full-view" hidden>看整张图</button>
   <button type="button" class="radar-btn" id="radar-btn" hidden title="让刘看山扫描整张照片找出多个好奇宝藏点">
     <svg class="radar-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5"/></svg>

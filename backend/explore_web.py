@@ -4,14 +4,25 @@ from contextlib import asynccontextmanager, nullcontext, suppress
 from io import BytesIO
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
-from starlette.responses import FileResponse, HTMLResponse, JSONResponse
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
 from backend.explore_asr import MAX_ASR_BYTES, remote_asr_enabled
 from backend.explore_routes import MAX_FILE_BYTES, Sessions, remote_speech_enabled, router
 from backend.explore_speech import speech_provider
+from backend.zhihu_oauth import (
+    PENDING_COOKIE,
+    PENDING_TTL_SECONDS,
+    SESSION_COOKIE,
+    ZhihuOAuthStore,
+    build_authorize_url,
+    exchange_code_for_token,
+    fetch_user_profile,
+    fetch_user_recent_favorites,
+    load_oauth_config,
+)
 
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 ASSETS = frozenset({
@@ -104,6 +115,7 @@ def create_app(*, model_lifespan=nullcontext):
     app = FastAPI(title="指间万象", docs_url=None, redoc_url=None, openapi_url=None,
                   lifespan=lifespan)
     app.state.sessions = Sessions()
+    app.state.zhihu_oauth = ZhihuOAuthStore()
     app.state.decoders = asyncio.Semaphore(2)
     app.state.remote_speech = asyncio.Semaphore(4)
     app.state.remote_asr = asyncio.Semaphore(4)
@@ -135,8 +147,113 @@ def create_app(*, model_lifespan=nullcontext):
         response.headers["Referrer-Policy"] = "no-referrer"
         return response
 
+    def _is_secure_request(request: Request) -> bool:
+        return (
+            request.url.scheme == "https"
+            or request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower() == "https"
+        )
+
+    async def _complete_oauth_callback(request: Request, code: str, state: str = "") -> RedirectResponse:
+        config = load_oauth_config()
+        secure = _is_secure_request(request)
+        if not config.enabled:
+            resp = RedirectResponse("/?oauth_error=unconfigured", status_code=302)
+            resp.delete_cookie(PENDING_COOKIE, path="/")
+            return resp
+        pending = request.cookies.get(PENDING_COOKIE, "")
+        if not app.state.zhihu_oauth.consume_pending(pending, state):
+            resp = RedirectResponse("/?oauth_error=invalid_state", status_code=302)
+            resp.delete_cookie(PENDING_COOKIE, path="/")
+            return resp
+        try:
+            access_token, expires_in = await exchange_code_for_token(config, code)
+            user = await fetch_user_profile(access_token)
+        except Exception:
+            resp = RedirectResponse("/?oauth_error=exchange_failed", status_code=302)
+            resp.delete_cookie(PENDING_COOKIE, path="/")
+            return resp
+        sid = app.state.zhihu_oauth.create_session(access_token, expires_in, user)
+        resp = RedirectResponse("/", status_code=302)
+        resp.delete_cookie(PENDING_COOKIE, path="/")
+        resp.set_cookie(
+            SESSION_COOKIE,
+            sid,
+            max_age=expires_in,
+            httponly=True,
+            secure=secure,
+            samesite="lax",
+            path="/",
+        )
+        return resp
+
+    @app.get("/api/oauth/zhihu/login")
+    async def zhihu_oauth_login(request: Request):
+        config = load_oauth_config()
+        if not config.enabled:
+            raise HTTPException(503, "知乎 OAuth 登录尚未在服务端配置。")
+        state = app.state.zhihu_oauth.create_pending()
+        resp = RedirectResponse(build_authorize_url(config, state=state), status_code=302)
+        resp.set_cookie(
+            PENDING_COOKIE,
+            state,
+            max_age=PENDING_TTL_SECONDS,
+            httponly=True,
+            secure=_is_secure_request(request),
+            samesite="lax",
+            path="/",
+        )
+        return resp
+
+    @app.get("/api/oauth/zhihu/callback")
+    async def zhihu_oauth_callback(request: Request):
+        code = (
+            request.query_params.get("authorization_code")
+            or request.query_params.get("code")
+            or ""
+        ).strip()
+        if not code:
+            return RedirectResponse("/?oauth_error=missing_code", status_code=302)
+        state = request.query_params.get("state", "").strip()
+        return await _complete_oauth_callback(request, code, state)
+
+    @app.get("/api/oauth/zhihu/me")
+    async def zhihu_oauth_me(request: Request):
+        config = load_oauth_config()
+        if not config.enabled:
+            return {"configured": False, "logged_in": False, "user": None, "favorites": []}
+        sid = request.cookies.get(SESSION_COOKIE, "")
+        entry = app.state.zhihu_oauth.get_session(sid)
+        if entry is None:
+            return {"configured": True, "logged_in": False, "user": None, "favorites": []}
+        favorites = await fetch_user_recent_favorites(config, entry.access_token, limit=3)
+        return {
+            "configured": True,
+            "logged_in": True,
+            "user": dict(entry.user),
+            "favorites": favorites,
+        }
+
+    @app.post("/api/oauth/zhihu/logout")
+    async def zhihu_oauth_logout(request: Request):
+        sid = request.cookies.get(SESSION_COOKIE, "")
+        app.state.zhihu_oauth.delete_session(sid)
+        resp = JSONResponse({"ok": True, "logged_in": False})
+        resp.delete_cookie(SESSION_COOKIE, path="/")
+        resp.delete_cookie(PENDING_COOKIE, path="/")
+        return resp
+
     @app.get("/")
-    async def explore_page():
+    async def explore_page(request: Request):
+        # 黑客松登记的回调地址为根路径（如 https://60.205.184.168/）：收到 authorization_code / code 时立即完成服务端换票并重定向清理 URL
+        oauth_code = (
+            request.query_params.get("authorization_code")
+            or request.query_params.get("code")
+            or ""
+        ).strip()
+        if oauth_code:
+            return await _complete_oauth_callback(
+                request, oauth_code, request.query_params.get("state", "").strip()
+            )
         from backend.agents.point_vision import point_name_provider
         from backend.agents.zhida_narrator import qwen_followup_available
         vision_provider = point_name_provider()

@@ -4341,6 +4341,110 @@
     el("try-coffee").addEventListener("click", () => tryBuiltInSample("sample-coffee.png"));
     el("try-ticket").addEventListener("click", () => tryBuiltInSample("sample-ticket.png"));
 
+    // ── 知乎黑客松可选 OAuth 登录（Token 仅留服务端 HttpOnly Cookie） ────
+    let zhihuUser = null;
+    function renderZhihuOAuth(data) {
+      const configured = !!(data && data.configured);
+      const loggedIn = !!(configured && data.logged_in && data.user);
+      zhihuUser = loggedIn ? data.user : null;
+      const pill = el("zhihu-login-pill");
+      const pillAvatar = el("zhihu-pill-avatar");
+      const pillBadge = el("zhihu-pill-badge");
+      const pillLabel = el("zhihu-pill-label");
+      const card = el("zhihu-oauth-card");
+      const avatarImg = el("zhihu-oauth-avatar");
+      const badge = el("zhihu-oauth-badge");
+      const nameEl = el("zhihu-oauth-name");
+      const subEl = el("zhihu-oauth-sub");
+      const loginBtn = el("zhihu-login-btn");
+      const logoutBtn = el("zhihu-logout-btn");
+      const favsBox = el("zhihu-oauth-favs");
+      if (!configured) {
+        if (pill) pill.hidden = true;
+        if (card) card.hidden = true;
+        return;
+      }
+      if (pill) {
+        pill.hidden = false;
+        pill.setAttribute("data-logged-in", String(loggedIn));
+      }
+      if (card) card.hidden = false;
+      if (loggedIn) {
+        const displayName = zhihuUser.fullname || "知乎用户";
+        const hasAvatar = !!(zhihuUser.avatar_path && zhihuUser.avatar_path.startsWith("http"));
+        if (pillAvatar) { pillAvatar.hidden = !hasAvatar; if (hasAvatar) pillAvatar.src = zhihuUser.avatar_path; }
+        if (pillBadge) pillBadge.hidden = hasAvatar;
+        if (pillLabel) pillLabel.textContent = displayName;
+        if (avatarImg) { avatarImg.hidden = !hasAvatar; if (hasAvatar) avatarImg.src = zhihuUser.avatar_path; }
+        if (badge) badge.hidden = hasAvatar;
+        if (nameEl) nameEl.textContent = displayName + " · 已连接知乎";
+        if (subEl) subEl.textContent = zhihuUser.headline || "知乎黑客松互动已连接，不自动公开发帖";
+        if (loginBtn) loginBtn.hidden = true;
+        if (logoutBtn) logoutBtn.hidden = false;
+        if (favsBox) {
+          favsBox.replaceChildren();
+          const favs = Array.isArray(data.favorites) ? data.favorites : [];
+          for (const item of favs) {
+            if (!item || !item.title || !safeSourceUrl(item.url)) continue;
+            const a = document.createElement("a");
+            a.href = item.url;
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+            a.textContent = "收藏 · " + item.title;
+            favsBox.append(a);
+          }
+          favsBox.hidden = !favsBox.children.length;
+        }
+      } else {
+        if (pillAvatar) { pillAvatar.hidden = true; pillAvatar.removeAttribute("src"); }
+        if (pillBadge) pillBadge.hidden = false;
+        if (pillLabel) pillLabel.textContent = "知乎登录";
+        if (avatarImg) { avatarImg.hidden = true; avatarImg.removeAttribute("src"); }
+        if (badge) badge.hidden = false;
+        if (nameEl) nameEl.textContent = "连接知乎账号";
+        if (subEl) subEl.textContent = "可选登录 · 记录知乎社区互动，不自动发帖";
+        if (loginBtn) loginBtn.hidden = false;
+        if (logoutBtn) logoutBtn.hidden = true;
+        if (favsBox) { favsBox.replaceChildren(); favsBox.hidden = true; }
+      }
+    }
+
+    async function loadZhihuOAuthStatus() {
+      if (typeof fetch !== "function" || typeof document.querySelector !== "function") return;
+      try {
+        const q = String(location.search || "");
+        const errMatch = /[?&]oauth_error=([^&]+)/.exec(q);
+        if (errMatch) {
+          const code = decodeURIComponent(errMatch[1]);
+          toast(code === "invalid_state" ? "知乎登录状态已过期，请重新点击登录。" : "知乎授权未完成，仍可继续免登录探索。");
+          if (typeof history !== "undefined" && typeof history.replaceState === "function") {
+            const clean = location.pathname + q.replace(/([?&])oauth_error=[^&]*&?/g, "$1").replace(/[?&]$/, "");
+            history.replaceState(null, "", clean || "/");
+          }
+        }
+        const res = await fetch("/api/oauth/zhihu/me", {cache: "no-store", credentials: "same-origin"});
+        if (!res.ok) return;
+        renderZhihuOAuth(await res.json());
+      } catch {
+        /* 离线或未启用 OAuth：保持隐藏 */
+      }
+    }
+
+    el("zhihu-login-pill")?.addEventListener("click", () => {
+      if (zhihuUser) {
+        setMemoryOpen(true);
+      } else if (typeof location !== "undefined") {
+        location.href = "/api/oauth/zhihu/login";
+      }
+    });
+    el("zhihu-logout-btn")?.addEventListener("click", async () => {
+      try {
+        await fetch("/api/oauth/zhihu/logout", {method: "POST", credentials: "same-origin"});
+      } catch {}
+      renderZhihuOAuth({configured: true, logged_in: false, user: null, favorites: []});
+      toast("已退出知乎账号，可继续免登录探索。");
+    });
+
     // ── 通话计时已撤掉（底部只留一排图标，不占一行） ────────────
 
     window.addEventListener("pagehide", () => {
@@ -4354,6 +4458,7 @@
     atlasItems = readAtlas();
     renderAtlas();
     loadHotInspirations();
+    loadZhihuOAuthStatus();
     renderSpeechToggle();
     renderFloatToggle();
     initFloating();
