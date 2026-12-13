@@ -654,6 +654,11 @@ _VISUAL_PARTS = _CONTEXTUAL_PARTS | frozenset("""
 """.split())
 CONTEXTUAL_SEARCH_PARTS = _VISUAL_PARTS | _STRUCTURAL_DETAILS | {"屋脊兽"}
 _PUBLIC_LABELS = frozenset(VOCAB).difference(STATIONS).union(_VISUAL_HEADS, *_public_noun_groups().values())
+# Jieba marks 古琴 and 墨斗 as nr. Match complete visual terms only. Adding
+# either to _PUBLIC_LABELS would also exempt substrings in unrelated names.
+_VISUAL_INSTRUMENT = re.compile(
+    r"(?:老式|传统|木制|木质)?(?:古琴(?:岳山|琴弦|琴徽|龙龈|琴码)?|(?:木工)?墨斗(?:线轮|线轴|墨线)?)"
+)
 _GENERIC_LABELS = _PLACEHOLDERS | _POSITIONS | {
     "局部", "区域", "颜色", "东西", "附近", "地方", "点位", "位置", "坐标", "准星", "物体",
     "机器", "设备", "器具", "物体部分", "图中物体", "某物", "目标", "对象", "背景", "前景", "画面", "图片",
@@ -749,7 +754,7 @@ def safe_open_noun(raw: str) -> str:
         return EXACT_NOUNS[head]
     if len(head) < 2 or head in _GENERIC_LABELS or head in STATIONS:
         return ""
-    if head not in _PUBLIC_LABELS:
+    if head not in _PUBLIC_LABELS and not _VISUAL_INSTRUMENT.fullmatch(head):
         tags = _visual_tags()
         if not tags or _has_proper_name(head, tags):
             return ""
@@ -765,6 +770,16 @@ def safe_open_noun(raw: str) -> str:
         if len(head) > 6 and not _visual_compound(head, tags):
             return ""
     return ALIASES.get(head, head)
+
+
+def safe_instrument_pair(owner, part):
+    """Apply the same narrow exception to separated and joined visual labels."""
+    if not owner or not part or owner == part:
+        return True
+    if not (_VISUAL_INSTRUMENT.fullmatch(owner) or _VISUAL_INSTRUMENT.fullmatch(part)):
+        return True
+    combined = part if part.startswith(owner) else owner + part
+    return bool(_VISUAL_INSTRUMENT.fullmatch(combined))
 
 
 def _part_owner(label, native_owner, named_owner, scene, candidates):
@@ -1006,7 +1021,7 @@ def _cloud_selection(hier, x, y, cache, prefer_detail, explored_objects):
     part = safe_open_noun(hier.get("part"))
     if obj in {"机器", "设备", "器具"}:
         obj = ""
-    if _redundant_part(obj, part):
+    if _redundant_part(obj, part) or not safe_instrument_pair(obj, part):
         part = ""
     if part and not _compatible_owner(part, obj):
         obj = ""

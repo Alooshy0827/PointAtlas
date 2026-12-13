@@ -881,6 +881,7 @@
         return chainNode("search", "检索 " + chainMark(chainSearches), data.query || "");
       }
       if (event === "matched") return chainNode("hit", "找到原文", [data.title, data.author].filter(Boolean).join(" · "));
+      if (event === "fallback") return chainNode("fallback", "AI 补充", "知乎暂未收录，由第三方模型先讲讲");
       return null;
     }
 
@@ -888,10 +889,14 @@
     function chainSeal(data) {
       if (chainSealed) return;
       if (data && data.status === "ok") {
-        if (!chainHas("search") && !chainHas("hit")) chainPush(chainNode("memory", "命中记忆", "这一处之前查过，直接想起来"));
-        const sources = Array.isArray(data.sources) ? data.sources.filter(s => s && safeSourceUrl(s.url) && s.title) : [];
-        const clue = sources.map(s => s.evidence || s.excerpt).find(Boolean);
-        if (clue) chainPush(chainNode("read", "读原文", String(clue).slice(0, 48)));
+        if (data.mode === "companion") {
+          if (!chainHas("fallback")) chainPush(chainNode("fallback", "AI 补充", "知乎暂未收录，由第三方模型先讲讲"));
+        } else {
+          if (!chainHas("search") && !chainHas("hit")) chainPush(chainNode("memory", "命中记忆", "这一处之前查过，直接想起来"));
+          const sources = Array.isArray(data.sources) ? data.sources.filter(s => s && safeSourceUrl(s.url) && s.title) : [];
+          const clue = sources.map(s => s.evidence || s.excerpt).find(Boolean);
+          if (clue) chainPush(chainNode("read", "读原文", String(clue).slice(0, 48)));
+        }
       }
       chainSealed = true;
       chainPump();
@@ -2933,6 +2938,10 @@
         showNote("已找到出处", data.title, data.author ? "正在读知乎作者「" + data.author + "」的原文。" : "正在读这篇知乎原文。");
         setHint("已找到出处");
         setWhisper(data.author ? "找到了，听听" + data.author + "怎么说！" : "找到写过它的原文啦！", 0);
+      } else if (event === "fallback") {
+        showNote("看山小百科", currentLabel, "知乎暂未收录相关内容，改由第三方 AI 先讲给你听…");
+        setHint("看山小百科补充中");
+        setWhisper("知乎里还没找到这段，我先用小百科给你讲讲～", 0);
       } else return;
       const node = chainFromEvent(event, data);
       if (node) chainPush(node);
@@ -3163,8 +3172,11 @@
       const detail = data.detail || "这个细节";
       const unclearHeading = data.photo_quality === "dark" ? "光线有点暗"
         : data.photo_quality === "blurry" ? "画面有点模糊" : "可以再指近一点";
+      const okLabel = data.mode === "story" ? "知乎 · 亲历故事"
+        : data.mode === "companion" ? "看山小百科 · 第三方 AI 补充"
+        : "知乎 · 知识发现";
       const labels = {
-        ok: [data.mode === "story" ? "知乎 · 亲历故事" : "知乎 · 知识发现", detail],
+        ok: [okLabel, detail],
         unclear: ["还没看清", unclearHeading],
         no_match: ["暂无合适出处", detail],
         unavailable: ["检索暂时不可用", detail]
@@ -3231,10 +3243,16 @@
         addDrillOption(data.sub_detail, data.sub_detail_query || data.sub_detail);
       }
       if (data.status === "ok") {
+        const isCompanion = data.mode === "companion";
         setMood(data.mode === "story" ? "story" : "science");
         triggerHop();
         play3d("happy");
-        setWhisper(data.mode === "story" ? "找到一段知乎故事！" : "发现一条有趣知识！", 2800);
+        setWhisper(
+          data.mode === "story" ? "找到一段知乎故事！"
+            : isCompanion ? "知乎暂未收录，我先用小百科讲给你听～"
+            : "发现一条有趣知识！",
+          2800
+        );
         rememberNote(data, source);
         recordAtlasEntry(detail, source, false);
         const followups = Array.isArray(data.followups) && data.followups.length
@@ -3242,6 +3260,7 @@
           : [data.mode === "story" ? "它有什么用？" : "有人讲过它的故事吗？"];
         for (const item of followups) addOption(item, item);
         if (source) addQuizButton();
+        else if (isCompanion) showZhihuAskOnly();
       } else if (data.status === "no_match") {
         setMood("curious");
         setWhisper("换个角度拍拍全身，或把这个问题带去知乎问问大家～", 3000);

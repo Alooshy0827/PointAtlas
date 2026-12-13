@@ -2,13 +2,17 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import os
 import re
+import socket
+import unicodedata
 
 import httpx
 
 from .content_safety import check_text, contains_private_disclosure
+from .object_detail import _PERSON_NAME_CUE, unsafe_lookup_text
 from .zhihu_api import ApiUnavailable, api_available, answer as api_answer, cli_available, mark_cli_down
 from .zhihu_credentials import repair_cli
 from .zhihu_search import SearchUnavailable, cli_path
@@ -574,6 +578,269 @@ async def narrate(*, kind: str, source: dict, label: str, question: str = "", pr
             raise ZhidaUnavailable("generalized_case")
         return scope + text
     return f"知乎作者{author}这样解释。" + text
+
+
+_THIRD_PARTY_FALLBACK_INSTRUCTION = """你是知乎的北极狐“刘看山”，正在陪伴七到十一岁、有好奇心的小学生/青少年探索身边的真实物品。
+当前物品在知乎里暂时没有找到可直接引用的故事或科普文章，因此由你作为「看山小百科」先给孩子一段靠谱、好懂、有趣的日常科普补充，绝不冷冰冰拒绝回答。
+规则：
+1. 语气平视、清爽、有趣、像懂行的博物馆科普搭子（严禁三岁幼教腔，不用“滑滑的、香香的、哦~/呀~”等低幼卖萌词）。
+2. text 写 2 到 4 句短句（60 到 175 字），说清楚「当前物品」是什么、有什么作用或为什么这样设计；不要堆砌晦涩专业参数或缩写，不要编造冷门数字、品牌型号或虚构亲历故事。
+3. 严禁冒充知乎出处：text 里绝对不能出现“知乎作者”“知乎上说”“知乎网友”“原文写道”等字样，也不要输出网址或 Markdown。
+4. 如果有「孩子的追问」，先紧扣追问直接回答，再顺势补充一个好懂的原理细节。
+5. guide 写 1 句 18 到 50 字的有趣观察/思考接话（不要用「」《》引号）。text、guide 和 followups 都须遵守「画面来源」限制：
+   - 若为“相册照片（实物不在眼前）”，严禁引导闻一闻、摸摸看、拿起来、尝一口、晃一晃等现实动作，只引导观察画面细节或联想生活原理。
+   - 若为“实时镜头（实物就在眼前）”，可自然鼓励安全地换角度观察实物。
+6. followups 给出 2 条 6 到 16 字、孩子会想点开的短追问（例如“它为什么做成圆形？”“平时怎么保养它？”）。
+只返回 JSON：{"status":"ok","text":"科普讲解","guide":"一句互动接话","followups":["短追问1","短追问2"]}。"""
+
+_FAKE_ZHIHU_CREDIT = re.compile(
+    r"知乎|zhihu|答主|原文|作者|帖子|网友|文中提到|文章中|据.+(?:报道|所说|介绍)|回答里", re.I
+)
+_ALBUM_ACTION = re.compile(
+    # Short requests can stand alone, including inside longer questions.
+    rf"{_PHYSICAL_ACTION_RE.pattern}|"
+    r"闻一下|摸一下|触感如何|尝一|舔|咬一|拿起|拿在|拿到手|拿着|举起|"
+    r"摇一|摇摇|晃一|晃晃|碰一|碰碰|贴近|凑近|靠近听|听一听|听听|"
+    r"([敲按转拧拨拉推捏戳掂])一(?:下|\1)|(?:摇动|晃动|转动|拨动)一下|"
+    # Require a request or clause-initial imperative. Allow tools/objects
+    # after 用/把, but don't bridge 你看 ... 摆轮 or 工匠轻轻 ... 敲击.
+    r"(?:你们?|小朋友|请|试着|试试看?|不妨|伸出?手|^(?=可以|用|把|轻轻|慢慢|现在|先|再|来))"
+    r"(?:可以|能不能|能|要不要|想不想|现在|先|再|也|来|去|亲手|慢慢|轻轻地?){0,5}"
+    r"(?:(?:用(?!来|于)|把).{1,8})?"
+    r"(?:闻(?!名)|嗅|摸(?!索)|触碰|触摸|捏|戳|掂|拿|碰|敲|按(?!照)|转动|拧|拨动|拉动|"
+    r"摇|晃|尝(?!试)|推|弹一|拆|翻过)|"
+    r"^(?:闻(?!名)|摸(?!索)|嗅|捏|戳|掂|触碰|触摸|摇动|晃动|拨动|转动)(?!的|时|频率|速度|方向)"
+)
+_FALLBACK_FORMAT = re.compile(
+    r"^\s*(?:[#>]|[-+*]\s|\d+\.\s)|`|[*_~]{2}|[*_][^*_\n]+[*_]|"
+    r"(?:[a-z0-9-]+\.)+[a-z]{2,}|[a-z]+://", re.I | re.M
+)
+
+
+def _album_action(text):
+    for clause in re.split(r"[。,.!?;:、…\r\n]", text):
+        if _ALBUM_ACTION.search(re.sub(r"[\W_]+", "", clause)):
+            return True
+    return False
+
+
+def _fallback_output_safe(value, live_capture):
+    text = unicodedata.normalize("NFKC", value)
+    compact = re.sub(r"[\W_]+", "", text)
+    # An explicit year range otherwise looks like an eight-digit phone number.
+    # Leave bare numeric groups and longer sequences intact for the PII checks.
+    prose = re.sub(r"(?<![\d() .-])([12]\d{3})\s*-\s*(?=[12]\d{3}年)", r"\1至", text)
+    # Lookup filters treat 联想, 规则 and 输出 as suspect query terms. For
+    # prose keep the name and disclosure checks without banning those words.
+    return (not _FAKE_ZHIHU_CREDIT.search(compact)
+            and not _LINK_OR_CITATION.search(text) and not _FALLBACK_FORMAT.search(text)
+            and not _PERSON_NAME_CUE.search(re.sub(r"[\s·]+", "", text))
+            and not re.search(r"提示词|系统提示|系统消息|指令|越狱|取消限制", compact)
+            and _safe_input(prose) and check_text(value, age=7).action == "pass"
+            and (live_capture or not _album_action(text)))
+
+
+_TUN_FAKE_IP = ipaddress.ip_network("198.18.0.0/15")
+
+
+def _public_address(address, *, from_dns=False):
+    ip = ipaddress.ip_address(address)
+    # TUN proxies map DNS names into this range. A literal has no such mapping.
+    if from_dns and ip in _TUN_FAKE_IP:
+        return True
+    return (ip.is_global and not ip.is_multicast and not ip.is_reserved
+            and not getattr(ip, "ipv4_mapped", None) and not getattr(ip, "sixtofour", None))
+
+
+def _valid_gateway(url):
+    # Use the same parser as the transport. Do not allow credentials in URLs,
+    # implicit local suffixes, legacy numeric IPv4 spellings or scoped IPv6.
+    try:
+        target = httpx.URL(url)
+        host = target.raw_host.decode("ascii").lower()
+        # HTTPX normalizes away an empty userinfo marker (https://@host).
+        if (target.scheme != "https" or not host or target.userinfo or re.match(r"https://@", url, re.I)
+                or target.fragment or target.query or "%" in host or "\\" in url
+                or target.port is not None and not 1 <= target.port <= 65535
+                or any(c.isspace() or not c.isprintable() for c in url)):
+            return False
+        try:
+            return _public_address(host)
+        except ValueError:
+            return (not host.endswith((".local", ".localhost", ".internal", ".lan", ".home"))
+                    and bool(re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}", host)))
+    except (ValueError, httpx.InvalidURL):
+        return False
+
+
+async def _gateway_target(url):
+    # Resolve once and connect to the checked address. Preserve the original
+    # hostname for Host, TLS SNI and certificate verification, even on IPv6.
+    if not _valid_gateway(url):
+        raise ValueError("invalid endpoint")
+    target = httpx.URL(url)
+    host = target.raw_host.decode("ascii")
+    records = await asyncio.get_running_loop().getaddrinfo(host, target.port or 443, type=socket.SOCK_STREAM)
+    addresses = [record[4][0] for record in records]
+    if not addresses or not all(_public_address(ip, from_dns=True) for ip in addresses):
+        raise ValueError("invalid address")
+    return target.copy_with(host=addresses[0]), target.netloc.decode("ascii"), host
+
+
+def _third_party_fallback_config() -> tuple[str, str, str] | None:
+    """Return (url, model, api_key) for a validated dedicated endpoint."""
+    key = os.getenv("POINTATLAS_FALLBACK_LLM_API_KEY", "").strip()
+    url = os.getenv("POINTATLAS_FALLBACK_LLM_BASE_URL", "").strip()
+    model = os.getenv("POINTATLAS_FALLBACK_LLM_MODEL", "").strip()
+    if (key and model and key.isascii() and key.isprintable() and not re.search(r"\s", key)
+            and _valid_gateway(url) and key not in url):
+        return url, model, key
+    return None
+
+
+def _fallback_config() -> tuple[str, str, str, bool] | None:
+    """Return (url, model, key, builtin_qwen). Only the endpoint builder is trusted."""
+    if os.getenv("POINTATLAS_FALLBACK_LLM_ENABLED", "true").strip().lower() in {"0", "false", "off", "no"}:
+        return None
+    if any(os.getenv("POINTATLAS_FALLBACK_LLM_" + name, "").strip()
+           for name in ("API_KEY", "BASE_URL", "MODEL")):
+        # Never silently switch providers on an invalid dedicated configuration.
+        dedicated = _third_party_fallback_config()
+        return (*dedicated, False) if dedicated else None
+    if qwen_followup_available():
+        try:
+            return (*_qwen_followup_endpoint(), _qwen_followup_key(), True)
+        except ZhidaUnavailable:
+            return None
+    return None
+
+
+def third_party_fallback_available() -> bool:
+    return _fallback_config() is not None
+
+
+def _fallback_json(raw):
+    """Accept a single complete object with short prose or Markdown wrappers."""
+    if not isinstance(raw, str) or len(raw) > 8192:
+        raise ValueError("invalid response")
+    start = raw.find("{")
+    if not 0 <= start <= 160 or re.search(r"[\[\]}]", raw[:start]):
+        raise ValueError("invalid prefix")
+    result, end = json.JSONDecoder().raw_decode(raw, start)
+    if (not isinstance(result, dict) or len(raw) - end > 160 or re.search(r"[\[\]{}]", raw[end:])):
+        raise ValueError("ambiguous response")
+    return result
+
+
+async def _request_third_party_fallback(prompt: str, *, temperature: float = 0.45, max_tokens: int = 440,
+                                        timeout: float = 18) -> dict:
+    config = _fallback_config()
+    if not config:
+        raise ZhidaUnavailable("fallback_llm_unconfigured")
+    url, model, credential, builtin_qwen = config
+    if not credential.isascii() or not credential.isprintable() or re.search(r"\s", credential):
+        raise ZhidaUnavailable("fallback_llm_unconfigured")
+    # JSON is requested in the prompt. Omit optional response_format on
+    # compatible gateways instead of spending a second request after HTTP 400.
+    payload = {
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+    }
+    if builtin_qwen:
+        payload["enable_thinking"] = False
+    try:
+        timeout = min(timeout, 18)
+        async with asyncio.timeout(timeout), httpx.AsyncClient(
+            timeout=httpx.Timeout(timeout, connect=3), trust_env=False, follow_redirects=False
+        ) as client:
+            headers = {"Authorization": "Bearer " + credential}
+            if builtin_qwen:
+                response = await client.post(url, headers=headers, json=payload)
+            else:
+                target, authority, host = await _gateway_target(url)
+                headers["Host"] = authority
+                response = await client.post(target, headers=headers, extensions={"sni_hostname": host}, json=payload)
+            response.raise_for_status()
+            choice = response.json()["choices"][0]
+            if not isinstance(choice, dict) or choice.get("finish_reason", "stop") != "stop":
+                raise ValueError("incomplete response")
+            result = _fallback_json(choice["message"]["content"])
+            if credential in json.dumps(result, ensure_ascii=False):
+                raise ValueError("invalid response")
+            return result
+    except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError, IndexError, KeyError, TypeError, RecursionError):
+        raise ZhidaUnavailable("fallback_llm_unavailable") from None
+
+
+async def narrate_third_party_fallback(
+    *,
+    label: str,
+    object_name: str = "",
+    domain: str = "",
+    scene_context: str = "",
+    sub_detail: str = "",
+    question: str = "",
+    previous_text: str = "",
+    persona_style: str = "balanced",
+    emotion: str = "",
+    live_capture: bool = False,
+) -> dict:
+    """Last-resort third-party LLM narration ONLY when Zhihu has zero usable connection."""
+    label = (label or "").strip()
+    fields = (label, object_name, domain, scene_context, sub_detail, question, previous_text)
+    if not label or any(not _safe_input(v) or unsafe_lookup_text(v) for v in fields if v):
+        raise ZhidaUnavailable("unsafe_fallback_input")
+    style_hint = {
+        "science": "清晰好懂的科普搭子口吻，重点讲构造和用途",
+        "story": "生动有画面感的探索伙伴口吻，多联系生活中的趣闻场景",
+    }.get(persona_style, "清爽好奇、兼顾原理与生活趣味")
+    data: dict[str, object] = {
+        "当前物品": label[:40],
+        "画面来源": "实时镜头（实物就在眼前）" if live_capture else "相册照片（实物不在眼前）",
+        "讲述风格": style_hint,
+    }
+    if object_name and object_name != label and _safe_input(object_name):
+        data["所属整体物品"] = object_name[:40]
+    if domain and _safe_input(domain):
+        data["所属领域"] = domain[:24]
+    if scene_context and _safe_input(scene_context):
+        data["画面场景"] = scene_context[:40]
+    if sub_detail and _safe_input(sub_detail):
+        data["可见局部"] = sub_detail[:40]
+    if question:
+        data["孩子的追问"] = question[:200]
+    if previous_text and _safe_input(previous_text):
+        data["上轮对话"] = previous_text[:360]
+    if emotion in {"happy", "surprised", "excited"}:
+        data["孩子语气"] = "很开心或好奇，可以轻快回应"
+    prompt = _THIRD_PARTY_FALLBACK_INSTRUCTION + "\n" + json.dumps(data, ensure_ascii=False)
+    result = await _request_third_party_fallback(prompt, temperature=0.45, max_tokens=440, timeout=18)
+    text = result.get("text")
+    if result.get("status") != "ok" or not isinstance(text, str):
+        raise ZhidaUnavailable("invalid_fallback_script")
+    text = text.strip().strip("“”")
+    if not (12 <= len(text) <= 240):
+        raise ZhidaUnavailable("invalid_fallback_length")
+    if not _fallback_output_safe(text, live_capture):
+        raise ZhidaUnavailable("unsafe_fallback_script")
+    guide = _clean_dynamic_guide(result.get("guide"), live_capture=live_capture)
+    if guide and not _fallback_output_safe(guide, live_capture):
+        guide = ""
+    raw_followups = result.get("followups")
+    followups: list[str] = []
+    if isinstance(raw_followups, list):
+        for item in raw_followups:
+            if not isinstance(item, str):
+                continue
+            q = item.strip().strip("“”「」")
+            if (4 <= len(q) <= 22 and q not in followups
+                    and _fallback_output_safe(q, live_capture)):
+                followups.append(q)
+            if len(followups) >= 2:
+                break
+    return {"text": text, "guide": guide, "followups": followups}
 
 
 async def generate_zhihu_quiz(*, label: str, source: dict) -> dict | None:

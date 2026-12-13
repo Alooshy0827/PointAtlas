@@ -610,7 +610,12 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
             explanation = await explain_detail(query_detail, question, on_progress=run.progress)
         source = explanation.get("source")
         matched = explanation["status"] == "matched" and source is not None
-        result.update(status="ok" if matched else (
+        is_fallback = (
+            explanation["status"] == "fallback"
+            and source is None
+            and explanation.get("narration") == "third_party_ai"
+        )
+        result.update(status="ok" if (matched or is_fallback) else (
             "unavailable" if explanation["status"] == "unavailable" else "no_match"),
             text=explanation["text"], mode=explanation["kind"], narration=explanation.get("narration", "none"),
             sources=[source] if matched else [], query=explanation.get("query", ""))
@@ -637,7 +642,8 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
     guide = ""
     if result["status"] == "ok" and result["narration"] != "attribution":
         guide = (explanation or {}).get("guide", "") if isinstance(explanation, dict) else ""
-        if not guide and run.memory_generation == session.memory_generation and qwen_followup_available():
+        if (not guide and result["narration"] != "third_party_ai"
+                and run.memory_generation == session.memory_generation and qwen_followup_available()):
             prev_items = [item for item in session.memory.photo_items if item and item != result["detail"]]
             other_item = _other_scene_hint(result["detail"], frame.native_cache.scene_terms)
             need_intro = (not question and cached_telling is None
@@ -690,7 +696,12 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
     if guide:
         result["guide"] = guide
     if result["status"] == "ok":
-        result["followups"] = build_followups(
+        fb_followups = (
+            explanation.get("followups")
+            if isinstance(explanation, dict) and result["narration"] == "third_party_ai"
+            else None
+        )
+        result["followups"] = fb_followups or build_followups(
             result["mode"], result["detail"], question,
             narration=result["narration"], persona=session.memory.persona,
         )
@@ -708,12 +719,13 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
     # Keep the last grounded narration after an outage, an unanswerable question,
     # or a request to see the source. Later questions can still refer to that turn.
     session.explanation = prior_answer
-    if matched and result["narration"] != "attribution":
-        repeating_excerpt = (result["narration"] == "excerpt" and prior_answer
-                             and explanation["source"] == prior_answer["source"])
+    if (matched or (result["status"] == "ok" and result["narration"] == "third_party_ai"
+                    and not explanation.get("source_inquiry"))) and result["narration"] != "attribution":
+        repeating_excerpt = (matched and result["narration"] == "excerpt" and prior_answer
+                             and explanation["source"] == prior_answer.get("source"))
         if not repeating_excerpt:
             session.explanation = explanation
-        if (not question and result["narration"] == "zhida"
+        if (matched and not question and result["narration"] == "zhida"
                 and content_style == session.memory.persona.content_style):
             if key not in session.first_tellings and len(session.first_tellings) >= 32:
                 del session.first_tellings[next(iter(session.first_tellings))]

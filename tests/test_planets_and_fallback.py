@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, patch
 from fastapi.testclient import TestClient
 
 from backend import explore_web
-from backend.agents import planets, zhida_narrator, zhihu_api, zhihu_credentials, zhihu_search
+from backend.agents import explanation, planets, source_match, zhida_narrator, zhihu_api, zhihu_credentials, zhihu_search
 
 
 class PlanetsAndHomeRouteTests(unittest.TestCase):
@@ -122,6 +122,125 @@ class CredentialsAndFallbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, {"status": "ok", "text": "ok"})
         self.assertEqual(mock_cli.await_count, 2)
         self.assertIsInstance(zhihu_search.SearchUnavailable(), Exception)
+
+
+class ZhihuBroadeningAndThirdPartyFallbackTests(unittest.IsolatedAsyncioTestCase):
+    async def test_subpart_broadens_to_parent_in_zhihu_and_skips_third_party(self) -> None:
+        self.assertEqual(source_match._broader_name("航天服颈环"), "航天服")
+        zhihu_hit = {
+            "Title": "航天服为什么这么厚重",
+            "AuthorName": "星河漫步",
+            "Url": "https://zhuanlan.zhihu.com/p/701",
+            "ContentText": "航天服由多层隔热与气密结构组成，用来保护航天员在太空安全活动。",
+        }
+        with patch.object(
+            explanation, "search_posts", AsyncMock(side_effect=[[], [zhihu_hit]])
+        ) as mock_search, patch.object(
+            explanation, "narrate", AsyncMock(return_value="知乎作者星河漫步这样解释。航天服由多层气密结构组成，能保护航天员。")
+        ), patch.object(
+            explanation, "third_party_fallback_available", return_value=True
+        ), patch.object(
+            explanation, "narrate_third_party_fallback", AsyncMock()
+        ) as mock_fb:
+            out = await explanation.explain_detail({"status": "recognized", "label": "航天服颈环"})
+        self.assertEqual(out["status"], "matched")
+        self.assertEqual(out["source"]["author"], "星河漫步")
+        self.assertEqual(mock_search.await_count, 2)
+        self.assertIn("航天服", mock_search.await_args_list[1].args[0])
+        mock_fb.assert_not_awaited()
+
+    async def test_parent_object_lifeline_finds_zhihu_before_third_party(self) -> None:
+        zhihu_hit = {
+            "Title": "老式打字机怎么工作",
+            "AuthorName": "机械迷",
+            "Url": "https://zhuanlan.zhihu.com/p/702",
+            "ContentText": "打字机通过按键带动杠杆敲击色带，用来在纸上印出清晰的字符。",
+        }
+        with patch.object(
+            explanation, "search_posts", AsyncMock(side_effect=[[], [], [zhihu_hit]])
+        ) as mock_search, patch.object(
+            explanation, "narrate", AsyncMock(return_value="知乎作者机械迷这样解释。打字机通过按键带动杠杆敲击色带印出字符。")
+        ), patch.object(
+            explanation, "third_party_fallback_available", return_value=True
+        ), patch.object(
+            explanation, "narrate_third_party_fallback", AsyncMock()
+        ) as mock_fb:
+            out = await explanation.explain_detail(
+                {"status": "recognized", "label": "金属小拨片", "object": "老式打字机"}
+            )
+        self.assertEqual(out["status"], "matched")
+        self.assertIn("关于它所在的打字机", out["text"])
+        self.assertEqual(out["source"]["url"], zhihu_hit["Url"])
+        self.assertEqual(mock_search.await_count, 3)
+        mock_fb.assert_not_awaited()
+
+    async def test_third_party_fallback_runs_only_when_zhihu_has_zero_connection(self) -> None:
+        events = []
+
+        async def on_progress(ev, data):
+            events.append((ev, data))
+
+        fake_fb = {
+            "text": "这是一种用来固定和连接零件的小型卡环，常见于精密机械结构中。",
+            "guide": "仔细看看它的弧形边缘，你猜它为什么要留出一个小小的缺口？",
+            "followups": ["它为什么有缺口？", "怎么把它装上去？"],
+        }
+        with patch.object(
+            explanation, "search_posts", AsyncMock(return_value=[])
+        ) as mock_search, patch.object(
+            explanation, "third_party_fallback_available", return_value=True
+        ), patch.object(
+            explanation, "narrate_third_party_fallback", AsyncMock(return_value=fake_fb)
+        ) as mock_fb:
+            out = await explanation.explain_detail(
+                {"status": "recognized", "label": "精密卡环"}, on_progress=on_progress
+            )
+        self.assertEqual(mock_search.await_count, 2)
+        mock_fb.assert_awaited_once()
+        self.assertEqual(out["status"], "fallback")
+        self.assertEqual(out["kind"], "companion")
+        self.assertEqual(out["narration"], "third_party_ai")
+        self.assertIsNone(out["source"])
+        self.assertEqual(out["followups"], fake_fb["followups"])
+        self.assertIn("fallback", [e for e, _ in events])
+
+    async def test_third_party_fallback_rejects_forged_zhihu_credit_and_outage(self) -> None:
+        # Must NOT run on Zhihu SearchUnavailable outage
+        with patch.object(
+            explanation, "search_posts", AsyncMock(side_effect=zhihu_search.SearchUnavailable())
+        ), patch.object(
+            explanation, "third_party_fallback_available", return_value=True
+        ), patch.object(
+            explanation, "narrate_third_party_fallback", AsyncMock()
+        ) as mock_fb:
+            out = await explanation.explain_detail({"status": "recognized", "label": "精密卡环"})
+        self.assertEqual(out["status"], "unavailable")
+        mock_fb.assert_not_awaited()
+
+        # Must reject third-party output that pretends to cite a Zhihu author
+        forged = {"status": "ok", "text": "知乎作者小明说过，这是一个用来固定结构的金属卡环。", "guide": "", "followups": []}
+        with patch.object(zhida_narrator, "_request_third_party_fallback", AsyncMock(return_value=forged)):
+            with self.assertRaises(zhida_narrator.ZhidaUnavailable):
+                await zhida_narrator.narrate_third_party_fallback(label="精密卡环")
+
+    def test_third_party_dedicated_config_requires_https(self) -> None:
+        with patch.dict(os.environ, {
+            "POINTATLAS_FALLBACK_LLM_ENABLED": "true",
+            "POINTATLAS_FALLBACK_LLM_API_KEY": "test-key",
+            "POINTATLAS_FALLBACK_LLM_BASE_URL": "http://insecure.example.com/v1/chat/completions",
+            "POINTATLAS_FALLBACK_LLM_MODEL": "deepseek-chat",
+        }, clear=False):
+            self.assertIsNone(zhida_narrator._third_party_fallback_config())
+
+        with patch.dict(os.environ, {
+            "POINTATLAS_FALLBACK_LLM_ENABLED": "true",
+            "POINTATLAS_FALLBACK_LLM_API_KEY": "test-key",
+            "POINTATLAS_FALLBACK_LLM_BASE_URL": "https://api.deepseek.com/v1/chat/completions",
+            "POINTATLAS_FALLBACK_LLM_MODEL": "deepseek-chat",
+        }, clear=False):
+            cfg = zhida_narrator._third_party_fallback_config()
+            self.assertEqual(cfg, ("https://api.deepseek.com/v1/chat/completions", "deepseek-chat", "test-key"))
+            self.assertTrue(zhida_narrator.third_party_fallback_available())
 
 
 if __name__ == "__main__":

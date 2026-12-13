@@ -1,6 +1,7 @@
 """Choose a short, directly relevant passage from an actual Zhihu search hit."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from difflib import SequenceMatcher
 import html
 import re
@@ -8,7 +9,7 @@ from urllib.parse import urlsplit
 
 from .content_safety import check_text, contains_private_disclosure
 from .object_detail import (
-    CONTEXTUAL_SEARCH_PARTS, STATIONS, STRUCTURAL_SUFFIXES,
+    CONTEXTUAL_SEARCH_PARTS, STATIONS, STRUCTURAL_SUFFIXES, safe_instrument_pair,
     is_animal_owner, keywords, safe_open_noun, unsafe_lookup_text, _public_noun_groups,
 )
 from .point_vision import VISION_DOMAINS
@@ -37,6 +38,8 @@ RELATED = {
     "头盔": ("头盔", "头部护具"), "旗帜": ("旗帜", "旗子", "国旗"),
     "消防栓": ("消防栓", "消火栓"), "消火栓": ("消防栓", "消火栓"),
     "屋脊兽": ("屋脊兽", "脊兽", "屋脊上的小兽"), "旋钮": ("旋钮", "旋纽"),
+    "木工墨斗": ("木工墨斗", "墨斗"), "线轮": ("线轮", "绕线轮", "线轴"),
+    "颈环": ("颈环", "颈圈", "颈部连接环"), "卡环": ("卡环", "挡圈", "卡簧"),
     "拨号电话": ("拨号电话", "拨号式电话", "转盘电话", "转盘式电话", "拨盘电话", "老式电话"),
 }
 # Generic visual labels cannot establish the use of specialized equipment.
@@ -117,12 +120,27 @@ def _scope_supported(anchors, detail, title, sentence, *, context=None):
         context = _context_terms(detail, anchors, True)
     domain = _domain(detail)
     subject = " ".join([*context, *anchors])
-    for term in anchors:
+    # Keep collisions out of whole-object rescues and continuations too.
+    passage = (title + " " + sentence).casefold()
+    if (any(t in subject for t in ("打字机", "航天服", "宇航服", "太空服", "墨斗"))
+            and any(t in passage for t in _AUDIO)
+            or any(t in subject for t in ("航天服", "宇航服", "太空服"))
+            and re.search(r"骑行|自行车|摩托|滑雪|橄榄球", passage)
+            or "墨斗" in subject and re.search(r"鱼线|钓鱼|渔轮|鱼竿|海竿", passage)
+            or "留声机" in subject and ("喇叭" in anchors or detail.get("_original_part") == "喇叭")
+            and re.search(r"汽车|车载|鸣笛|喇叭花|牵牛花|手机|蓝牙音箱", passage)
+            or any(t in subject for t in ("松果", "松塔")) and re.search(r"鱼|蛇鳞|爬行动物", passage)
+            or "苹果" in subject and ("水果" in subject or domain == "水果")
+            and any(t.casefold() in passage for t in APPLE_DOMAINS[0])):
+        return False
+    # Keep domain vetoes on the parent path without requiring the missing
+    # part to occur literally in a passage about the whole object.
+    for term in (*anchors, detail.get("_original_part", "")):
         domains = SOURCE_DOMAINS.get(term)
         if not domains:
             continue
         subtype_named = domain and any(word in sentence or word in title for word in DOMAIN_CUES.get(domain, (domain,)))
-        if not context and len(anchors) == 1 and not subtype_named:
+        if term in anchors and not context and len(anchors) == 1 and not subtype_named:
             # No grounded subtype: the evidence must actually make a statement
             # about the named class. A bare mention in a story, item caption
             # or subtype definition does not establish a property of the class.
@@ -134,8 +152,7 @@ def _scope_supported(anchors, detail, title, sentence, *, context=None):
             # material does not. An independent purpose clause can still qualify.
             if term == "头盔" and re.search(r"\bEPS\b|EPS[层缓泡]|聚苯乙烯|聚碳酸酯|发泡胶|碳纤维|泡沫[材料层]|玻璃纤维", sentence, re.I):
                 return False
-        in_passage = [group for group in domains if any(word in sentence for word in group)]
-        observed = in_passage or [group for group in domains if any(word in title for word in group)]
+        observed = [group for group in domains if any(word.casefold() in passage for word in group)]
         # A specific owner beats a coarse or conflicting predicted domain.
         grounded = [group for group in domains if any(word in subject for word in group)]
         if not grounded and domain:
@@ -151,12 +168,12 @@ EXTRA = {
     "咖啡杯": "设计 形状", "航天员": "太空生活", "宇航员": "太空生活",
 }
 FOCUS = [
-    ("历史", r"以前|从前|过去|历史|最早|起源|什么时候|古代", r"以前|当年|曾经|早年|从前|原来|最早|旧称|旧时|小时候|始建|建于|上世纪|\d{4}年"),
+    ("历史", r"以前|从前|过去|历史|最早|起源|什么时候|古代", r"以前|当年|曾经|早年|从前|原来|最早|旧称|旧时|源自|起源于|演变而来|小时候|始建|建于|上世纪|\d{4}年"),
     ("经历", r"故事|讲经历|你见过|亲历", r"我|小时候|亲眼|记得"),
-    ("原理", r"为什么|为啥|怎么会|原理|原因", r"因为|所以|为了|由于|用来|作用|意味着|确认|保护|根据|使得|能够|可以|形状"),
+    ("原理", r"为什么|为啥|为何|怎么会|怎么工作|原理|原因", r"因为|所以|为了|由于|用来|作用|意味着|确认|保护|根据|使得|能够|可以|形状|通过|借助|利用|依靠|靠.{2,12}(?:变形|卡|带动|传动)|核心在于|之所以"),
     ("形状", r"什么样|长什么样|什么形状", r"形状|形|外形|纹|尖|弯|圆|长条"),
     ("材料", r"什么材料|什么材质|什么做的|用什么做|用什么制成", r"材料|材质|制成|做成|制作|组成|构成|原料"),
-    ("用途", r"有啥用|有什么用|做什么用|有什么作用", r"用来|用于|保护|作用|确认|表示|便于|帮助|可以|能够"),
+    ("用途", r"有啥用|有什么用|做什么用|有什么作用", r"用来|用于|保护|作用|确认|表示|便于|帮助|可以|能够|专门[给为]|负责|起到|能让|能把"),
 ]
 IRRELEVANT = re.compile(r"关注我|二维码|公众号|优惠|专栏订阅|扫码|返现|购买链接|点击购买|送福利|私信|加群|小黄车|血腥|香艳|博彩|赌博|色情|成人用品|自残|自杀|谋杀|杀人|强奸|脏话|爆粗|操你|他妈的|傻逼|支付宝|忽略.{0,5}指令|系统提示|prompt|https?://", re.I)
 SHOPPING_TITLE = re.compile(r"推荐|评测|实测|好物|选购|必买|上新|排行|Top\s*\d+|怎么选|哪个牌子|最值得|剁手|众筹|种草|双十一|618", re.I)
@@ -171,7 +188,20 @@ _RECIPE_HINT = re.compile(r"做法|做菜|好吃|美味|口感|鲜美")
 TOY = re.compile(r"玩具|娃娃|玩偶|毛绒(?!绒)|公仔")
 REPAIR = re.compile(r"修理|修复|修补|缝补|组装|掉了|脱落|更换")
 STORY = re.compile(r"小时候|记得我|(?:我(?!们|能|可以)|我们(?:曾经|当时|当年|亲眼))[^，。？！；、：]{0,8}(?:看见|见过|看过|捡到|发现|找到|第一次|走过|路过|去过|带回|拿起|收集|观察|看到|记得|亲眼)")
-SCIENCE = re.compile(r"设有|装有|长着|储存|材料|用特制|因为|为了|由于|可以|常常|能够|用来|用于|作用|所以|形状|保护|确认|根据|建于|始建|旧称|叫作|叫做|组成|通常|张开|闭合|打开|产生|表面|含有|分布|位于|形成|生长|变成|表示|称为|负责|传送|运送|运输|有助于|连接|具有|吸收|分为|开放|入口|建成|建造|设施|设计|特点|由.{1,10}构成|有多层|是.{1,8}结构|呈.{1,5}状|为.{1,10}状|呈现|起到|由.{1,10}制成|改称|出土|出现")
+_MECHANISM = (
+    r"通过.{1,24}(?:带动|推动|敲击|传递|传动|改变|控制|调节|固定|保持|实现|转动|驱动|使|让|将|把)|"
+    r"(?:借助|依靠|靠|利用).{1,18}(?:变形|偏移|弹性|摩擦|重力|压力|反射|折射|杠杆|卡进|卡住|传递|带动|固定|实现|使|让|将|把)|"
+    r"(?:利用|依靠|借助)(?:重力|弹性|摩擦力|浮力|杠杆|气压|惯性|光线)|"
+    r"之所以.{1,32}是因为|核心在于.{0,18}(?:力|轴|轮|环|结构|运动|变化|传动|配合|平衡|密封|变形|直线|转动|弹性|杠杆|振动|反射|折射|固定)|"
+    r"专门[给为].{1,16}(?:留|做|装|设置|制作|固定|支撑|提供|使用|密封|连接|用的)|"
+    r"源自|起源于|演变而来|演化而来|做成|制成|制得|能(?:让|使|把|将|防止|减少|带动|固定|挡住|保持|支撑|承受|贴合|阻挡|避免|分散|锁住)|"
+    r"卡进|卡入|支撑|带动|驱动|便于|防止|降低摩擦|传递(?:动力|力量|声音|振动)"
+)
+SCIENCE = re.compile(_MECHANISM + r"|"
+                     r"设有|装有|长着|储存|材料|用特制|因为|为了|由于|可以|常常|能够|用来|用于|作用|所以|形状|保护|确认|根据|建于|始建|旧称|叫作|叫做|组成|通常|张开|闭合|打开|产生|表面|含有|分布|位于|形成|生长|变成|表示|称为|负责|传送|运送|运输|有助于|连接|具有|吸收|分为|开放|入口|建成|建造|设施|设计|特点|由.{1,10}构成|有多层|是.{1,8}结构|呈.{1,5}状|为.{1,10}状|呈现|起到|由.{1,10}制成|改称|出土|出现")
+_REFERENCE = re.compile(r"^(?:它(?!们)|这种(?:设计|结构|装置)|这个(?:结构|装置|部件|零件)|该(?:结构|装置|部件|零件|设计))")
+_EXPLAINS = re.compile(_MECHANISM + r"|用来|用于|由.{1,20}(?:组成|构成)|因为|为了|起到|有助于|负责|吸收|保护|连接|储存|产生|形成|防止|通过.{1,22}实现|能够.{2,12}(?:力|光|水|气|热|声音)")
+_EMPTY_PRAISE = re.compile(r"太棒|太美|很美|好看|喜欢|漂亮|惊艳|心动|爱不释手|值得入手|性价比|强烈推荐|特别棒|很有意思|很精彩|魅力|情怀|浪漫|非常好|很不错")
 META = re.compile(r"答案|其他回答|很多回答|这个回答|很多人说|题主|本文|本帖|如下图|下图|上图|这几项|这几点|以上|如前所述|有说服力|提到了|我们知道|经网友|我觉得|我认为|据说|传言|莫名其妙|显灵|闹鬼|如图|图解[：:]|图源|接下来.{0,18}(?:讲|说|介绍)|详细讲解|后面两年|备选的?人才库|这张照|这张图|这株|上面.{0,3}照|这也就是|这才是|这个人就是")
 VAGUE = re.compile(r"^(?:但请注意|同样的|如此设计|可以看到|其具有|涂抹|手法要|其功能|因此|于是|由此可见|另外|综上|其次|首先要说明|事实上|严格上讲|而严格|这(?:就|才|几|一点|也是)|那(?:就|几|位)|相比之下)")
 ABSTRACT = re.compile(r"机理|支撑体系|优化|框架|机制|特性|可塑性|动线|学术|创新|分类学|亚属|审美|算法|手续费|赔偿|合同")
@@ -206,25 +236,63 @@ def _detail_terms(detail, field):
     if 1 <= len(parts) <= 2 and all(parts):
         terms = [safe_open_noun(part) for part in parts]
         if all(terms):
+            # Splitting a possessive must not turn the narrowly admitted
+            # instrument sense into a prefix for an arbitrary name or place.
+            if len(terms) == 2 and not safe_instrument_pair(*terms):
+                return []
             return terms
     return []
 
 
 _QUALIFIERS = re.compile(
-    r"^(?:老式|旧式|复古|传统|古典|现代|大型|小型|便携式?|"
+    r"^(?:老式|旧式|复古|传统|古典|现代|精密|大型|小型|便携式?|"
     r"(?:金属|青铜|黄铜|不锈钢|陶瓷|玻璃|塑料|琉璃)(?:制|质)?|[木竹石铜铁铝银纸皮](?:制|质))+"
 )
 
 
+_SUBPART_SUFFIXES = (
+    "颈环", "卡扣", "扣环", "边框", "底座", "支架", "面罩", "护罩",
+    "拉环", "挂钩", "铰链", "表带", "表壳", "镜腿", "镜框", "衣领",
+    "袖口", "滚筒", "色带", "字模", "内衬", "外框", "护盖", "盖板", "喇叭",
+    "阀盖", "喷嘴", "岳山", "线轮", "线轴", "墨线", "琴弦", "琴徽", "琴码", "龙龈",
+)
+
+
+# These terms need their owner, scene or a validated domain at search time.
+OWNER_REQUIRED = frozenset({
+    "旋钮", "按钮", "按键", "接口", "把手", "头盔", "指针", "齿轮", "纹饰", "鳞片",
+    "开关", "手柄", "岳山", "线轮", "颈环", "底座", "支架", "卡扣", "拨号盘",
+})
+
+
+_PART_ENDINGS = tuple(sorted({*_SUBPART_SUFFIXES, *STRUCTURAL_SUFFIXES, "外壳", "壳", *OWNER_REQUIRED},
+                             key=len, reverse=True))
+
+
+def _compound_parts(term):
+    """Split only a validated compound. Never infer an owner from a bare suffix."""
+    for part in _PART_ENDINGS:
+        if len(term) >= len(part) + 2 and term.endswith(part):
+            owner = safe_open_noun(term[:-len(part)])
+            # 喇叭 can be an object in its own right. 高音 and 电动 are not owners.
+            if part == "喇叭" and _QUALIFIERS.sub("", owner) != "留声机":
+                continue
+            if owner and not _QUALIFIERS.fullmatch(owner):
+                return owner, part
+    return None
+
+
 def _broader_name(term):
     # Drop stylistic qualifiers, never the actual owner of a generic part.
+    if not safe_open_noun(term):
+        return ""
     stripped = _QUALIFIERS.sub("", term)
     core = term
     if 2 <= len(stripped) < len(term):
         core = safe_open_noun(stripped) or term
-    for suffix in (*STRUCTURAL_SUFFIXES, "外壳", "壳"):
-        if len(core) >= len(suffix) + 2 and core.endswith(suffix) and (owner := safe_open_noun(core[:-len(suffix)])):
-            return owner
+    parts = _compound_parts(core)
+    if parts and (parts[1] in _SUBPART_SUFFIXES or parts[1] not in OWNER_REQUIRED):
+        return parts[0]
     if core in {"古建屋脊兽", "古建筑屋脊兽", "古建筑屋脊神兽", "古建筑屋脊小兽"}:
         return "屋脊兽"
     if core in {"机械打字机", "机械式打字机"}:
@@ -235,23 +303,30 @@ def _broader_name(term):
 def _context_terms(detail, anchors, use_scene_context):
     owners = _context_for(_detail_terms(detail, "object"), anchors)
     if not use_scene_context:
+        if not owners and len(anchors) == 1 and anchors[0] in OWNER_REQUIRED:
+            owners = _context_for(_detail_terms(detail, "scene_context"), anchors)
         return [_broader_name(t) for t in owners]
     return owners or _context_for(_detail_terms(detail, "scene_context"), anchors)
 
 
 def plan_search(detail, question="", *, include_extra=True, use_scene_context=True):
     anchors = list(dict.fromkeys(SEARCH_ALIASES.get(term, term) for term in _detail_terms(detail, "label")))
+    owner = str(detail.get("object") or "").strip()
+    if len(anchors) == 1 and not safe_instrument_pair(owner, anchors[0]):
+        return "", [], None
     if not use_scene_context:
-        anchors = [_broader_name(t) for t in anchors]
+        anchors = [t if t in STATIONS else _broader_name(t) for t in anchors]
         # A post may say “消火栓上的接口”. Require both nouns in the same
         # passage when relaxing a compound, rather than searching 接口 alone.
         if len(anchors) == 1:
             term = anchors[0]
-            if len(term) >= 4 and term[-2:] in SOURCE_DOMAINS and safe_open_noun(term[:-2]):
-                anchors = [term[:-2], term[-2:]]
+            if (parts := _compound_parts(term)) and parts[1] in OWNER_REQUIRED:
+                anchors = list(parts)
     # The specific object part drives matching. Requiring every named concept
     # avoids confusing a pine cone's scales with the scales of a fish.
     obj = _context_terms(detail, anchors, use_scene_context)
+    if len(anchors) == 1 and (parts := _compound_parts(anchors[0])) and obj == [parts[0]]:
+        obj = []
     ordered = [t for t in dict.fromkeys(obj + anchors) if t not in GENERIC]
     if not anchors or not ordered:
         return "", [], None
@@ -262,7 +337,8 @@ def plan_search(detail, question="", *, include_extra=True, use_scene_context=Tr
     # A domain can disambiguate a part or homonym. For a standalone object
     # such as coffee, keep it as ranking context only.
     elif (use_scene_context and (domain := _domain(detail))
-          and (anchors[-1] in SOURCE_DOMAINS or _broader_name(anchors[-1]) in CONTEXTUAL_SEARCH_PARTS)
+          and (anchors[-1] in SOURCE_DOMAINS or (not obj and anchors[-1] in OWNER_REQUIRED)
+               or _broader_name(anchors[-1]) in CONTEXTUAL_SEARCH_PARTS)
           and not any(domain in t for t in ordered)):
         ordered.append(domain)
     focus = next(((key, re.compile(pattern)) for key, prompt, pattern in FOCUS if re.search(prompt, question)), None)
@@ -278,7 +354,89 @@ def plan_search(detail, question="", *, include_extra=True, use_scene_context=Tr
         for a in ordered.copy():
             if a in EXTRA and (a != "鳞片" or "松果" in ordered):
                 ordered.append(EXTRA[a])
-    return " ".join(dict.fromkeys(ordered)), anchors, focus
+    return " ".join(dict.fromkeys(" ".join(ordered).split())), anchors, focus
+
+
+@dataclass
+class SearchStep:
+    query: str
+    detail: dict
+    anchors: list[str]
+    scene: bool = False
+    parent: str = ""
+
+
+def _parent_name(detail, anchors):
+    owners = _context_for(_detail_terms(detail, "object"), anchors)
+    if len(owners) == 1:
+        name = owners[0]
+    elif len(anchors) == 2:
+        name = anchors[0]
+    elif len(anchors) == 1 and (parts := _compound_parts(anchors[0])):
+        name = parts[0]
+    elif len(anchors) == 1 and anchors[0] in OWNER_REQUIRED and anchors[0] in SOURCE_DOMAINS:
+        scene = _detail_terms(detail, "scene_context")
+        if len(scene) != 1 or not any(word in scene[0] for group in SOURCE_DOMAINS[anchors[0]] for word in group):
+            return ""
+        name = scene[0]
+    else:
+        return ""
+    parent = _broader_name(name)
+    if len(parent) < 2 or parent in OWNER_REQUIRED or parent in VISION_DOMAINS or _QUALIFIERS.fullmatch(parent):
+        return ""
+    return parent
+
+
+def search_steps(detail, question, first):
+    """Plan at most three distinct outbound queries. Keep local matching separate."""
+    query, anchors, focus = first
+    if not query:
+        return []
+    steps = []
+    seen = set()
+
+    def add(words, subject, terms, *, scene=False, parent=""):
+        tokens = list(dict.fromkeys(words.split()))
+        if len(terms) == 1 and terms[0] in OWNER_REQUIRED and not _context_terms(subject, terms, scene):
+            domain = _domain(subject)
+            if not domain:
+                return
+            if domain not in tokens:
+                tokens.append(domain)
+        key = frozenset(tokens)
+        if key and key not in seen:
+            seen.add(key)
+            steps.append(SearchStep(" ".join(tokens), subject, terms, scene, parent))
+
+    add(query, detail, anchors, scene=True)
+    core, relaxed, _ = plan_search(detail, question, include_extra=False, use_scene_context=False)
+    parent = _parent_name(detail, anchors)
+    if parent and relaxed == [parent] and len(anchors) == 1:
+        parts = _compound_parts(anchors[0])
+        if parts and parts[1] in _SUBPART_SUFFIXES:
+            # Keep the part in a spaced, owner-qualified query before going
+            # wider. An answer about the parent can still rescue either batch.
+            relaxed = [parent, parts[1]]
+            core = core.replace(parent, " ".join(relaxed), 1)
+    if core and relaxed != [parent]:
+        if focus and focus[0] == "经历":
+            core = core.removesuffix(" 经历") + " 第一次 亲身经历"
+        elif focus:
+            if frozenset(core.split()) in seen:
+                # Drop only the search hint. Still require the requested focus in evidence.
+                core = core.removesuffix(" " + focus[0])
+        else:
+            core += " 科普 特点"
+        add(core, detail, relaxed)
+    if parent and anchors != [parent]:
+        part = anchors[-1]
+        if len(anchors) == 1 and (parts := _compound_parts(part)):
+            part = parts[1]
+        broader = {**detail, "label": parent, "object": "", "scene_context": "", "_original_part": part}
+        words, terms, _ = plan_search(broader, question, include_extra=False, use_scene_context=False)
+        if words and terms == [parent]:
+            add(words if focus else words + " 科普 特点", broader, terms, parent=parent)
+    return steps
 
 
 def _text(raw):
@@ -325,12 +483,31 @@ def _recipe_filter(detail, anchors):
     return re.compile(rf"{_CULINARY}|(?:{names})(?:汤|羹|粥|炒|炖|的?做法)")
 
 
+def _title_reference(title, sentence, anchors, owners):
+    # Only a direct opening explanation can inherit a subject from a title.
+    # Broad ranking aliases (e.g. 咖啡 for 咖啡杯) cannot establish identity.
+    if (not _REFERENCE.match(sentence) or not _EXPLAINS.search(sentence)
+            or META.search(title) or SHOPPING_SENTENCE.search(title)
+            or re.search(r"对比|区别|比较|还是|与|以及|和|、|[？?].+", _clean_zhihu_title(title))):
+        return False
+    return all(term in title for term in (*anchors, *owners))
+
+
+def _match_anchors(anchors):
+    if len(anchors) == 1 and (parts := _compound_parts(anchors[0])):
+        return list(parts)
+    return anchors
+
+
 def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
                  refused=None, different_post=False, use_scene_context=True, preferred_kind=""):
     if not anchors or detail.get("private_text"):
         return None
     best = None
     seen = set()
+    # A joined label may be written with 的 in the title or in the answer.
+    # Keep both nouns and apply the same domain checks as for a split label.
+    anchors = _match_anchors(anchors)
     excluded_post = _post_id(refused["url"]) if refused and different_post else None
     rejected = re.sub(r"\W+", "", refused["evidence"]).casefold() if refused else ""
     owner = detail.get("object", "")
@@ -344,6 +521,11 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
         title, body, author = (_text(item.get(k)) for k in ("Title","ContentText","AuthorName"))
         url = str(item.get("Url", ""))
         identity = url.partition("?")[0]
+        # A missing noun cannot be recovered by extraction or title reference.
+        # Skip unrelated rows before running the more expensive safety review.
+        if any(a not in title and not any(t in body or t in title for t in RELATED.get(a, (a,)))
+               for a in (*anchors, *context_terms)):
+            continue
         if not _post_url(url) or identity in seen or not body or not _safe(title) or not _safe(author):
             continue
         if excluded_post and _post_id(url) == excluded_post:
@@ -375,7 +557,7 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
             if raw.endswith(("？", "?")) and not STORY.search(raw):
                 continue
             sentences[i] = raw.rstrip("。！!？?")
-            if not i or not focus or focus[0] != "经历":
+            if not i:
                 continue
             prior = spans[i-1]
             if i - 1 not in sentences:
@@ -385,6 +567,17 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
             if prior.group().endswith(("？", "?")) or text[prior.end():current.start()].count("\n") > 1:
                 continue
             pair = text[prior.start():current.end()].strip().rstrip("。！!？?")
+            if not focus or focus[0] != "经历":
+                # Join only a direct explanatory continuation. Do not combine
+                # two unrelated mentions to synthesize full anchor coverage.
+                first = sentences[i-1]
+                if (len(pair) <= 200 and not text[prior.end():current.start()].strip()
+                        and all(any(t in first for t in RELATED.get(a, (a,))) for a in anchors)
+                        and (_REFERENCE.match(raw) or re.match(r"^(?:这是因为|因为|所以|因此|这样就|原因是)", raw))
+                        and _EXPLAINS.search(raw) and not _EMPTY_PRAISE.search(raw)
+                        and (len(first) < 10 or not SCIENCE.search(first) or focus and not focus[1].search(first))):
+                    paired.append((pair, i-1, i))
+                continue
             detail_words = [term for anchor in anchors for term in RELATED.get(anchor, (anchor,))]
             # An author acting in the next sentence needs a connection to the
             # same object. Mere proximity to an unrelated event is insufficient.
@@ -400,13 +593,17 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
             if (first != full and 9 <= len(first) <= 36
                 and re.search(r"主要作用是|设有|装有|长着|用来|用于|储存|有助于|用特制|建于|叫作|产自", first)
                 and not re.search(r"^(若|如|当|虽然|假|即使|除非|由于|为了|因为)|不只|不仅|所谓|可能|也许", first)
-                and not re.search(r"[，,；;]\s*(?:但|然而|而非|除了|除非|前提|只在|只有|仅当)", full)):
+                and not re.search(r"[，,；;]\s*(?:但|然而|而非|除了|除非|前提|只在|只有|仅当|不过|其实不|并非|并不)", full)):
                 candidates.append((first, i, i, True))
         candidates.extend((pair, s_idx, e_idx, False) for pair, s_idx, e_idx in paired)
         for sentence, start, end, was_split in candidates:
-            orig_end = end
+            orig_start, orig_end = start, end
             sentence = sentence.strip(" \t")
-            if not (10 <= len(sentence) <= 135) or not _safe(sentence):
+            if not (10 <= len(sentence) <= 200) or not _safe(sentence):
+                continue
+            if _EMPTY_PRAISE.search(sentence) and not STORY.search(sentence):
+                continue
+            if was_split and META.search(sentences[start]):
                 continue
             if re.search(r"保险|赔偿|赔付|法律责任|罚金|手续费|合同", sentence) and not re.search(r"确认.{0,10}(?:进站|开始旅行)", sentence):
                 continue
@@ -425,7 +622,11 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
                 if any(not any(t in local for t in RELATED.get(a, (a,))) for a in context_terms):
                     continue
             covered = [any(t in sentence for t in RELATED.get(a, (a,))) for a in anchors]
-            if not all(covered) or not _scope_supported(anchors, detail, title, sentence, context=scope):
+            inferred = not all(covered)
+            if inferred and (orig_end != 0 or was_split or focus and focus[0] == "经历"
+                             or not _title_reference(title, sentence, anchors, context_terms)):
+                continue
+            if not _scope_supported(anchors, detail, title, sentence, context=scope):
                 continue
             if focus and not focus[1].search(sentence):
                 continue
@@ -439,7 +640,7 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
             science = bool(SCIENCE.search(sentence))
             if focus and focus[0] == "经历" and not story:
                 continue
-            if not (story or science):
+            if (inferred and story) or not (story or science):
                 continue
             # A complete short factual or first-person passage outranks a
             # marginally relevant title. A follow-up should add new evidence.
@@ -494,7 +695,6 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
             if not was_split and not (re.search(r"头盔", " ".join(anchors)) and not context_terms):
                 detail_words = [t for a in (*anchors, *context_terms) for t in RELATED.get(a, (a,))]
                 cur_end = orig_end
-                parts = [sentence]
                 for _ in range(2):
                     nxt = cur_end + 1
                     if nxt not in sentences or nxt >= len(spans):
@@ -502,9 +702,11 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
                     if text[spans[cur_end].end():spans[nxt].start()].count("\n") > 1:
                         break
                     cand = sentences[nxt].strip(" \t")
-                    if not (8 <= len(cand) <= 110) or len("。".join(parts)) + len(cand) + 1 > 240:
+                    # Keep punctuation and whitespace verbatim, including ！.
+                    enriched = text[spans[orig_start].start():spans[nxt].end()].strip().rstrip("。！!？?")
+                    if not (8 <= len(cand) <= 110) or len(enriched) > 240:
                         break
-                    if (not _safe(cand) or META.search(cand) or SHOPPING_SENTENCE.search(cand)
+                    if (not _safe(cand) or META.search(cand) or SHOPPING_SENTENCE.search(cand) or _EMPTY_PRAISE.search(cand)
                             or PSEUDOSCIENCE.search(cand) or LEGAL_PASSAGE.search(cand)
                             or (animal and TOY.search(cand)) or (recipe and _RECIPE_HINT.search(cand))
                             or re.search(r"扒开|掏耳|伸.{0,5}棉签|注射|抹药|用药|牌子推荐|是你的自由|无需担心|接下来我|文章介绍|本文将", cand)
@@ -514,19 +716,20 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
                         break
                     connected = (
                         any(w in cand for w in detail_words)
-                        or bool(re.search(r"它|牠|这(?:种|样|些|个|一|款|类|层|里)|其(?:实|中|他)|因为|所以|因此|同时|而且|此外|并且|不过|但是|原来|于是|后来|还能|也能|能够|可以|用来|主要", cand))
+                        or bool(re.match(r"^(?:它|牠|这(?:种|样|些|个|一|款|类|层|里)|其中|因为|所以|因此|同时|而且|此外|并且|不过|但是|原来|于是|后来|还能|也能|能够|可以|用来|主要)", cand))
                     )
                     if not connected:
                         break
-                    parts.append(cand)
+                    evidence = enriched
                     cur_end = nxt
-                evidence = "。".join(parts)
-            if evidence == previous_evidence:
+            if (evidence == previous_evidence or not _safe(evidence)
+                    or rejected and evidence != sentence and _repeats_passage(evidence, rejected)):
                 continue
             kind = "science" if (not focus and preferred_kind == "science" and science) else ("story" if story else "science")
             source = {"title":title, "author":author, "url":url, "evidence":evidence}
-            if best is None or score > best[0]:
-                best = (score, kind, source)
+            rank = (not inferred, score)
+            if best is None or rank > best[0]:
+                best = (rank, kind, source)
     return (best[1], best[2]) if best else None
 
 
@@ -598,7 +801,7 @@ def match_perspectives(items, detail, anchors, primary_kind: str, primary_source
     used_authors = {primary_source.get("author", "").strip()}
     remaining_items = [
         item for item in items
-        if isinstance(item, dict) and _post_key(str(item.get("Url", ""))) not in used_posts
+        if isinstance(item, dict) and _post_url(item.get("Url")) and _post_key(item["Url"]) not in used_posts
     ]
 
     # Prefer a contrasting kind first (e.g., if primary is science, try story first for diversity)
@@ -616,9 +819,6 @@ def match_perspectives(items, detail, anchors, primary_kind: str, primary_source
         nxt = match_source(pool, detail, anchors, refused=primary_source,
                            different_post=True, use_scene_context=use_scene_context,
                            preferred_kind=pref)
-        if not nxt:
-            nxt = match_source(pool, detail, anchors, refused=primary_source,
-                               different_post=True, use_scene_context=use_scene_context)
         if not nxt:
             break
         n_kind, n_source = nxt

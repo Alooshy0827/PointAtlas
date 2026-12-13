@@ -6,16 +6,22 @@ import re
 
 from ..explore_timing import timed
 from .content_safety import check_text
-from .object_detail import unsafe_lookup_text
-from .source_match import extract_zhihu_question, match_perspectives, match_source, plan_search
+from .object_detail import safe_instrument_pair, unsafe_lookup_text
+from .source_match import (
+    _context_terms, _detail_terms, _domain, _match_anchors, extract_zhihu_question, match_perspectives,
+    match_source, plan_search, search_steps,
+)
 from .zhida_narrator import (
     ZhidaInsufficient,
     ZhidaUnavailable,
+    _safe_input,
     article_context,
     narrate,
     narrate_followup_qwen,
+    narrate_third_party_fallback,
     photo_attribution,
     qwen_followup_available,
+    third_party_fallback_available,
 )
 from .zhihu_search import search_posts, SearchUnavailable
 
@@ -24,7 +30,7 @@ def _observation(status, text, query=""):
     return {"status": status, "kind": "observation", "text": text, "query": query, "source": None, "narration": "none"}
 
 
-_ASK_SOURCE = re.compile(r"出处|谁写的|谁说的|哪个帖|原文|哪篇|谁的回答|哪位作者|(?:刚才那段|这段|这句话|这个说法|这个故事|这些知识|你说的)(?:话|故事|知识)?(?:是)?从哪(?:儿|里)?来|^(?:来源|从哪(?:儿|里)?来)[啊呢呀吗？?。 ]*$")
+_ASK_SOURCE = re.compile(r"出处|谁写的|谁说的|哪个帖|哪位答主|谁是作者|来源是|出自哪|原文|哪篇|谁的回答|哪位作者|(?:刚才那段|这段|这句话|这个说法|这个故事|这些知识|你说的)(?:话|故事|知识)?(?:是)?从哪(?:儿|里)?来|^(?:来源|从哪(?:儿|里)?来)[啊呢呀吗？?。 ]*$")
 _ASK_MORE = re.compile(r"再(?:说|讲)(?:一[点些]|一个)|继续|还有|然后呢|多(?:讲|说)?一点")
 
 
@@ -76,6 +82,40 @@ async def _narrate_source(kind, source, label, query, question, previous_text, o
             "query": query, "narration": narration}
 
 
+def _matching_levels(steps):
+    seen = set()
+    for candidate in steps:
+        anchors = _match_anchors(candidate.anchors)
+        context = _context_terms(candidate.detail, anchors, candidate.scene)
+        key = (tuple(anchors), tuple(context), candidate.parent)
+        if key not in seen:
+            seen.add(key)
+            yield candidate
+
+
+def _attach_perspectives(out, items, candidate, kind, source):
+    perspectives = match_perspectives(items, candidate.detail, candidate.anchors, kind, source,
+                                      limit=3, use_scene_context=candidate.scene)
+    if perspectives:
+        out["perspectives"] = perspectives
+    accepted = {p["url"] for p in perspectives}
+    title = extract_zhihu_question([i for i in items if i.get("Url") in accepted], source)
+    if title:
+        out["zhihu_question"] = title
+
+
+def _fallback_safe(detail, question, context, photo_context):
+    if detail.get("domain") and not _domain(detail):
+        return False
+    for field in ("label", "object", "scene_context", "sub_detail"):
+        value = detail.get(field)
+        if value and (not _detail_terms(detail, field) or not _safe_input(value)):
+            return False
+    if not safe_instrument_pair(detail["label"], detail.get("sub_detail")):
+        return False
+    return all(not unsafe_lookup_text(t) and _safe_input(t) for t in (question, context, photo_context) if t)
+
+
 async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
                          preferred_kind: str = "", photo_context: str = "") -> dict:
     preferred_kind = preferred_kind or detail.get("preferred_kind", "")
@@ -90,14 +130,22 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
     previous = detail.get("previous_explanation") or {}
     previous_source = previous.get("source") or {}
     if question and _ASK_SOURCE.search(question):
+        if previous.get("narration") == "third_party_ai" and not previous_source:
+            return {"status": "fallback", "kind": "companion", "source": None,
+                    "query": previous.get("query", ""), "narration": "third_party_ai",
+                    "source_inquiry": True,
+                    "text": "刚才那段是看山小百科的第三方 AI 补充。我没找到能引用的知乎原文。"
+                            "你可以点「去知乎发问」，邀请知乎答主来写！"}
         if previous_source:
             author = previous_source["author"]
             return {**previous, "narration": "attribution",
                     "text": f"这一段来自知乎作者{author}。你可以打开下方的原文，找到这句话的出处。"}
         return _observation("no_match", "刚才还没有找到能解释这里的帖子。")
 
-    query, anchors, focus = plan_search(detail, question)
-    if not query:
+    first = plan_search(detail, question)
+    query, _, focus = first
+    steps = search_steps(detail, question, first)
+    if not steps:
         return _observation("no_match", "只凭这个细节，我还找不到合适的帖子。你可以指指旁边。")
 
     previous_text = previous.get("text", "")
@@ -129,66 +177,76 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
             if refusal.args and refusal.args != ("evidence_insufficient",):
                 return _observation("no_match", "这段原文还不足以回答这个问题。你可以换个问法，或指另一处。", query)
     old_passage = previous_source.get("evidence", "") if question else ""
-    # A second narration may reuse the first search batch. Each pass can call
-    # Zhida at most once, irrespective of how many qualifying posts it contains.
-    match = None
     refused = None
-    use_scene = True
-    for attempt in range(2):
-        if attempt and match is None:
-            use_scene = False
-            core, anchors, focus = plan_search(detail, question, include_extra=False, use_scene_context=False)
-            if not core or (focus and focus[0] != "经历" and core == query):
-                break
-            if focus and focus[0] == "经历":
-                core = core.removesuffix(" 经历")
-                intent = "第一次 亲身经历"
-            elif focus:
-                intent = ""
-            else:
-                intent = "原理 科普" if old_passage and not question else "科普 特点"
-            query = " ".join(dict.fromkeys((core + " " + intent).split()))
-        if match is None:
-            await _progress(on_progress, "searching", {"query": query})
-            try:
-                with timed("search"):
-                    items = await search_posts(query)
-            except SearchUnavailable:
-                return _observation("unavailable", "我暂时连不上知乎。过一会儿可以再试一次。", query)
-            match = match_source(items, detail, anchors, focus, old_passage,
-                                 refused=refused, use_scene_context=use_scene,
-                                 preferred_kind=preferred_kind)
-        if not match:
-            continue
-        kind, source = match
+    for step in steps:
+        query = step.query
+        if refused and not question and not step.parent and query.endswith(" 科普 特点"):
+            query = query.removesuffix(" 科普 特点") + " 原理 科普"
+        await _progress(on_progress, "searching", {"query": query})
         try:
-            out = await _narrate_source(kind, source, label, query, question, previous_text, on_progress,
-                                        persona_style=persona_style, emotion=emotion,
-                                        live_capture=live_capture)
-            if out.get("status") == "matched":
-                persps = match_perspectives(items, detail, anchors, kind, source,
-                                            limit=3, use_scene_context=use_scene)
-                if persps:
-                    out["perspectives"] = persps
-                # Never borrow a question from a rejected, off-topic search hit.
-                accepted = {p["url"] for p in persps}
-                zq = extract_zhihu_question([i for i in items if i.get("Url") in accepted], source)
-                if zq:
-                    out["zhihu_question"] = zq
-            return out
-        except ZhidaInsufficient as refusal:
-            # The narrator also uses this exception for privacy and attribution
-            # failures. An unspecified refusal can only retry a factual passage.
-            insufficient = refusal.args == ("evidence_insufficient",) or (not refusal.args and kind == "science")
-            if question or attempt or not insufficient:
-                return _observation("no_match", "这段原文还不足以回答这个问题。你可以换个问法，或指另一处。", query)
-            old_passage = source["evidence"]
-            match = None
-            if refusal.args == ("evidence_insufficient",):
-                refused = source
-                match = match_source(items, detail, anchors, focus, refused=source,
-                                     different_post=True, use_scene_context=use_scene,
-                                     preferred_kind=preferred_kind)
+            with timed("search"):
+                items = await search_posts(query)
+        except SearchUnavailable:
+            return _observation("unavailable", "我暂时连不上知乎。过一会儿可以再试一次。", query)
+        if not items:
+            continue
+
+        # Reuse this batch before paying for another query. Exact detail always
+        # outranks relaxed detail, which outranks a clearly labelled parent.
+        same_batch_refusal = False
+        for candidate in _matching_levels(steps):
+            while True:
+                match = match_source(items, candidate.detail, candidate.anchors, focus, old_passage,
+                                     refused=refused, different_post=same_batch_refusal,
+                                     use_scene_context=candidate.scene, preferred_kind=preferred_kind)
+                if not match:
+                    break
+                kind, source = match
+                try:
+                    out = await _narrate_source(
+                        kind, source, candidate.parent or label, query, question, previous_text, on_progress,
+                        persona_style=persona_style, emotion=emotion, live_capture=live_capture,
+                    )
+                except ZhidaInsufficient as refusal:
+                    # Only factual shortages permit another try. Privacy, photo
+                    # scope, attribution and unknown refusals are terminal.
+                    retry = refusal.args == ("evidence_insufficient",)
+                    legacy = not refusal.args and kind == "science" and not question
+                    if refused or not (retry or legacy):
+                        return _observation("no_match", "这段原文还不足以回答这个问题。你可以换个问法，或指另一处。", query)
+                    refused = source
+                    same_batch_refusal = True
+                    if legacy:
+                        break
+                    continue
+                if out["status"] == "matched":
+                    if candidate.parent:
+                        out["text"] = (f"知乎里专门讲{label}的内容不多，不过关于它所在的{candidate.parent}，"
+                                       + out["text"])
+                    _attach_perspectives(out, items, candidate, kind, source)
+                return out
+
+    # A narrator rejecting a passage does not prove there is no Zhihu connection.
+    # Never send a prior Zhihu excerpt or the wider photo transcript to a fallback.
+    context = previous.get("text", "") if question and previous.get("narration") == "third_party_ai" else ""
+    if (not previous_source and not refused and _fallback_safe(detail, question, context, photo_context)
+            and third_party_fallback_available()):
+        await _progress(on_progress, "fallback", {"detail": label})
+        try:
+            with timed("narration"):
+                fb = await narrate_third_party_fallback(
+                    label=label, object_name=detail.get("object") or "", domain=_domain(detail),
+                    scene_context=detail.get("scene_context") or "", sub_detail=detail.get("sub_detail") or "",
+                    question=question, previous_text=context, persona_style=persona_style,
+                    emotion=emotion, live_capture=live_capture,
+                )
+            return {"status": "fallback", "kind": "companion", "text": fb["text"],
+                    "guide": fb.get("guide", ""), "followups": fb.get("followups", []),
+                    "query": query, "source": None, "narration": "third_party_ai"}
+        except Exception:
+            # Fail closed at the optional provider boundary. Never log gateway
+            # details. asyncio.CancelledError still propagates on point changes.
+            pass
     return _observation("no_match", "我找到的帖子还不足以解释你问的这一处。我们换个细节看看吧。", query)
 
 
