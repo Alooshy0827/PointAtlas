@@ -1255,8 +1255,46 @@ img.media:not([src]) { visibility: hidden; }
   50% { transform: scale(1.18); opacity: .35; }
 }
 
-/* 4. 知乎冷知识猜猜看互动卡片 */
-.quiz-bar { margin-top: 8px; display: flex; align-items: center; gap: 8px; }
+/* 4. 知乎冷知识猜猜看 & 去知乎发问好奇卡 */
+.quiz-bar { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.pill.small.zhihu-ask-trigger {
+  display: inline-flex; align-items: center; gap: 5px;
+  background: var(--sheet-soft); border: var(--line-soft); color: var(--ink-soft);
+}
+.pill.small.zhihu-ask-trigger::before {
+  content: "知"; width: 15px; height: 15px; border-radius: 4px; flex: none;
+  background: var(--blue); color: var(--sheet);
+  font: 700 10px/15px var(--body); text-align: center;
+}
+.pill.small.zhihu-ask-trigger[data-highlight="true"] {
+  background: var(--mark); border: var(--line); color: var(--ink); font-weight: 600;
+}
+.zhihu-ask-card {
+  margin-top: 10px; padding: 11px 12px;
+  background: var(--sheet-soft); border: var(--line); border-radius: var(--radius);
+  box-shadow: 2px 2px 0 rgba(28, 27, 25, 0.08);
+  display: flex; flex-direction: column; gap: 7px;
+}
+.zhihu-ask-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.zhihu-ask-title {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 13px; font-weight: 700; color: var(--ink);
+}
+.zhihu-ask-title i {
+  font-style: normal; width: 18px; height: 18px; border-radius: 5px;
+  background: var(--blue); color: var(--sheet);
+  display: inline-grid; place-items: center; font-size: 11px; font-weight: 700;
+}
+.zhihu-ask-note { margin: 0; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
+.zhihu-ask-draft {
+  width: 100%; resize: vertical; min-height: 68px; padding: 8px 10px;
+  background: var(--sheet); border: var(--line-soft); border-radius: 10px;
+  font: 13px/1.55 var(--body); color: var(--ink); outline: none;
+  user-select: text; -webkit-user-select: text;
+}
+.zhihu-ask-draft:focus { border-color: var(--ink); }
+.zhihu-ask-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.zhihu-open-link { text-decoration: none; display: inline-flex; align-items: center; }
 .pill.small.quiz-trigger {
   display: inline-flex; align-items: center; gap: 5px;
   background: var(--sheet); border: var(--line); color: var(--ink); font-weight: 600;

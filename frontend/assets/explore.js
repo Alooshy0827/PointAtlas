@@ -404,6 +404,7 @@
     let loadingQuiz = false;
     let lastZhihuQuestion = "";
     let lastSourceAuthor = "";
+    let lastChildQuestion = "";
     let memoryWelcome = "";
     let memoryEpoch = 0;
     let zoomed = false;
@@ -1835,14 +1836,19 @@
       switchingPerspective = false;
       const qBar = el("quiz-bar");
       const qTrig = el("quiz-trigger");
+      const askTrig = el("ask-zhihu-trigger");
+      const askCard = el("zhihu-ask-card");
       if (qBar) qBar.hidden = true;
       if (qTrig) { qTrig.hidden = false; qTrig.disabled = false; qTrig.textContent = "考考我 · 猜猜看"; }
+      if (askTrig) { askTrig.hidden = false; askTrig.textContent = "去知乎发问"; askTrig.setAttribute("data-highlight", "false"); }
+      if (askCard) askCard.hidden = true;
       const qCard = el("quiz-card");
       if (qCard) { qCard.replaceChildren(); qCard.hidden = true; }
       activeQuiz = null;
       loadingQuiz = false;
       lastZhihuQuestion = "";
       lastSourceAuthor = "";
+      lastChildQuestion = "";
       responseText = "";
       responseGuide = "";
       responseSelection = null;
@@ -2910,6 +2916,7 @@
       const source = showSources(data);
       lastZhihuQuestion = data.zhihu_question || "";
       lastSourceAuthor = source?.author || "";
+      if (questionText && String(questionText).trim()) lastChildQuestion = String(questionText).trim();
       renderZhihuQuestion(lastZhihuQuestion);
       renderPerspectives(Array.isArray(data.perspectives) ? data.perspectives : []);
       if (data.status === "ok" && responseText.trim()) buildReply(responseText);   // 正文按句拆开并挂上 ①②③
@@ -2955,6 +2962,10 @@
           : [data.mode === "story" ? "它有什么用？" : "有人讲过它的故事吗？"];
         for (const item of followups) addOption(item, item);
         if (source) addQuizButton();
+      } else if (data.status === "no_match") {
+        setMood("curious");
+        setWhisper("换个角度拍拍全身，或把这个问题带去知乎问问大家～", 3000);
+        showZhihuAskOnly();
       } else if (data.status === "unavailable") {
         setMood("error");
         setWhisper("知乎暂时连不上啦…", 2600);
@@ -3582,10 +3593,21 @@
     function addQuizButton() {
       const qBar = el("quiz-bar");
       const qTrig = el("quiz-trigger");
+      const askTrig = el("ask-zhihu-trigger");
       if (qBar) qBar.hidden = false;
       if (qTrig) { qTrig.hidden = false; qTrig.disabled = false; qTrig.textContent = "考考我 · 猜猜看"; }
+      if (askTrig) { askTrig.hidden = false; askTrig.textContent = "去知乎发问"; askTrig.setAttribute("data-highlight", "false"); }
+    }
+    function showZhihuAskOnly() {
+      const qBar = el("quiz-bar");
+      const qTrig = el("quiz-trigger");
+      const askTrig = el("ask-zhihu-trigger");
+      if (qBar) qBar.hidden = false;
+      if (qTrig) qTrig.hidden = true;
+      if (askTrig) { askTrig.hidden = false; askTrig.textContent = "还没人写过？去知乎发问"; askTrig.setAttribute("data-highlight", "true"); }
     }
     el("quiz-trigger")?.addEventListener("click", () => openQuiz(el("quiz-trigger")));
+    el("ask-zhihu-trigger")?.addEventListener("click", () => openZhihuAskCard());
 
     async function openQuiz(triggerBtn) {
       if (!responseSelection || loadingQuiz) return;
@@ -3794,14 +3816,56 @@
       }
     }
 
-    function exportZhihuCuriosityCard() {
+    function buildZhihuAskDraft() {
+      const label = currentLabel || notes[0]?.detail || "这个新奇物品";
+      if (lastChildQuestion) {
+        return "和孩子一起观察「" + label + "」时，孩子很好奇：" + lastChildQuestion + " 各位知乎答主能用孩子听得懂的方式讲讲吗？ #指间万象";
+      }
+      if (lastZhihuQuestion) {
+        return "和孩子在现实里拍到了「" + label + "」，刚听完知乎答主" + (lastSourceAuthor ? (" @" + lastSourceAuthor) : "") + "的分享，关于「" + lastZhihuQuestion + "」大家还有哪些有趣的故事或冷知识？ #指间万象";
+      }
+      return "和孩子一起拍到了「" + label + "」，它背后有什么有趣的故事或设计原理？求知乎上的行家和亲历者讲给孩子听！ #指间万象";
+    }
+
+    function openZhihuAskCard(fromSettings = false) {
       const label = currentLabel || notes[0]?.detail || "";
       if (!label) return;
-      const askDraft = lastZhihuQuestion || ("拍到了「" + label + "」，它背后有什么好玩的故事或设计原理？");
-      const copyText = "#指间万象# " + askDraft + (lastSourceAuthor ? ("（已听过知乎答主 @" + lastSourceAuthor + " 的分享，还想听听更多视角！）") : "");
-      if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-        navigator.clipboard.writeText(copyText).catch(() => {});
+      const card = el("zhihu-ask-card");
+      const draft = el("zhihu-ask-draft");
+      const copyBtn = el("zhihu-copy-btn");
+      if (!card || !draft) return;
+      if (fromSettings) {
+        setMemoryOpen(false);
+        showSheet();
+        card.hidden = false;
+      } else {
+        card.hidden = !card.hidden;
       }
+      if (!card.hidden) {
+        draft.value = buildZhihuAskDraft();
+        if (copyBtn) copyBtn.textContent = "复制文案";
+      }
+    }
+
+    function copyZhihuAskDraft() {
+      const draft = el("zhihu-ask-draft");
+      const copyBtn = el("zhihu-copy-btn");
+      const text = (draft?.value || buildZhihuAskDraft()).trim();
+      if (!text) return;
+      if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        navigator.clipboard.writeText(text).catch(() => {});
+      }
+      if (copyBtn) {
+        copyBtn.textContent = "已复制 ✓";
+        later(() => { if (copyBtn) copyBtn.textContent = "复制文案"; }, 2200);
+      }
+      toast("提问文案已复制，点「去知乎提问」即可粘贴发布！");
+    }
+
+    function downloadZhihuCuriosityImage() {
+      const label = currentLabel || notes[0]?.detail || "";
+      if (!label) return;
+      const draftText = (el("zhihu-ask-draft")?.value || buildZhihuAskDraft()).trim();
       try {
         const c = document.createElement("canvas");
         if (!c || typeof c.getContext !== "function") throw new Error("no canvas");
@@ -3843,15 +3907,15 @@
         ctx.font = "bold 44px sans-serif";
         ctx.fillText("我发现了：" + label, 56, 748);
         ctx.fillStyle = "#3c3a35";
-        ctx.font = "28px sans-serif";
-        const line1 = askDraft.slice(0, 26);
-        const line2 = askDraft.slice(26, 54);
-        ctx.fillText(line1, 56, 812);
-        if (line2) ctx.fillText(line2, 56, 854);
+        ctx.font = "26px sans-serif";
+        for (let row = 0; row < 3; row += 1) {
+          const slice = draftText.slice(row * 27, (row + 1) * 27);
+          if (slice) ctx.fillText(slice, 56, 808 + row * 40);
+        }
         ctx.fillStyle = "#6f6b62";
         ctx.font = "22px sans-serif";
-        ctx.fillText("带着真实世界的好奇心，去知乎听更多人的答案", 56, 940);
-        if (lastSourceAuthor) ctx.fillText("已联动知乎答主：@" + lastSourceAuthor, 56, 982);
+        ctx.fillText("带着真实世界的好奇心，去知乎听更多人的答案", 56, 956);
+        if (lastSourceAuthor) ctx.fillText("已联动知乎答主：@" + lastSourceAuthor, 56, 994);
         const kanshanImg = el("kanshan");
         if (kanshanImg && kanshanImg.naturalWidth) {
           ctx.drawImage(kanshanImg, 700, 910, 140, 170);
@@ -3860,12 +3924,18 @@
         link.href = c.toDataURL("image/png");
         link.download = "指间万象-知乎好奇卡-" + label + ".png";
         link.click();
-        toast("知乎好奇卡已导出，提问文案也已复制，可直接去知乎发问！");
+        toast("知乎好奇配图已保存，发提问或想法时可直接配图！");
       } catch {
-        toast("提问文案已复制，可以直接去知乎发问或发想法！");
+        toast("当前浏览器暂不支持导出配图，可以直接复制文案去知乎发问。");
       }
     }
-    el("share-zhihu")?.addEventListener("click", exportZhihuCuriosityCard);
+    el("share-zhihu")?.addEventListener("click", () => openZhihuAskCard(true));
+    el("zhihu-ask-close")?.addEventListener("click", () => {
+      const card = el("zhihu-ask-card");
+      if (card) card.hidden = true;
+    });
+    el("zhihu-copy-btn")?.addEventListener("click", copyZhihuAskDraft);
+    el("zhihu-download-btn")?.addEventListener("click", downloadZhihuCuriosityImage);
 
     async function loadHotInspirations() {
       const wrap = el("hot-sparks");

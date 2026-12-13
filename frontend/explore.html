@@ -113,8 +113,22 @@
               </div>
               <div class="quiz-bar" id="quiz-bar" hidden>
                 <button type="button" class="pill small quiz-trigger" id="quiz-trigger">考考我 · 猜猜看</button>
+                <button type="button" class="pill small zhihu-ask-trigger" id="ask-zhihu-trigger">去知乎发问</button>
               </div>
               <section class="quiz-card" id="quiz-card" hidden aria-label="知乎冷知识猜猜看"></section>
+              <section class="zhihu-ask-card" id="zhihu-ask-card" hidden aria-label="生成知乎提问好奇卡">
+                <div class="zhihu-ask-head">
+                  <span class="zhihu-ask-title"><i>知</i> 带去知乎社区问问大家</span>
+                  <button type="button" class="pill small" id="zhihu-ask-close">收起</button>
+                </div>
+                <p class="zhihu-ask-note">由家长确认后发布到知乎，不自动公开发帖，守护孩子隐私。</p>
+                <textarea class="zhihu-ask-draft" id="zhihu-ask-draft" rows="3" maxlength="240" aria-label="知乎提问文案预览"></textarea>
+                <div class="zhihu-ask-actions">
+                  <button type="button" class="pill small" id="zhihu-copy-btn">复制文案</button>
+                  <button type="button" class="pill small" id="zhihu-download-btn">下载好奇配图</button>
+                  <a class="pill small solid zhihu-open-link" id="zhihu-open-link" href="https://www.zhihu.com/" target="_blank" rel="noopener noreferrer">去知乎提问 ↗</a>
+                </div>
+              </section>
             </div>
             <ol class="qa-thread" id="qa-thread" hidden></ol>
             <div class="options" id="options"></div>

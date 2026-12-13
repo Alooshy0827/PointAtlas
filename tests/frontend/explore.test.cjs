@@ -1541,4 +1541,31 @@ test("决赛增强：显性展示知乎同款提问、多答主视角圆桌、�
   assert.match(get("atlas-stats").textContent, /1 枚印章 · 1 位知乎答主/);
   assert.equal(get("share-zhihu").disabled, false);
   assert.equal(get("radar-btn").hidden, false);
+
+  // 点击「去知乎发问」展开手绘提问预览卡，并自动填充提问文案
+  get("ask-zhihu-trigger").fire("click");
+  assert.equal(get("zhihu-ask-card").hidden, false);
+  assert.match(get("zhihu-ask-draft").value, /屋脊兽/);
+  assert.match(get("zhihu-ask-draft").value, /#指间万象/);
+  get("zhihu-copy-btn").fire("click");
+  assert.equal(get("zhihu-copy-btn").textContent, "已复制 ✓");
+  get("zhihu-ask-close").fire("click");
+  assert.equal(get("zhihu-ask-card").hidden, true);
+});
+
+test("知乎暂无合适出处时自动突出「去知乎发问」反哺入口", async () => {
+  const {get, clickPoint, points} = await openDemo();
+  clickPoint(50, 50);
+  await flush();
+  points[0].resolve({
+    status: "no_match", detail: "日晷", mode: "observation", narration: "none",
+    text: "我找到的帖子还不足以解释你问的这一处。", sources: []
+  });
+  await flush();
+  assert.equal(get("quiz-bar").hidden, false);
+  assert.equal(get("quiz-trigger").hidden, true);
+  assert.equal(get("ask-zhihu-trigger")["data-highlight"], "true");
+  get("ask-zhihu-trigger").fire("click");
+  assert.equal(get("zhihu-ask-card").hidden, false);
+  assert.match(get("zhihu-ask-draft").value, /日晷/);
 });
