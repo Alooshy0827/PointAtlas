@@ -1,0 +1,54 @@
+<script setup>
+import { state, openTopic, openStampDetail, goExplore } from '../store/home.js'
+import { STAGES } from '../config.js'
+
+function onCard(card) {
+  if (card.type === 'zhihu') return openTopic(card)
+  if (card.type === 'stamp') return openStampDetail(card.stamp)
+  if (card.type === 'task') return goExplore({ topic: card.title })
+  if (card.type === 'demo') return goExplore({ demo: card.demo.id })
+}
+
+function stageIndex(card) {
+  return STAGES.indexOf(card.stamp?.stage || 'met')
+}
+</script>
+
+<template>
+  <section class="deck" aria-label="看山递出的卡片">
+    <p class="deck-head">看山递出的卡片</p>
+
+    <button
+      v-for="card in state.cards"
+      :key="card.id"
+      type="button"
+      class="card"
+      :data-type="card.type"
+      @click="onCard(card)"
+    >
+      <span class="tag">{{ card.tag }}</span>
+
+      <span
+        v-if="card.type === 'stamp' && card.stamp.thumb"
+        class="thumb"
+        :style="{ backgroundImage: `url(${card.stamp.thumb})` }"
+        aria-hidden="true"
+      ></span>
+      <span v-else-if="card.type === 'demo'" class="thumb" :style="{ backgroundImage: `url(${card.demo.file})` }" aria-hidden="true"></span>
+
+      <span class="title">{{ card.title }}</span>
+
+      <span class="h-meta">
+        <template v-if="card.type === 'stamp'">
+          <span class="stage-dot" aria-hidden="true">
+            <i v-for="(s, i) in STAGES" :key="s" :class="{ on: i <= stageIndex(card) }"></i>
+          </span>
+          {{ card.meta }}
+        </template>
+        <template v-else>{{ card.meta }}</template>
+      </span>
+    </button>
+
+    <p v-if="!state.cards.length" class="h-empty">看山正在想今天给你看什么…</p>
+  </section>
+</template>

@@ -9,6 +9,8 @@ import re
 import httpx
 
 from .content_safety import check_text, contains_private_disclosure
+from .zhihu_api import ApiUnavailable, api_available, answer as api_answer, cli_available, mark_cli_down
+from .zhihu_credentials import repair_cli
 from .zhihu_search import SearchUnavailable, cli_path
 
 
@@ -46,6 +48,10 @@ class ZhidaInsufficient(Exception):
 class ZhidaUnavailable(Exception):
     """The provider failed or returned text that must not be read to the child."""
 
+    def __init__(self, reason: str = "provider_unavailable", *, auth: bool = False):
+        super().__init__(reason)
+        self.auth = auth
+
 
 def _safe_input(text: str) -> bool:
     return (not contains_private_disclosure(text) and not _PRIVATE.search(text)
@@ -73,7 +79,7 @@ def _prompt(kind, source, label, question, previous_text, photo_case=False):
     return _INSTRUCTION + "\n" + json.dumps(data, ensure_ascii=False)
 
 
-async def _request(prompt):
+async def _request_via_cli(prompt):
     try:
         proc = await asyncio.create_subprocess_exec(
             str(cli_path()), "answer", "--model", MODEL, "--timeout", f"{_TIMEOUT}s",
@@ -94,6 +100,9 @@ async def _request(prompt):
             raise
         raise ZhidaUnavailable("timeout") from exc
     if proc.returncode != 0:
+        text = stdout.decode("utf-8", "replace") if isinstance(stdout, bytes) else str(stdout)
+        if "20001" in text or "Authorization failed" in text:
+            raise ZhidaUnavailable("cli_unauthorized", auth=True)
         raise ZhidaUnavailable("provider_unavailable")
     try:
         reply = json.loads(stdout)
@@ -109,6 +118,28 @@ async def _request(prompt):
         return result
     except (IndexError, KeyError, TypeError, ValueError, AttributeError) as exc:
         raise ZhidaUnavailable("invalid_response") from exc
+
+
+async def _request(prompt):
+    """先走 CLI；CLI 不可用或凭证失效时退到开放平台 HTTP API。"""
+    has_api = api_available()
+    if cli_available():
+        try:
+            return await _request_via_cli(prompt)
+        except ZhidaUnavailable as exc:
+            if has_api:
+                mark_cli_down(auth=exc.auth)
+                if exc.auth:
+                    # CLI 凭证库里可能是过期凭证：用当前可用的凭证修好它
+                    await repair_cli()
+            else:
+                raise
+    if not has_api:
+        raise ZhidaUnavailable("provider_unavailable")
+    try:
+        return await api_answer(prompt, model=MODEL, timeout=_TIMEOUT)
+    except ApiUnavailable as exc:
+        raise ZhidaUnavailable(str(exc), auth=exc.auth) from exc
 
 
 def _plain(text):

@@ -10,6 +10,8 @@ dist/
 # 环境与凭证
 .venv/
 venv/
+pointatlas-home/node_modules/
+pointatlas-home/dist/
 __pycache__/
 *.py[cod]
 .env

@@ -1,0 +1,19 @@
+{
+  "name": "pointatlas-home",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "指间万象 PointAtlas · 新主页前端（Vite + Vue 3，静态产物由 FastAPI 挂载）",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4173"
+  },
+  "dependencies": {
+    "vue": "^3.5.13"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.2.1",
+    "vite": "^6.0.7"
+  }
+}

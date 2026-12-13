@@ -24,6 +24,7 @@ from starlette.responses import StreamingResponse
 from backend.agents.companion_memory import CompanionMemory
 from backend.agents.content_safety import check_text, contains_private_disclosure
 from backend.agents.native_cache import FrameVisionCache
+from backend.agents.planets import classify_labels, public_planets
 from backend.explore_asr import MAX_ASR_BYTES, AsrUnavailable, remote_asr_enabled, transcribe_bailian_asr
 from backend.explore_speech import fetch_bailian_speech, read_limited, speech_provider, split_speech_segments
 from backend.explore_timing import PointTiming, timed
@@ -1204,3 +1205,23 @@ async def zhihu_inspirations():
     """Return 3 child-safe curiosity sparks from Zhihu Hot (cached, zero login)."""
     items = await get_hot_inspirations()
     return {"items": items}
+
+
+class ClassifyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    labels: list[str] = Field(min_length=1, max_length=24)
+
+
+@router.get("/planets")
+async def list_planets():
+    """印章星球的定义。星球以服务端为准，前端不维护关键词表。"""
+    return {"planets": public_planets()}
+
+
+@router.post("/topic/classify")
+async def classify_topic(body: ClassifyRequest, session: Session = Depends(current_session)):
+    """把印章名称归入主题星球。规则优先，必要时用知乎搜索辅助细分。"""
+    result = await classify_labels(body.labels)
+    if not result:
+        raise HTTPException(422, "需要至少一枚印章的名称。")
+    return {"planets": result}

@@ -1,4 +1,13 @@
-"""Bounded, read-only access to the installed official Zhihu CLI."""
+"""Bounded, read-only access to Zhihu search and hot list.
+
+两条通道，顺序固定：
+
+1. 官方 ``zhihu-cli``（已有凭证时最快）；
+2. 知乎开放平台 HTTP API（CLI 不可用、凭证失效或被熔断时接管）。
+
+两条通道返回结构一致（``Data.Items``，条目带 Title / ContentText / AuthorName / Url），
+调用方不需要区分来源。CLI 认证失败会熔断一段时间，避免每次调用都白付一次子进程开销。
+"""
 from __future__ import annotations
 
 import asyncio
@@ -10,6 +19,8 @@ import sys
 import time
 
 from .content_safety import check_text
+from .zhihu_api import ApiUnavailable, api_available, cli_available, hot as api_hot, mark_cli_down, search as api_search
+from .zhihu_credentials import repair_cli
 
 _HOT_CACHE_TTL = 30 * 60
 _hot_cache: tuple[float, list[dict]] | None = None
@@ -44,13 +55,17 @@ _FALLBACK_INSPIRATIONS = (
 class SearchUnavailable(Exception):
     """No backend details or credentials should be exposed to the browser."""
 
+    def __init__(self, reason: str = "search_unavailable", *, auth: bool = False):
+        super().__init__(reason)
+        self.auth = auth
+
 
 def cli_path() -> Path:
     override = os.getenv("POINTATLAS_ZHIHU_CLI")
     if override:
         candidate = Path(override).expanduser()
         if not candidate.is_absolute():
-            raise SearchUnavailable("invalid_cli_path")
+            raise SearchUnavailable("invalid_cli_path", auth=True)
         return candidate
     if sys.platform == "darwin":
         home = Path.home() / "Library/Application Support/zhihu-cli"
@@ -62,7 +77,21 @@ def cli_path() -> Path:
     return home / "current" / ("zhihu-cli.exe" if sys.platform == "win32" else "zhihu-cli")
 
 
-async def search_posts(query: str) -> list[dict]:
+def _extract_hot_items(payload: object) -> list[dict]:
+    if not isinstance(payload, dict):
+        return []
+    data = payload.get("Data") or payload.get("data") or {}
+    if isinstance(data, list):
+        return [i for i in data if isinstance(i, dict)]
+    if isinstance(data, dict):
+        for key in ("Items", "items", "List", "list"):
+            val = data.get(key)
+            if isinstance(val, list):
+                return [i for i in val if isinstance(i, dict)]
+    return []
+
+
+async def _search_via_cli(query: str) -> list[dict]:
     try:
         timeout = max(1., min(30., float(os.getenv("POINTATLAS_ZHIHU_TIMEOUT", "10"))))
         proc = await asyncio.create_subprocess_exec(
@@ -85,7 +114,10 @@ async def search_posts(query: str) -> list[dict]:
         raise SearchUnavailable("timeout") from exc
     try:
         result = json.loads(stdout)
-        if proc.returncode or result.get("Code") != 0:
+        code = result.get("Code")
+        if code == 20001:
+            raise SearchUnavailable("cli_unauthorized", auth=True)
+        if proc.returncode or code != 0:
             raise SearchUnavailable("search_unavailable")
         items = result["Data"]["Items"]
         if not isinstance(items, list):
@@ -95,18 +127,58 @@ async def search_posts(query: str) -> list[dict]:
         raise SearchUnavailable("invalid_response") from exc
 
 
-def _extract_hot_items(payload: object) -> list[dict]:
-    if not isinstance(payload, dict):
-        return []
-    data = payload.get("Data") or payload.get("data") or {}
-    if isinstance(data, list):
-        return [i for i in data if isinstance(i, dict)]
-    if isinstance(data, dict):
-        for key in ("Items", "items", "List", "list"):
-            val = data.get(key)
-            if isinstance(val, list):
-                return [i for i in val if isinstance(i, dict)]
-    return []
+async def search_posts(query: str) -> list[dict]:
+    """先走 CLI；CLI 不可用或凭证失效时退到开放平台 HTTP API。"""
+    has_api = api_available()
+    if cli_available():
+        try:
+            return await _search_via_cli(query)
+        except SearchUnavailable as exc:
+            if has_api:
+                mark_cli_down(auth=exc.auth)
+                if exc.auth:
+                    # CLI 凭证库里可能是过期凭证：用当前可用的凭证修好它
+                    await repair_cli()
+            else:
+                raise
+    if not has_api:
+        raise SearchUnavailable("search_unavailable", auth=True)
+    try:
+        return await api_search(query, count=8)
+    except ApiUnavailable as exc:
+        raise SearchUnavailable(str(exc), auth=exc.auth) from exc
+
+
+async def _hot_via_cli(limit: int) -> list[dict]:
+    timeout = max(2., min(8., float(os.getenv("POINTATLAS_ZHIHU_TIMEOUT", "6"))))
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            str(cli_path()), "hot", "--limit", str(limit),
+            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL)
+    except (OSError, ValueError) as exc:
+        raise SearchUnavailable("cli_unavailable") from exc
+    try:
+        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout)
+    except (TimeoutError, asyncio.CancelledError) as exc:
+        if proc.returncode is None:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+        await proc.wait()
+        if isinstance(exc, asyncio.CancelledError):
+            raise
+        raise SearchUnavailable("timeout") from exc
+    if proc.returncode != 0:
+        raise SearchUnavailable("hot_unavailable")
+    try:
+        raw = json.loads(stdout)
+    except ValueError as exc:
+        raise SearchUnavailable("invalid_response") from exc
+    if isinstance(raw, dict) and raw.get("Code") == 20001:
+        raise SearchUnavailable("cli_unauthorized", auth=True)
+    return _extract_hot_items(raw)
 
 
 async def fetch_hot_inspirations(limit: int = 3) -> list[dict]:
@@ -115,35 +187,43 @@ async def fetch_hot_inspirations(limit: int = 3) -> list[dict]:
     now = time.monotonic()
     if _hot_cache is not None and now - _hot_cache[0] < _HOT_CACHE_TTL:
         return [dict(item) for item in _hot_cache[1][:limit]]
+
+    items: list[dict] = []
+    has_api = api_available()
+    if cli_available():
+        try:
+            items = await _hot_via_cli(20)
+        except SearchUnavailable as exc:
+            if has_api:
+                mark_cli_down(auth=exc.auth)
+                if exc.auth:
+                    await repair_cli()
+            items = []
+    if not items and has_api:
+        try:
+            items = await api_hot(20)
+        except ApiUnavailable:
+            items = []
+
     picked: list[dict] = []
-    try:
-        timeout = max(2., min(8., float(os.getenv("POINTATLAS_ZHIHU_TIMEOUT", "6"))))
-        proc = await asyncio.create_subprocess_exec(
-            str(cli_path()), "hot", "--limit", "20",
-            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL)
-        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout)
-        if proc.returncode == 0:
-            raw = json.loads(stdout)
-            for item in _extract_hot_items(raw):
-                title = str(item.get("Title") or item.get("title") or "").strip()
-                url = str(item.get("Url") or item.get("url") or "").strip()
-                if not (8 <= len(title) <= 38) or not url.startswith("https://"):
-                    continue
-                if _ADULT_HOT_CUES.search(title) or not _CURIOSITY_HOT_CUES.search(title):
-                    continue
-                if check_text(title, age=7).action != "pass":
-                    continue
-                picked.append({
-                    "title": title,
-                    "hint": "知乎今日热议 · 拍一拍身边的实物来探索",
-                    "tag": "知乎热榜灵感",
-                    "url": url,
-                })
-                if len(picked) >= limit:
-                    break
-    except Exception:
-        pass
+    for item in items:
+        title = str(item.get("Title") or item.get("title") or "").strip()
+        url = str(item.get("Url") or item.get("url") or "").strip()
+        if not (8 <= len(title) <= 38) or not url.startswith("https://"):
+            continue
+        if _ADULT_HOT_CUES.search(title) or not _CURIOSITY_HOT_CUES.search(title):
+            continue
+        if check_text(title, age=7).action != "pass":
+            continue
+        picked.append({
+            "title": title,
+            "hint": "知乎今日热议 · 拍一拍身边的实物来探索",
+            "tag": "知乎热榜灵感",
+            "url": url,
+        })
+        if len(picked) >= limit:
+            break
+
     seen = {p["title"] for p in picked}
     for fb in _FALLBACK_INSPIRATIONS:
         if len(picked) >= limit:

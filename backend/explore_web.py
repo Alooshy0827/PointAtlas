@@ -128,6 +128,10 @@ def create_app(*, model_lifespan=nullcontext):
         if directory.is_dir():
             app.mount("/assets/" + name, StaticFiles(directory=str(directory)),
                       name="marquee-" + name.replace("/", "-"))
+    # Vue 新主页构建产物（frontend/home/）：存在时挂在 /home/，与探索页同源共享会话与 localStorage
+    home_dir = FRONTEND / "home"
+    if home_dir.is_dir():
+        app.mount("/home", StaticFiles(directory=str(home_dir), html=True), name="home")
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_request, exc):

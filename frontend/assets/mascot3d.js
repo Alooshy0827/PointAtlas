@@ -491,7 +491,7 @@ export function createMascot(canvas, options = {}) {
   scene.add(root);
 
   // ── 状态与弹簧 ──────────────────────────────────────────
-  const state = {mood: "ready", speaking: false, busy: false, moving: false, away: false, dragging: false, facing: "right", asleep: false, view: null};
+  const state = {mood: "ready", speaking: false, busy: false, moving: false, away: false, dragging: false, facing: "right", asleep: false, sitting: false, view: null};
   const cur = {}, target = {};
   for (const k of CHANNELS) { cur[k] = {value: 0, vel: 0}; target[k] = 0; }
   cur.eye.value = 1;
@@ -502,6 +502,7 @@ export function createMascot(canvas, options = {}) {
   function pickBase() {
     if (state.dragging) return CLIPS.dangle;
     if (state.moving) return CLIPS.run;
+    if (state.sitting) return CLIPS.sit;      // 坐下歇着：设置面板打开时用
     if (state.speaking) return CLIPS.talk;
     if (state.mood === "looking" || state.busy) return CLIPS.look;
     if (state.mood === "curious") return CLIPS.think;
@@ -622,7 +623,7 @@ export function createMascot(canvas, options = {}) {
     setState(next) {
       const before = {...state};
       Object.assign(state, next);
-      const changed = ["mood", "speaking", "busy", "moving", "away", "dragging"].some(k => before[k] !== state[k]);
+      const changed = ["mood", "speaking", "busy", "moving", "away", "dragging", "sitting"].some(k => before[k] !== state[k]);
       if (changed) {
         if (before.asleep && !state.asleep) wakeStretch = true;
         idleFor = 0;

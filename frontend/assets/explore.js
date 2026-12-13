@@ -1697,7 +1697,8 @@
         away: mascotAway,
         dragging: flag("data-dragging"),
         facing: flag("data-facing") ? "left" : "right",
-        asleep: quietFor > 26
+        asleep: quietFor > 26,
+        sitting: flag("data-sitting")
       };
     }
 
