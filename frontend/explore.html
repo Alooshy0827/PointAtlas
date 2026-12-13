@@ -21,6 +21,8 @@
       <span class="marker" id="marker" hidden></span>
       <div class="photo-pins" id="photo-pins" hidden></div>
       <div class="photo-hotspots" id="photo-hotspots" hidden aria-label="整图好奇宝藏点"></div>
+    <!-- 雷达扫描：扫整张图时盖在图片实际显示区域上的一道暖黄光带（只动 transform，不重排） -->
+    <div class="photo-scan" id="photo-scan" hidden aria-hidden="true"><i></i></div>
     </div>
     <!-- 没有摄像头、也没选图时的空状态 -->
     <div class="empty" id="empty" hidden>
@@ -48,6 +50,9 @@
       <img src="/assets/kanshan-line-profile.png" alt="" aria-hidden="true" class="pose-img pose-profile" draggable="false">
       <!-- 3D 刘看山：WebGL 可用时由 explore.js 接管，线稿自动隐藏 -->
       <canvas id="kanshan-3d" class="mascot-3d" width="124" height="124" aria-hidden="true"></canvas>
+      <!-- 命中区：可点的按钮只有 92px（贴着他脚底的小窗），3D 画布是 168px、头和耳朵都在按钮之外——
+           没有它，点头会穿到舞台去「点选」。按轮廓裁成椭圆，轮廓外的透明角落仍然穿过去。 -->
+      <i class="mascot-hit" aria-hidden="true"></i>
     </button>
     <span class="wave" id="voice-wave" aria-hidden="true"><i></i><i></i><i></i></span>
     <p class="whisper" id="kanshan-whisper" aria-hidden="true"></p>
@@ -79,6 +84,14 @@
               <span class="nudge-kicker" aria-hidden="true">看山想问</span>
               <p class="guide-nudge" id="guide-nudge" hidden></p>
             </div>
+            <!-- 右侧一列：考考我 + 追问按钮。原来它们夹在正文里，正文一长就被顶没了 -->
+            <div class="nudge-side">
+              <div class="quiz-bar" id="quiz-bar" hidden>
+                <button type="button" class="pill small quiz-trigger" id="quiz-trigger">考考我 · 猜猜看</button>
+                <button type="button" class="pill small zhihu-ask-trigger" id="ask-zhihu-trigger">去知乎发问</button>
+              </div>
+              <div class="options" id="options"></div>
+            </div>
           </div>
           <!-- 正文 + 标题条合成同一张纸卡：标题条钉在卡顶（这一页是什么），正文在下面滚动 -->
           <div class="sheet-card">
@@ -103,17 +116,13 @@
               </p>
               <h2 class="reply-heading" id="reply-heading">你发现了什么？</h2>
               <!-- 来源证据链：看图 → 认出 → 检索（可能多轮）→ 找到原文 → 读原文；收拢成一行后正文才显形 -->
-              <p class="chain-more" id="chain-more" hidden></p>
+              <button type="button" class="chain-more" id="chain-more" hidden></button>
               <ol class="chain" id="chain" data-state="idle" hidden aria-label="这次是怎么查到的"></ol>
               <p class="zhihu-q-banner" id="zhihu-question" hidden></p>
               <p class="reply" id="reply"></p>
               <div class="perspectives-wrap" id="perspectives-wrap" hidden aria-label="知乎多答主视角圆桌">
                 <span class="perspectives-head"><i>知</i> 知乎圆桌 · 切换不同答主视角</span>
                 <div class="perspectives-list" id="perspectives-list"></div>
-              </div>
-              <div class="quiz-bar" id="quiz-bar" hidden>
-                <button type="button" class="pill small quiz-trigger" id="quiz-trigger">考考我 · 猜猜看</button>
-                <button type="button" class="pill small zhihu-ask-trigger" id="ask-zhihu-trigger">去知乎发问</button>
               </div>
               <section class="quiz-card" id="quiz-card" hidden aria-label="知乎冷知识猜猜看"></section>
               <section class="zhihu-ask-card" id="zhihu-ask-card" hidden aria-label="生成知乎提问好奇卡">
@@ -131,7 +140,6 @@
               </section>
             </div>
             <ol class="qa-thread" id="qa-thread" hidden></ol>
-            <div class="options" id="options"></div>
             <div class="guide-actions" id="guide-actions" hidden>
               <button type="button" class="pill small" id="zoom-detail" hidden>放大这里再指</button>
               <button type="button" class="pill small solid" id="retry" hidden>再试一次</button>

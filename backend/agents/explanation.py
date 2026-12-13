@@ -202,10 +202,13 @@ async def explain_perspective(perspective: dict, label: str, *, query: str = "",
     try:
         return await _narrate_source(kind, source, label or "这个细节", query, "", "",
                                      persona_style=persona_style, live_capture=live_capture)
-    except ZhidaInsufficient:
-        credit = photo_attribution(source) or article_context(source) or f"知乎作者{source['author']}写道："
-        text = f"{credit}“{source['evidence']}”。"
-        if check_text(text, age=7).action != "pass":
-            return _observation("no_match", "这段原文暂时不适合直接讲述。", query)
-        return {"status": "matched", "kind": kind, "text": text, "source": source,
-                "query": query, "narration": "excerpt"}
+    except Exception:
+        # 直答服务抽风（超时、额度、返回不合法）也别让整个切换失败：退回原文摘句，至少讲得出来。
+        # （CancelledError 是 BaseException，不会被这里吞掉。）
+        pass
+    credit = photo_attribution(source) or article_context(source) or f"知乎作者{source['author']}写道："
+    text = f"{credit}“{source['evidence']}”。"
+    if check_text(text, age=7).action != "pass":
+        return _observation("no_match", "这段原文暂时不适合直接讲述。", query)
+    return {"status": "matched", "kind": kind, "text": text, "source": source,
+            "query": query, "narration": "excerpt"}

@@ -357,6 +357,27 @@
     // 计时器在受限环境里可能不存在，统一走这两个入口。
     const later = (fn, ms) => typeof setTimeout === "function" ? setTimeout(fn, ms) : 0;
     const cancelLater = id => { if (id && typeof clearTimeout === "function") clearTimeout(id); };
+    // 讲述中逐帧跟位的句柄（看山跟着圆框连续滑过去，不一格一格地跳）
+    let followId = 0;
+    // 帧回调：没有 rAF 的环境（单测）退化成 16ms 定时器
+    const requestFrame = fn => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(fn) : later(fn, 16));
+    const cancelFrame = id => { if (id && typeof cancelAnimationFrame === "function") cancelAnimationFrame(id); };
+    // 逐帧插值用的时钟：优先 performance.now()（亚毫秒、不受改系统时间影响），没有就退回 Date.now()
+    const nowMs = () => (typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now());
+    // 「减少动态效果」：系统开了之后，蹦跳、跑动、3D 待机这些位移/缩放动作一律直接到位，不做弧线和循环。
+    // CSS 侧有 @media (prefers-reduced-motion) 把 transition / animation 关掉；这里管 JS 逐帧那一半。
+    const reduceMotion = () => {
+      try {
+        return typeof window !== "undefined" && typeof window.matchMedia === "function"
+          && window.matchMedia("(prefers-reduced-motion: reduce)").matches === true;
+      } catch {
+        return false;
+      }
+    };
+    const cancelFollow = () => {
+      if (followId && typeof cancelAnimationFrame === "function") cancelAnimationFrame(followId);
+      followId = 0;
+    };
 
     let tokenPromise;
     let imageController;
@@ -397,7 +418,9 @@
     let atlasItems = [];
     let activePerspectives = [];
     let switchingPerspective = false;
+    let pendingPerspectiveId = "";   // 正在等服务端把这位答主的讲稿写出来的那张卡
     let photoHotspots = [];
+    let marquee = null;                // 抠图描边跑马灯（demo）：只有带 ?marquee=1 才加载，见文件末尾
     let visitedHotspots = new Set();
     let scanningHotspots = false;
     let activeQuiz = null;
@@ -467,6 +490,50 @@
     }
 
     // ── 刘看山小窗 ─────────────────────────────────────────────
+    // 气泡别跑出屏幕：它右对齐挂在看山头顶，看山一停在画面左边/上边，半句话就被屏幕裁掉了。
+    // 量出越界的差值写进 --whisper-dx / --whisper-dy（CSS 里用负 margin 把它推回来）。
+    function clampWhisper() {
+      const el = whisperEl;
+      if (!el || !el.style || typeof el.style.setProperty !== "function") return;
+      if (avatar.getAttribute("data-whisper-open") !== "true") return;
+      if (typeof el.getBoundingClientRect !== "function") return;
+      const vw = window.innerWidth || 0, vh = window.innerHeight || 0;
+      if (!vw || !vh) return;
+      el.style.setProperty("--whisper-dx", "0px");
+      el.style.setProperty("--whisper-dy", "0px");
+      if (typeof el.removeAttribute === "function") { el.removeAttribute("data-below"); el.removeAttribute("data-side"); }
+      let r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const m = 8;   // 离屏幕边留一口气
+      // 头顶放不下（看山贴着屏幕上沿）：翻到脚下，别压在他脸上
+      if (r.top < m && typeof el.setAttribute === "function") {
+        if (avatar.getAttribute("data-talking") === "true") {
+          // 讲述时圆框放大，头顶常常就贴着屏幕上沿：翻到脚下会压住脸和卡片正文，改放到圆框右侧
+          el.setAttribute("data-side", "true");
+          r = el.getBoundingClientRect();
+          if (!r.width || !r.height) return;
+          if (r.right > vw - m) {   // 右边也放不下（很少见）：还是翻到脚下
+            el.removeAttribute("data-side");
+            el.setAttribute("data-below", "true");
+            r = el.getBoundingClientRect();
+            if (!r.width || !r.height) return;
+          }
+        } else {
+          el.setAttribute("data-below", "true");
+          r = el.getBoundingClientRect();
+          if (!r.width || !r.height) return;
+        }
+      }
+      let dx = 0, dy = 0;
+      if (r.left < m) dx = m - r.left;
+      else if (r.right > vw - m) dx = vw - m - r.right;
+      if (r.top < m) dy = m - r.top;
+      else if (r.bottom > vh - m) dy = vh - m - r.bottom;
+      if (dx) el.style.setProperty("--whisper-dx", Math.round(dx) + "px");
+      if (dy) el.style.setProperty("--whisper-dy", Math.round(dy) + "px");
+    }
+    // 气泡只在「位置真的变了」的时候夹一次：开气泡、placeMascot、layoutChanged、看他落定（transitionend）。
+    // 不再开着气泡每帧量——飞行途中那一下可能短暂出屏，代价是每帧多两次 getBoundingClientRect。
     function setWhisper(text, duration = 3000) {
       if (whisperTimer && typeof clearTimeout === "function") clearTimeout(whisperTimer);
       whisperTimer = null;
@@ -477,11 +544,19 @@
       }
       whisperEl.textContent = text;
       avatar.setAttribute("data-whisper-open", "true");
+      clampWhisper();
       if (duration > 0 && typeof setTimeout === "function") {
         whisperTimer = setTimeout(() => {
           avatar.setAttribute("data-whisper-open", "false");
         }, duration);
       }
+    }
+    // 看他落定那一刻再夹一次：回弹、飘动这些靠 CSS 过渡走的位移不走 placeMascot
+    if (typeof avatar.addEventListener === "function") {
+      avatar.addEventListener("transitionend", event => {
+        if (event && event.propertyName && event.propertyName !== "transform") return;
+        clampWhisper();
+      });
     }
 
     function triggerHop() {
@@ -525,6 +600,12 @@
       const box = island.getBoundingClientRect();
       return {x: box.left + 6, y: box.top - size + 6};
     }
+    // 3D 站在外面（没进框）时站哪儿：岛左上角——和「框不在时」同一个位置，框在不在他都站这儿
+    function outSpot() {
+      const box = island.getBoundingClientRect();
+      const size = mascotSize();
+      return {x: box.left + 6, y: box.top - size + 6};
+    }
     // 起跳位：优先站在岛的左外侧、跟头像框齐高；左边实在放不下，就站到框的正上方
     // （离框最近，蹦下去就是一小段弧，不会横穿整个画面）
     function approachSpot() {
@@ -546,6 +627,7 @@
     function placeMascot(x, y) {
       mascotPos = {x, y};
       avatar.style.transform = "translate(" + Math.round(x) + "px, " + Math.round(y) + "px)";
+      clampWhisper();   // 他挪了，气泡跟着挪：别让它被屏幕裁掉
     }
 
     // ── 看山的家 = 「看山想问」左边那个头像框 ─────────────────
@@ -556,6 +638,7 @@
     let diving = false;          // 正在蓄力/蹦进框：期间布局变化别插手中断
     let leavingUntil = 0;        // 刚出门：这段时间内别把他又塞回框里
     let diveTimer = 0;
+    let diveToken = 0;           // 蹦进框的帧循环凭据：作废后还在排队的帧回调自己收摊
     let pendingRun = 0;          // 「从框里长出来再跑」的延迟起跑
     let pendingSpot = null;
     let awaitReveal = 0;
@@ -564,7 +647,16 @@
     let popPlaying = false;      // 两张卡正在「弹出来」：这一拍只许播一次
     let landedAt = 0;            // 上一次落进框的时刻：刚落定时别因为一次抖动就把他又拽出门
     let homeWhenSheet = false;   // 把「回家」排到讲稿纸展开之后
+    // 设置卡和主内容框互斥：打开设置时头像框会跟着主内容一起收起来。
+    // 这期间看山不能因为「框没了 / 框又回来了」被改状态（3D 被切成 2D、站在外面的被按进框里），
+    // 所以打开那一刻先记下他在干什么，收起时照着分类恢复。
+    let settingsHold = false;    // 设置打开期间：冻结看山的状态机
+    let mascotHold = null;       // 打开设置那一刻的状态：{inFrame: 缩在框里(2D), talking: 正在圆框里用 3D 讲}
+    let stayOut = false;         // 从设置回来时他本来就是 3D 站在外面：保持站在外面，别按进框里
     let talkingHome = false;     // 讲述中：头像框放大出卡，框里交给 3D 说话
+    let talkingOut = false;      // 讲完的交接正在进行（3D 跟着圆框缩 → 交叉渐变）：这期间别让 parkMascot 插一脚
+    let talkBigW = 0;            // 讲述态圆框放大后的目标直径，供设置收起重启跟位循环复用
+    let artScale = 1;            // 3D 画布当前被 CSS 放大 / 缩小了多少：缓冲尺寸按它给，放大时才不糊
     let talkTimer = 0;
     let talkAlign = 0;           // 讲述中持续把 3D 对到圆框中心
     const CHARGE_MS = 180;       // 蓄力下压
@@ -587,6 +679,8 @@
       if (slot) {
         const live = (frameHead || liveHold) ? "true" : "false";
         if (slot.getAttribute("data-live") !== live) slot.setAttribute("data-live", live);
+        // 2D 收起来了：下次再亮时照常从框底浮上来（交叉渐变只用于讲完那一次交接）
+        if (live === "false" && slot.hasAttribute("data-xfade")) slot.removeAttribute("data-xfade");
       }
     }
     // 答案还没领回来（他在跑、在蹦、还没落进框）：正文／追问／小票先不露面，
@@ -908,6 +1002,7 @@
     // 回家：跑到框边 → 蓄力下压 → 蹦成一条弧线缩进框里 → 框里那颗脑袋才亮
     function enterFrame() {
       if (leavingUntil && Date.now() < leavingUntil) return;   // 刚出门，别拽回来
+      if (talkingOut) return;          // 讲完的交接正在跑：3D 还在跟着圆框缩，别把 2D 头提前亮出来
       if (talkingHome) {           // 正在框里讲：只跟着框走，别把 3D 换成 2D
         frameHead = false;
         syncFrameLive();
@@ -946,8 +1041,23 @@
       frameHead = false;           // 缩进去之前框是空的
       syncFrameLive();
       cancelLater(diveTimer);
+      diveToken += 1;               // 上一趟蹦进框（如果还在跑）作废
+      leaveToken += 1;              // 出门的「顶上来」还没播完的话也作废，别和这一趟抢身体缩放
       avatar.setAttribute("data-home", "false");
-      if (frameShown()) {          // 先挪到起跳位，蹲一下
+      if (!frameShown()) {
+        // 框没显示（实时画面 / 首屏 / 气泡 / 忙）：没框可进，就站在岛左上角。
+        // 原来这一支也走「直接落进框里」——data-home=true 会把整只看山藏掉，而框不在时
+        // 框里那颗 2D 脑袋也不显示，他就这么凭空消失，要等下一次收卡才回来。
+        mascotInFrame = false;
+        diving = false;
+        avatar.setAttribute("data-charge", "false");
+        syncFrameLive();
+        const spot = homeSpot();
+        placeMascot(spot.x, spot.y);
+        revealCards();
+        return;
+      }
+      if (!reduceMotion()) {          // 先挪到起跳位，蹲一下
         const stand = approachSpot();
         placeMascot(stand.x, stand.y);
         avatar.setAttribute("data-charge", "true");
@@ -956,27 +1066,33 @@
           hopIntoFrame();
         }, CHARGE_MS);
       } else {
+        // 减少动态效果：不起跳、不走弧线，直接落进框里
         diving = false;
+        avatar.setAttribute("data-charge", "false");
+        if (frameShown()) { const spot = homeSpot(); placeMascot(spot.x, spot.y); }
         avatar.setAttribute("data-home", "true");
         frameHead = true;
         syncFrameLive();
         revealCards();
+        if (narrating) enterTalking();
       }
     }
 
     // 蹦进框：横向位移 + 正弦弧线 + 一路缩小，落到框心时压扁「吸」进去，框里再盖一颗 2D 线稿脑袋
     function hopIntoFrame() {
-      const size = mascotSize();
       const start = mascotPos || homeSpot();
       const lift = 34;
-      let i = 0;
+      const HOP_MS = HOP_STEPS * HOP_STEP_MS;   // 390ms：和原来 14 步 × 28ms 的总时长一样
+      const began = nowMs();
+      const token = ++diveToken;                // 半路被打断（leaveFrame / 重新起跳）时，这一串自己收摊
       avatar.style.transition = "none";     // 弧线每帧自己算，别让位移过渡插手
       avatar.setAttribute("data-diving", "true");
-      kanshanBody.style.transition = "transform 90ms linear, opacity 240ms linear";
+      kanshanBody.style.transition = "opacity 240ms linear";   // 缩放逐帧自己算：原来挂的 90ms 过渡和 28ms 的步进打架
       play3d("hop");
-      diveTimer = later(function step() {
-        i += 1;
-        const t = Math.min(1, i / HOP_STEPS);
+      const step = () => {
+        if (token !== diveToken) return;
+        // 按真实经过的时间插值（不是 28ms 一格）：60Hz 上每格 1.68 帧，看着就是一顿一顿的
+        const t = Math.min(1, (nowMs() - began) / HOP_MS);
         // 框每帧重算：万一岛的排版在跑动中变了，他也不會扑空到旧位置
         const target = homeSpot();
         const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
@@ -989,7 +1105,7 @@
         kanshanBody.style.transform = "scale(" + s.toFixed(3) + ")" +
           (t > 0.72 ? " scaleY(" + (1 - (t - 0.72) / 0.28 * 0.9).toFixed(3) + ")" : "");
         kanshanBody.style.opacity = "1";
-        if (t < 1) { diveTimer = later(step, HOP_STEP_MS); return; }
+        if (t < 1) { diveTimer = requestFrame(step); return; }
         // 落进框：大只的收起来，框里的 2D 线稿从框底浮上来
         kanshanBody.style.transition = "";
         kanshanBody.style.transform = "";
@@ -1006,20 +1122,42 @@
         syncFrameLive();
         revealCards();
         if (narrating) enterTalking();   // 他归位时正文正在读：现在才把框放大、换 3D 讲
-      }, HOP_STEP_MS);
+      };
+      diveTimer = requestFrame(step);
     }
 
     // 出门：框里那颗 2D 先缩到框底不见了，同一位置的 3D 再从头「顶」上来，然后跑走
+    let leaveToken = 0;          // 出门动作的凭据：还没播完就又被叫回框里时，这些定时器自己作废
     function leaveFrame() {
       if (!mascotInFrame) { frameHead = false; syncFrameLive(); return; }
+      if (reduceMotion()) {              // 减少动态效果：2D 不沉底、3D 不顶上来，直接换人
+        mascotInFrame = false;
+        diving = false;
+        frameHead = false;
+        leavingUntil = Date.now() + 120;
+        cancelLater(diveTimer);
+        diveToken += 1;
+        diveTimer = 0;
+        avatar.setAttribute("data-home", "false");
+        syncFrameLive();
+        if (frameShown()) {
+          const spot = homeSpot();
+          avatar.style.transition = "none";
+          placeMascot(spot.x, spot.y);
+          avatar.style.transition = "";
+        }
+        return;
+      }
       const hadHead = frameHead;
       const rect = frameBox();
       const size = mascotSize();
+      const token = ++leaveToken;
       mascotInFrame = false;
       diving = false;
       frameHead = false;
       leavingUntil = Date.now() + 760;      // 出门动作期间别被 layoutChanged 拽回去
       cancelLater(diveTimer);
+      diveToken += 1;               // 蹦进框还在跑的话就此作废
       diveTimer = 0;
       const slot = frameEl();
       if (hadHead && slot) {                // 2D 往框底沉下去，180ms 内它还亮着
@@ -1050,6 +1188,7 @@
       const s0 = rect && size ? Math.max(0.14, Math.min(0.34, rect.width / size)) : 0.26;
       const riseAt = hadHead ? 185 : 0;
       later(() => {
+        if (token !== leaveToken) return;       // 出门还没播完就又被叫回框里了：让位给蹦进框
         avatar.setAttribute("data-diving", "true");
         avatar.setAttribute("data-home", "false");
         avatar.style.transition = "none";
@@ -1060,21 +1199,23 @@
         kanshanBody.style.transition = "transform 300ms var(--spring) 40ms";
         kanshanBody.style.transform = "translateY(-6px) scale(1.06)";
         later(() => {
+          if (token !== leaveToken) return;
           kanshanBody.style.transition = "transform 230ms var(--ease-quick)";
           kanshanBody.style.transform = "";
         }, 340);
-        later(() => { kanshanBody.style.transition = ""; avatar.style.transition = ""; }, 620);
-        later(() => { avatar.setAttribute("data-diving", "false"); }, 340);
+        later(() => { if (token !== leaveToken) return; kanshanBody.style.transition = ""; avatar.style.transition = ""; }, 620);
+        later(() => { if (token !== leaveToken) return; avatar.setAttribute("data-diving", "false"); }, 340);
       }, riseAt);
     }
 
     // 讲述时的圆框：框放大到卡片外面，框里换成 3D 说话，讲完再回到 2D
     const TALK_SCALE = 4.8;        // 与 CSS 里 .nudge-card[data-talking] .nudge-avatar 的 scale 保持一致
     // 3D 画布 168 见方、底边贴着 pip 底；刘看山基本占满整块画布，所以画布里身体中心≈画布中心（0.5）。
-    // 讲的时候画布缩到 .68（见 CSS）＝约 114px 高，坐在放大后 154px 的实心圆框里。
-    const MASCOT3D = {scale: 0.68, center: 84};
+    // 讲的时候画布放大到 1.4（见 CSS）＝约 235px：头和胸口撑满 154px 的圆框，下半身交给圆形遮罩切掉。
+    const MASCOT3D = {scale: 1.4, center: 84};
     const TALK_ART_MID = 0.5;      // 画布上沿往下 50% ≈ 看山身体中心
-    const TALK_ART_LIFT = 6;       // 讲的时候略微偏上一点，头和耳朵留出空间，别顶到框沿
+    const TALK_MASK_CY = 51.9;     // 圆形遮罩的圆心（画布本地 px，与 CSS 的 clip-path 保持一致）
+    const TALK_ART_LIFT = -45;     // 胸像：身体中心压在框心下方 45px，头落在框的上半、下半身被圆框切掉
     // 放大后的圆框在哪儿：transform-origin 是 0% 100%（左下角钉住），所以左下角不动、往右上长
     function talkCircle(base) {
       if (!base) return null;
@@ -1082,26 +1223,92 @@
       const h = base.height * TALK_SCALE;
       return {left: base.left, bottom: base.bottom, width: w, height: h, cx: base.left + w / 2, cy: base.bottom - h / 2};
     }
-    // 3D 看山的站位：身体中心对准圆框中心（略偏上一点）。
+    // 3D 看山的站位：遮罩圆心对准圆框中心（画布按 s 倍缩放；s = 1.4 时身体中心正好压在框心下方 45px）。
     // 画布是底边贴着 pip 底的 168 见方，这里按「画布实测」估身体中心，再用差值把 pip 推到位
     // （差值归零后自己就稳住了，窄屏缩放也不会跑偏）
-    function talkSpotAt(cx, cy) {
+    function talkSpotAt(cx, cy, scale) {
+      const s = scale || MASCOT3D.scale;
       const w = avatar.offsetWidth || 124;
       const h = avatar.offsetHeight || 124;
       const x = cx - w / 2;
-      const want = cy - TALK_ART_LIFT;      // 身体中心要比框心略高一点
+      const want = cy + (MASCOT3D.center - TALK_MASK_CY) * s;
       const cv = el("kanshan-3d");
       const cr = cv && cv.getBoundingClientRect ? cv.getBoundingClientRect() : null;
       if (cr && cr.height) {
-        const baseY = mascotPos ? mascotPos.y : cr.bottom - h;
+        // 基准必须是「实际生效的位置」（画布底边 − 小窗高），不能是上一次想去的整数前位置：
+        // 差值是按取整后的实际位置量出来的，再从取整前的位置往上加，就永远差一个取整误差，
+        // 每帧在相邻两个像素之间来回跳——圆框里看着就是胸像在上下抖。
+        const baseY = cr.bottom - h;
         return {x, y: baseY + (want - (cr.top + cr.height * TALK_ART_MID))};
       }
-      return {x, y: want + MASCOT3D.center * MASCOT3D.scale - h};
+      return {x, y: want + MASCOT3D.center * s - h};
     }
     function talkSpot() {
       const ring = frameBox();
       if (!ring) return null;
       return talkSpotAt(ring.left + ring.width / 2, ring.top + ring.height / 2);
+    }
+
+    function followTalk(bigW, alreadyShown) {
+      const cv = el("kanshan-3d");
+      if (cv) cv.style.transition = "none";     // 跟着圆框走的时候，画布缩放别走过渡
+      const began = nowMs();
+      let shown = !!alreadyShown;
+      let slotNow = frameEl();
+      if (shown) {
+        frameHead = false;
+        syncFrameLive();
+        avatar.setAttribute("data-home", "false");
+        avatar.setAttribute("data-away", "false");
+      }
+      const show = () => {
+        if (!talkingHome || shown) return;
+        shown = true;
+        frameHead = false;         // 2D 沉回框底
+        syncFrameLive();
+        avatar.setAttribute("data-home", "false");
+        avatar.setAttribute("data-away", "false");
+        play3d("talk");
+        if (cv) {                  // 在圆里淡入（240ms），别在圆框还没显形时先蹦出来
+          cv.style.transition = "opacity 240ms linear";
+          cv.style.opacity = "0";
+          if (typeof cv.offsetHeight === "number") void cv.offsetHeight;
+          cv.style.opacity = "1";
+          later(() => { if (talkingHome && cv) cv.style.opacity = ""; }, 280);
+        }
+      };
+      const follow = function () {
+        followId = 0;
+        if (!talkingHome || settingsHold) return;
+        if (!slotNow || slotNow.isConnected === false) slotNow = frameEl();
+        const ring = slotNow && slotNow.getClientRects().length ? slotNow.getBoundingClientRect() : null;
+        if (!ring || !ring.width) {
+          if (alreadyShown && nowMs() - began < 800) {
+            followId = requestFrame(follow);
+            return;
+          }
+          if (!shown) show();
+          return;
+        }
+        const targetW = bigW || ring.width;
+        const k = targetW ? Math.max(1 / TALK_SCALE, Math.min(1, ring.width / targetW)) : 1;   // 圆框长到哪儿了：1/4.8 → 1
+        const s = MASCOT3D.scale * k;
+        artScale = s;
+        if (cv) cv.style.transform = "translateX(-50%) scale(" + s.toFixed(4) + ")";
+        const at = talkSpotAt(ring.left + ring.width / 2, ring.top + ring.height / 2, s);
+        placeMascot(at.x, at.y);
+        if (!shown) {
+          // 卡片还在弹（纵向压扁）时圆框是椭圆，胸像塞进去会露头：等它长圆再亮相；最多等 600ms
+          const round = Math.abs(ring.width - ring.height) <= 2 && k >= 0.995;
+          if (round || nowMs() - began > 600) show();
+        }
+        followId = requestFrame(follow);
+      };
+      cancelLater(talkAlign);
+      talkAlign = 0;
+      cancelFollow();
+      avatar.style.transition = "none";   // 位置由下面逐帧自己算，别让位移过渡插一脚
+      follow();   // 逐帧把 3D 压在框心；圆框长圆了才让他从圆里显现
     }
 
     function enterTalking() {
@@ -1110,12 +1317,16 @@
       const slot = frameEl();
       const base = slot ? slot.getBoundingClientRect() : null; // 趁还没放大，先记下小框的位置
       talkingHome = true;
+      talkingOut = false;       // 上一次交接还没收完就又开讲：交接作废
       cancelLater(talkTimer);
       avatar.style.transition = "none";   // 讲的时候不看位移过渡：对位要一眼到位，不能一路滑过去
       if (guide) guide.setAttribute("data-talking", "true");
       const card = el("guide-nudge-card");
       if (card) card.setAttribute("data-talking", "true");
       avatar.setAttribute("data-talking", "true");   // 3D 画布按圆框的量级放大（他人还在框里藏着，看不出跳变）
+      artScale = MASCOT3D.scale;                     // 画布放大到 1.4 倍：缓冲尺寸跟着给足，放大后的 3D 才不糊
+      const cv3 = el("kanshan-3d");
+      if (cv3) { cv3.style.transition = ""; cv3.style.opacity = ""; cv3.style.transform = ""; }   // 上一次交接还没收完就又开讲：先把画布还原
       // 框一放大，框里那颗 2D 会跟着被放大成一只 139px 的大狐狸，和外面那只撞成两只——
       // 先把它收掉：框长开的这 300ms 就是一只空虚线圆，长稳了 3D 再站进去
       frameHead = false;
@@ -1126,41 +1337,15 @@
         avatar.setAttribute("data-home", "true");
         return;
       }
-      // 圆框先长开（340ms），长稳了再把 3D 摆进框心，免得在小圈里闪一下大狐狸
-      talkTimer = later(function () {
-        if (!talkingHome) return;
-        const ring = talkCircle(base);
-        avatar.style.transition = "none";   // 一口气挪到放大后的框心，别从旧位置滑过去
-        if (ring) {
-          // 连算两遍：第一遍按画布尺寸粗放，第二遍用实测差值把看山的身体中心吃准到圆框中心
-          const one = talkSpotAt(ring.cx, ring.cy);
-          placeMascot(one.x, one.y);
-          const two = talkSpotAt(ring.cx, ring.cy);
-          placeMascot(two.x, two.y);
-        } else {
-          const h = homeSpot();
-          placeMascot(h.x, h.y);
-        }
-        avatar.style.transition = "";
-        frameHead = false;         // 2D 沉回框底
-        syncFrameLive();
-        avatar.setAttribute("data-home", "false");
-        avatar.setAttribute("data-away", "false");
-        play3d("talk");
-        // 框还在弹簧过冲、正文换行也会让卡片重排：讲的过程中持续微调，让看山一直坐在框心。
-        // 不能只调前几秒——链条收拢、卡片变矮时整张卡会往下挪，他不跟就会从圆框上面「探出头」来
-        cancelLater(talkAlign);
-        const align = function () {
-          if (!talkingHome) return;
-          const fix = talkSpot();
-          // 死区：差不到 3px 就别动他了，否则每隔 320ms 都去追一次亚像素，会看着一直在飘
-          if (fix && (!mascotPos || Math.abs(fix.x - mascotPos.x) > 3 || Math.abs(fix.y - mascotPos.y) > 3)) {
-            placeMascot(fix.x, fix.y);
-          }
-          talkAlign = later(align, 320);
-        };
-        talkAlign = later(align, 160);
-      }, 320);
+      // 3D 从他蹦进去的那个圆里冒出来：圆框一长开，遮罩圆心就每帧压在框心上，卡片重排到哪儿他跟到哪儿。
+      const bigW = base && base.width ? base.width * TALK_SCALE : 0;
+      talkBigW = bigW;
+      // 缩放一步到位：别让 420ms 的 transform 过渡拖着（不然他会在圆里从小变大）
+      kanshanBody.style.transition = "none";
+      kanshanBody.style.transform = "";
+      if (typeof kanshanBody.offsetHeight === "number") void kanshanBody.offsetHeight;
+      kanshanBody.style.transition = "";
+      followTalk(bigW, false);
     }
     function exitTalking() {
       if (!talkingHome) return;
@@ -1169,43 +1354,97 @@
       talkTimer = 0;
       cancelLater(talkAlign);
       talkAlign = 0;
+      cancelFollow();
       const card = el("guide-nudge-card");
+      const cv = el("kanshan-3d");
+      const slot = frameEl();
+      // 正文让位收回也走 transform：先挂 out 态（margin 一步回原位 + 位移动画 320ms），播完再摘掉
+      const cardOut = () => {
+        if (!card) return;
+        card.setAttribute("data-talking", "out");
+        later(function () {
+          if (card.getAttribute("data-talking") === "out") card.removeAttribute("data-talking");
+        }, 340);
+      };
+      // 收场：3D 收起来、画布样式清干净，2D 留在框里
+      const finishOut = () => {
+        if (talkingHome) return;                    // 讲到一半又开讲了：enterTalking 接手
+        talkingOut = false;
+        avatar.setAttribute("data-home", "true");
+        avatar.removeAttribute("data-talking");     // 画布恢复原尺寸（此时他已经被藏起来了，看不到跳变）
+        avatar.removeAttribute("data-sink");
+        avatar.style.transition = "";               // 恢复位移过渡（他待会儿还要跑动）
+        if (cv) { cv.style.transition = ""; cv.style.opacity = ""; cv.style.transform = ""; }
+        artScale = 1;
+        frameHead = mascotInFrame;                    // 正常是留在框里；万一他半路又出门了，框里就别亮 2D
+        syncFrameLive();
+      };
       // 没有 WebGL：框里本来就是 2D，直接把圆框收回去
       if (!mascot3d) {
-        if (card) card.removeAttribute("data-talking");
+        cardOut();
         frameHead = true;
         syncFrameLive();
         avatar.style.transition = "";
         if (guide) guide.removeAttribute("data-talking");
         return;
       }
-      // 交接三拍，不做硬切，也不靠透明度：
-      // ① 圆框还撑着，3D 往框底缩下去（190ms）② 3D 收起、2D 从框底浮上来 ③ 圆框带着 2D 一起收回小框
-      avatar.setAttribute("data-sink", "true");
-      later(function () {
+      // 交接两拍：
+      // ① 圆框缩回原位，3D 逐帧锁在框心、跟着缩到 2D 脑袋的大小（不再「沉底再浮起」）
+      // ② 落定后 3D 淡出、2D 原地淡入接上（交叉渐变）
+      const big = slot && slot.getClientRects().length ? slot.getBoundingClientRect() : null;
+      cardOut();
+      if (guide) guide.removeAttribute("data-talking");
+      if (!big || !cv) { finishOut(); return; }
+      talkingOut = true;                            // 交接期间 parkMascot / enterFrame 都不许插手（否则 2D 头会提前亮）
+      avatar.style.transition = "none";             // 位置逐帧自己算，别让位移过渡插一脚
+      const shrink = () => {
+        followId = 0;
         if (talkingHome) return;
-        avatar.setAttribute("data-home", "true");   // 3D 收
-        avatar.removeAttribute("data-talking");     // 画布恢复原尺寸（此时他已经被藏起来了，看不到跳变）
-        avatar.removeAttribute("data-sink");
-        avatar.style.transition = "";               // 恢复位移过渡（他待会儿还要跑动）
-        frameHead = true;                           // 2D 浮起（float-up）
+        if (!mascotInFrame) { finishOut(); return; }   // 他半路又出门了：交接作废，直接收场
+        const ring = slot.getClientRects().length ? slot.getBoundingClientRect() : null;
+        if (!ring || !ring.width) { finishOut(); return; }
+        const k = Math.max(1 / TALK_SCALE, Math.min(1, ring.width / big.width));   // 圆框缩到哪儿了：1 → 1/4.8
+        artScale = MASCOT3D.scale * k;
+        cv.style.transform = "translateX(-50%) scale(" + artScale.toFixed(4) + ")";
+        const at = talkSpotAt(ring.left + ring.width / 2, ring.top + ring.height / 2, artScale);
+        placeMascot(at.x, at.y);
+        if (k > 1 / TALK_SCALE + 0.03) { followId = requestFrame(shrink); return; }
+        // 落定：3D 淡出，2D 原地淡入接上
+        cv.style.transition = "opacity 220ms linear";
+        cv.style.opacity = "0";
+        slot.setAttribute("data-xfade", "true");
+        frameHead = true;
         syncFrameLive();
-      }, 190);
-      later(function () {
-        if (talkingHome) return;
-        if (card) card.removeAttribute("data-talking");
-        if (guide) guide.removeAttribute("data-talking");
-      }, 420);
+        // 等淡出真的播完再收场（transitionend），兜一个定时器：过渡被系统掐掉时也不会把 3D 留在半透明
+        let settled = false;
+        const onEnd = event => { if (event.propertyName === "opacity") settle(); };
+        const settle = () => {
+          if (settled) return;
+          settled = true;
+          if (typeof cv.removeEventListener === "function") cv.removeEventListener("transitionend", onEnd);
+          finishOut();
+        };
+        if (typeof cv.addEventListener === "function") cv.addEventListener("transitionend", onEnd);
+        later(settle, 320);
+      };
+      followId = requestFrame(shrink);
     }
 
     function parkMascot() {
       if (mascotAway) return;
       if (talkingHome) return;     // 正在框里讲：别打断他的圆框
+      if (talkingOut) return;      // 讲完的交接正在跑：位置由交接自己逐帧算，别把他拽回停靠位
       // 正在跑（跑回框边、跑去点位）或正在蓄力/蹦：别在半路把他按进框里，
       // 否则会从很远处「飘」进框。到位之后 runTo 会自己接 enterFrame。
       if (diving) return;
       if (avatar.getAttribute("data-moving") === "true") return;
       if (pendingRun) return;
+      if (stayOut && frameShown()) {
+        // 从设置回来时他本来就是 3D 站在外面：原地待着，别把他按进框里换成 2D
+        const spot = outSpot();
+        placeMascot(spot.x, spot.y);
+        return;
+      }
       if (!frameShown()) {
         // 刚落定 500ms 内不要因为一次布局抖动就把「框明明还在」判成没了——
         // 否则会出现 parkMascot → leaveFrame → enterFrame → 再落框 的死循环（看山和两张卡一起闪）
@@ -1230,8 +1469,9 @@
       avatar.setAttribute("data-moving", "true");
       // 位移时长跟距离挂钩，和「跑」的动画同一个节拍；不再用那 780ms 的通用过渡（那样是飘过去的）
       const far = Math.hypot(x - from.x, y - from.y);
-      const dur = Math.min(900, Math.max(280, far * 0.9));
-      avatar.style.transition = "transform " + Math.round(dur) + "ms cubic-bezier(.33,.66,.35,1)";
+      const calm = reduceMotion();          // 减少动态效果：不跑，直接站到位
+      const dur = calm ? 0 : Math.min(900, Math.max(280, far * 0.9));
+      avatar.style.transition = calm ? "none" : "transform " + Math.round(dur) + "ms cubic-bezier(.33,.66,.35,1)";
       placeMascot(x, y);
       // 尺寸变化（说话态 92→124）也跟着同一条过渡走，别只动位移
       cancelLater(moveTimer);
@@ -1281,6 +1521,8 @@
 
     function mascotGoTo(clientX, clientY) {
       if (typeof clientX !== "number" || typeof clientY !== "number") return;
+      stayOut = false;          // 他要出门了：设置留下的「别进框」作废
+      mascotHold = null;
       const wasHome = mascotInFrame;
       leaveFrame();
       cancelLater(homeTimer);
@@ -1313,6 +1555,8 @@
       if (!mascotAway) {
         if (talkingHome) {          // 框在长/在缩：3D 始终贴在框心
           if (!frameShown()) {
+            // 设置打开：框是被设置卡收起来的，不是他讲完了——3D 原地等着，别被切成 2D
+            if (settingsHold) return;
             // 同上：刚讲起来别被一次抖动判死，不然会 enterTalking ↔ exitTalking 反复（框一直闪）
             if (landedAt && Date.now() - landedAt < 500) return;
             exitTalking();
@@ -1340,6 +1584,8 @@
       cancelLater(homeTimer);
       homeTimer = 0;
       mascotTarget = null;
+      stayOut = false;          // 明确叫他回家：设置留下的「别进框」作废
+      mascotHold = null;
       if (!mascotAway && !mascotPinned) {
         if (mascotInFrame) { parkMascot(); return; }
         const spot = approachSpot();
@@ -1471,21 +1717,46 @@
         avatar.setAttribute("data-mascot", "3d");
         let last = typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
         let lastSize = 0;
+        // 画布尺寸缓存起来：渲染循环里每帧读 clientWidth，DOM 一脏就是一次强制同步布局。
+        // 只在 ResizeObserver 回调里更新（没有 ResizeObserver 的环境才回退到每帧读）。
+        let canvasSize = Math.round(canvas.clientWidth) || 0;
+        if (typeof ResizeObserver === "function") {
+          try {
+            new ResizeObserver(entries => {
+              const box = entries && entries[0] && entries[0].contentRect;
+              const width = box ? Math.round(box.width) : 0;
+              if (width > 0) canvasSize = width;
+            }).observe(canvas);
+          } catch {
+            /* 观察不到就退回每帧读 */
+          }
+        }
         const frame = now => {
           const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
           last = now;
-          const size = Math.round(canvas.clientWidth);
+          // 缓冲按「显示尺寸」给：画布被 CSS 放大时（讲述态 1.4 倍）缓冲不跟上，画面就是被拉伸出来的糊。
+          // 缩放过程里按 0.2 一档取整：别每帧重建缓冲（重建一次约 1ms，连着 26 帧会掉帧）。
+          const shown = canvasSize || Math.round(canvas.clientWidth);
+          const size = Math.round(shown * Math.max(0.2, Math.ceil(artScale * 5) / 5));
           if (size > 0 && size !== lastSize) { mascot.setSize(size); lastSize = size; }
           // 一直没人理它就打个盹；你一点它、它一动就醒，醒来先伸个懒腰。
           const quiet = currentMood === "ready" && !busy && !remoteSpeech?.playing && !narrating && !mascotAway
             && avatar.getAttribute("data-whisper-open") !== "true";
           quietFor = quiet ? quietFor + dt : 0;
           mascot.setState(readMascot3d());
-          mascot.step(dt);
+          mascot.step(reduceMotion() ? 0 : dt);   // 减少动态效果：时间不往前走，停在静态站姿
           mascot.render();
           window.requestAnimationFrame(frame);
         };
-        window.requestAnimationFrame(frame);
+        // 立刻同步画第一帧：别让画布「先显示、后出图」。data-mascot 一翻，2D 姿势图立刻
+        // display:none，画布要等下一次 rAF 才出图（首帧还要编译着色器），中间那几帧看山是空的——
+        // 第一次进入画面时看起来就是「他忽然消失了」。
+        // 翻转和首帧在同一任务里做完，浏览器不会在中间插一帧。
+        try {
+          frame(typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now());
+        } catch {
+          window.requestAnimationFrame(frame);
+        }
       }).catch(() => {});
     }
 
@@ -1834,6 +2105,7 @@
       if (pWrap) pWrap.hidden = true;
       activePerspectives = [];
       switchingPerspective = false;
+      pendingPerspectiveId = "";
       const qBar = el("quiz-bar");
       const qTrig = el("quiz-trigger");
       const askTrig = el("ask-zhihu-trigger");
@@ -2107,6 +2379,7 @@
     }
 
     function mark(position) {
+      if (marquee) marquee.sync();      // 点选或布局变了：跑马灯按需重算（没变化就什么都不做）
       const area = actualArea();
       const parent = photo.getBoundingClientRect();
       pins.hidden = !area;
@@ -2189,7 +2462,8 @@
       const next = panOffset(box.top);
       panDelta = next - appliedPan;
       appliedPan = next;
-      photo.style.top = (frameBase.top - appliedPan) + "px";
+      photo.style.top = frameBase.top + "px";                          // 未上移时的位置（不带过渡）
+      photo.style.transform = "translateY(" + (-appliedPan) + "px)";   // 上移量走 transform：整张大图不用逐帧重排重绘
     }
 
     // 圈选框（或点选处）底边到岛顶的距离不足 24px 时，才上移画面；画面底边不会移到岛顶之上。
@@ -2365,6 +2639,9 @@
       if (islandState !== next) {
         islandState = next;
         island.setAttribute("data-state", next);
+        // 岛的形态真的变了：设置留下的「别进框」和快照都作废，照常按新形态安置看山
+        stayOut = false;
+        mascotHold = null;
       }
       const expanded = next === "sheet";
       guide.setAttribute("data-open", String(expanded));
@@ -3193,11 +3470,22 @@
       // 家就是那个头像框：卡片出现 / 收起来时，重新对准框心，并把框里的脑袋状态同步回来
       if (mascotInFrame) parkMascot();
       else syncFrameLive();
+      clampWhisper();   // 屏幕变宽变窄，气泡能占的宽度也变了：重新把它推回屏幕里
+    }
+    // 尺寸一变，ResizeObserver 可能一帧里叫好几次（画面、岛同时变），岛做动画时更是每帧都叫。
+    // 这里加道闸门：同一帧里合批，只跑一次 layoutChanged。
+    let layoutFrameId = 0;
+    function layoutChangedSoon() {
+      if (layoutFrameId) return;
+      layoutFrameId = requestFrame(function () {
+        layoutFrameId = 0;
+        layoutChanged();
+      });
     }
     if (typeof ResizeObserver === "function") {
-      new ResizeObserver(layoutChanged).observe(subject);
-      // 岛的宽高在弹簧变化时：画面要不要上移、刘看山的停靠位，都跟着走。
-      new ResizeObserver(layoutChanged).observe(island);
+      new ResizeObserver(layoutChangedSoon).observe(subject);
+      // 岛的宽高变了：画面要不要上移、刘看山的停靠位，都跟着走。
+      new ResizeObserver(layoutChangedSoon).observe(island);
       // 刘看山自己放大 / 缩小时（讲述出框、回到岛里），站位也要重新算。
       new ResizeObserver(relocateMascot).observe(avatar);
     }
@@ -3324,22 +3612,60 @@
       }
     });
 
-    // ── 养成与记忆面板交互（一级只留工具栏的「记忆」图标，不再多一个文字按钮） ──
-    // 面板是讲稿岛下方的附属岛：展开收合走 grid 0fr → 1fr，和主岛同一套阻尼。
+    // ── 养成与记忆面板交互（一级只留工具栏的「设置」图标，不再多一个文字按钮） ──
+    // 设置卡和主内容框互斥：打开设置时主内容框整张让位（岛上只留设置卡 + 操作栏），收起后原样回来。
+    // 设置收起、主内容框回来：按「打开设置那一刻」的状态分类恢复看山——
+    //   当时缩在框里（2D）    → 照常蓄力蹦回框里，2D 头亮起；
+    //   当时正在圆框里用 3D 讲 → 3D 直接对回圆框心继续讲，不切成 2D；
+    //   当时就是 3D 站在外面   → 原地站在岛左上角，不进框、不换 2D。
+    function releaseMascotHold() {
+      const hold = mascotHold;
+      mascotHold = null;
+      if (!hold || mascotAway) return;
+      leavingUntil = 0;             // 设置期间那次「出门」已经过去，别再拦着他回框
+      if (hold.talking && talkingHome) {
+        if (!mascot3d) {
+          frameHead = true;
+          syncFrameLive();
+          avatar.setAttribute("data-home", "true");
+          return;
+        }
+        followTalk(talkBigW, true);
+        return;
+      }
+      if (!hold.inFrame) {
+        stayOut = true;
+        const spot = outSpot();
+        placeMascot(spot.x, spot.y);
+        return;
+      }
+      parkMascot();
+    }
     let memoryHideTimer = 0;
     function setMemoryOpen(open) {
       memoryOpen = !!open;
       cancelLater(memoryHideTimer);
       memoryHideTimer = 0;
       if (memoryOpen) {
+        // 记下打开这一刻看山在干什么（连开连关时保留最早那一份），收起时照着它恢复
+        if (!settingsHold) mascotHold = {inFrame: mascotInFrame, talking: talkingHome};
+        settingsHold = true;
         memoryPanel.hidden = false;
+        island.setAttribute("data-main", "hidden");
         // 先把 grid 行高定在 0fr、强制一次回流，再展开，过渡才会真的跑起来。
         memorySubIsland?.setAttribute("data-open", "false");
         if (memorySubIsland) void memorySubIsland.offsetHeight;
         memorySubIsland?.setAttribute("data-open", "true");
       } else {
         memorySubIsland?.setAttribute("data-open", "false");
-        memoryHideTimer = later(() => { if (!memoryOpen) memoryPanel.hidden = true; }, 820);
+        // 等设置卡收完，主内容框再回来：两张卡不同时占位，岛不会被挤扁（减少动态效果时立刻回来）
+        memoryHideTimer = later(() => {
+          if (memoryOpen) return;
+          memoryPanel.hidden = true;
+          island.setAttribute("data-main", "back");
+          settingsHold = false;
+          releaseMascotHold();
+        }, reduceMotion() ? 0 : 320);
       }
       if (memoryToggle) {
         memoryToggle.setAttribute("aria-pressed", String(memoryOpen));
@@ -3349,14 +3675,8 @@
       settingsBtn.setAttribute("aria-expanded", String(memoryOpen));
     }
     if (memoryToggle) memoryToggle.addEventListener("click", () => setMemoryOpen(!memoryOpen));
-    settingsBtn.addEventListener("click", () => {
-      if (islandState !== "sheet") {
-        showSheet();
-        setMemoryOpen(true);
-      } else {
-        setMemoryOpen(!memoryOpen);
-      }
-    });
+    // 不再先 showSheet()：设置打开时主内容框本来就不显示，强行切到讲稿态会让首屏在收起后变成一张空讲稿
+    settingsBtn.addEventListener("click", () => setMemoryOpen(!memoryOpen));
     el("settings-close")?.addEventListener("click", () => setMemoryOpen(false));
     // 点设置以外的任何地方（画面、讲稿、操作岛…）就自动收回，面板不一直挂着
     if (document && typeof document.addEventListener === "function") {
@@ -3434,6 +3754,7 @@
         card.className = "perspective-card";
         card.setAttribute("data-lens", item.lens || "principle");
         card.setAttribute("data-active", String(!!item.active));
+        card.setAttribute("data-pending", String(!!pendingPerspectiveId && item.id === pendingPerspectiveId));
         card.disabled = switchingPerspective;
         const top = document.createElement("span");
         top.className = "perspective-top";
@@ -3460,8 +3781,9 @@
       if (!responseSelection || switchingPerspective || busy) return;
       const stamp = clock.snapshot();
       switchingPerspective = true;
+      pendingPerspectiveId = perspectiveId;
       renderPerspectives(activePerspectives);
-      setWhisper("换一位知乎答主讲给你听…", 2000);
+      setWhisper("换一位知乎答主讲给你听…", 8000);
       silence();
       try {
         const token = await sessionToken();
@@ -3489,11 +3811,17 @@
         play3d("happy");
         setWhisper(source?.author ? ("现在由 @" + source.author + " 的视角接着讲～") : "换了个新视角！", 2600);
         if (speakEnabled && responseText) speak();
-      } catch {
-        if (clock.current(stamp)) toast("这个视角暂时没能切过去，可以再点一次。");
+      } catch (error) {
+        if (clock.current(stamp)) {
+          // 把服务端真正的理由说出来（409 这一轮已经更新 / 404 没这个视角 / 422 这位答主没有可读依据），
+          // 免得一律弹「再点一次」——点了还是同样的失败
+          const reason = error && error.status && typeof error.message === "string" ? error.message.trim() : "";
+          toast(reason || "这个视角暂时没能切过去，可以再点一次。");
+        }
       } finally {
         if (clock.current(stamp)) {
           switchingPerspective = false;
+          pendingPerspectiveId = "";
           renderPerspectives(activePerspectives);
         }
       }
@@ -3503,10 +3831,12 @@
       photoHotspots = [];
       visitedHotspots = new Set();
       scanningHotspots = false;
+      showScan(false);
       const box = el("photo-hotspots");
       if (box) { box.replaceChildren(); box.hidden = true; }
       const label = el("radar-label");
       if (label) label.textContent = "找宝藏点";
+      if (marquee) marquee.sync();
     }
 
     function updateRadarLabel() {
@@ -3550,6 +3880,22 @@
         });
         box.append(btn);
       }
+      if (marquee) marquee.sync();      // 宝藏图谱的每个点也套一圈跑马灯（和点选共用同一套效果）
+    }
+
+    // 雷达扫描的那道光带：铺在 #photo 上（layoutFrame 已把 #photo 摆成图片实际显示区域），扫完淡出
+    let scanHideTimer = 0;
+    function showScan(on) {
+      const box = el("photo-scan");
+      if (!box) return;
+      cancelLater(scanHideTimer);
+      if (!on) {
+        box.setAttribute("data-on", "false");
+        scanHideTimer = later(() => { if (!scanningHotspots) box.hidden = true; }, 220);
+        return;
+      }
+      box.hidden = false;
+      box.setAttribute("data-on", "true");
     }
 
     async function scanHotspots() {
@@ -3563,6 +3909,7 @@
       scanningHotspots = true;
       updateRadarLabel();
       actions();
+      showScan(true);
       setWhisper("看山帮你扫描整张图的宝藏点～", 2400);
       try {
         const token = await sessionToken();
@@ -3581,6 +3928,7 @@
       } catch {
         if (clock.current(stamp)) toast("雷达暂时没扫出热点，直接点画面任意位置就行。");
       } finally {
+        showScan(false);
         if (clock.current(stamp)) {
           scanningHotspots = false;
           updateRadarLabel();
@@ -3635,6 +3983,8 @@
         }
         activeQuiz = data;
         renderQuiz(data);
+        // 按钮挪到「看山想问」卡上了，题目还在下面：出题后把题目滚进视线里
+        if (card.scrollIntoView) card.scrollIntoView({block: "nearest", behavior: "smooth"});
         if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = "收起猜猜看"; }
       } catch {
         if (clock.current(stamp)) {
@@ -3844,6 +4194,9 @@
       if (!card.hidden) {
         draft.value = buildZhihuAskDraft();
         if (copyBtn) copyBtn.textContent = "复制文案";
+        if (typeof card.scrollIntoView === "function") {
+          try { card.scrollIntoView({block: "nearest", behavior: "smooth"}); } catch {}
+        }
       }
     }
 
@@ -4012,6 +4365,30 @@
     showMedia();
     // 打开即进入通话：直接请求摄像头；被拒或没有摄像头就显示空状态，等你选一张图。
     startCamera(false, false);
+
+    // ── 抠图描边跑马灯（demo）────────────────────────────────────
+    // 地址带 ?marquee=1 才加载 marquee.js：浏览器里跑 RMBG-1.4 抠出主体、描边、跑一圈暖黄光；
+    // 宝藏图谱的每个点共用同一套效果。推理超过预算（默认 2500ms，可用 &budget=8000 调）就立刻退回原来的虚线圈选。
+    try {
+      const query = String(location.search || "");
+      if (/[?&]marquee(=1)?(&|$)/.test(query)) {
+        const found = /[?&]budget=(\d+)/.exec(query);
+        const budgetMs = found ? Math.max(200, Number(found[1]) || 2500) : 2500;
+        const devMatch = /[?&]device=(wasm|webgpu)(&|$)/i.exec(query);
+        const forcedDevice = devMatch ? devMatch[1].toLowerCase() : "";
+        const sizeMatch = /[?&]size=(\d+)/.exec(query);
+        const targetSize = sizeMatch ? Number(sizeMatch[1]) : 320;
+        const script = document.currentScript && document.currentScript.src;
+        const base = script ? script.replace(/[^/]*$/, "") : "/assets/";
+        import(base + "marquee.js").then(mod => {
+          marquee = mod.createMarquee({photo, img: subject, stage, getPoint: () => keyboardPoint || point, getHotspots: () => photoHotspots, budgetMs, forcedDevice, targetSize});
+          window.__marquee = marquee;     // demo 调试用：控制台里看 state.events
+          marquee.sync();
+        }).catch(() => {});
+      }
+    } catch (error) {
+      /* demo 起不来：保持现状 */
+    }
   }
 
   if (typeof module !== "undefined" && module.exports) {

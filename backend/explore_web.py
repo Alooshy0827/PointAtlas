@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
+from fastapi.staticfiles import StaticFiles
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse
 
 from backend.explore_asr import MAX_ASR_BYTES, remote_asr_enabled
@@ -20,6 +21,7 @@ ASSETS = frozenset({
     "kanshan-line-front.png", "kanshan-line-side.png", "kanshan-line-profile.png",
     "ZCOOLKuaiLe-Regular.ttf",
     "mascot3d.js", "three.module.min.js", "three-LICENSE.txt",
+    "marquee.js", "marquee-worker.js",   # 抠图描边跑马灯 demo（页面带 ?marquee=1 才加载）
 })
 
 
@@ -106,6 +108,13 @@ def create_app(*, model_lifespan=nullcontext):
     app.state.remote_asr = asyncio.Semaphore(4)
     app.add_middleware(RequestLimits)
     app.include_router(router)
+    # 抠图描边跑马灯 demo 的运行时与模型（前端 assets/vendor/marquee、assets/models）。
+    # 目录存在才挂出来：没放模型时页面照常工作，只是 ?marquee=1 加载失败后自动退回圈选。
+    for name in ("vendor/marquee", "models"):
+        directory = FRONTEND / "assets" / name
+        if directory.is_dir():
+            app.mount("/assets/" + name, StaticFiles(directory=str(directory)),
+                      name="marquee-" + name.replace("/", "-"))
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_request, exc):

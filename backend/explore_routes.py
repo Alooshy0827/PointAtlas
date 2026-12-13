@@ -187,6 +187,9 @@ def _public_perspectives(items: list[dict] | None, active_id: str = "p0") -> lis
         if not isinstance(item, dict) or not item.get("id") or not item.get("author"):
             continue
         ev = str(item.get("evidence") or "").strip()
+        if not ev:
+            # 没有可读依据的视角，点了也只会弹「没能切过去」——压根别放进卡片
+            continue
         out.append({
             "id": str(item["id"]),
             "lens": str(item.get("lens") or "principle"),
@@ -298,6 +301,9 @@ class Session:
     explanation: dict | None = None
     active_answer: tuple[int, int, dict] | None = None
     quiz_cache: dict[tuple[int, str], dict] = field(default_factory=dict)
+    # 其它视角的讲述先在后台写好存这儿：点「另一视角」时直接端出来，不用等直答再想 3 秒
+    perspective_cache: dict[tuple[int, int, str], dict] = field(default_factory=dict)
+    perspective_tasks: list[asyncio.Task] = field(default_factory=list, repr=False)
     last_status: str = ""
     last_question: str = ""
     first_tellings: dict[tuple[str, str, str], dict] = field(default_factory=dict)
@@ -319,8 +325,16 @@ class Session:
                 task.cancel()
         self.speech_tasks.clear()
 
+    def cancel_perspective_warm(self):
+        for task in self.perspective_tasks:
+            if not task.done() and not task.cancelling():
+                task.cancel()
+        self.perspective_tasks = []
+        self.perspective_cache.clear()
+
     def interrupt(self):
         self.cancel_speech()
+        self.cancel_perspective_warm()
         if self.asr_task is not None and not self.asr_task.done() and not self.asr_task.cancelling():
             self.asr_task.cancel()
         if self.run is not None:
@@ -701,6 +715,13 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
             if key not in session.first_tellings and len(session.first_tellings) >= 32:
                 del session.first_tellings[next(iter(session.first_tellings))]
             session.first_tellings[key] = {k: v for k, v in explanation.items() if k != "guide"}
+    # 其它视角的讲稿现在就后台写好：点「另一视角」时不用再等直答想 3 秒
+    if matched and isinstance(session.explanation, dict) and session.explanation.get("perspectives"):
+        _warm_perspectives(
+            session, session.explanation["perspectives"],
+            (session.detail or {}).get("label") or result.get("detail") or "这个细节",
+            session.explanation.get("query", ""),
+        )
     return result
 
 
@@ -1040,6 +1061,48 @@ async def stop(selection: Selection, session: Session = Depends(current_session)
     return {"ok": True}
 
 
+def _warm_perspectives(session: Session, perspectives: list, label: str, query: str):
+    """后台把其它视角的讲述先写好。
+
+    点「另一视角」原本要等直答现场重新组织一段话（约 3 秒），体感像卡住；
+    答案一给出就在后台把另外几张卡讲稿写好存进 session，点的时候直接端出来。
+    """
+    pending = [
+        p for p in perspectives or ()
+        if isinstance(p, dict) and p.get("id") and p.get("evidence") and p.get("author") and not p.get("active")
+    ]
+    if not pending:
+        return
+    key_base = (session.version, session.selection)
+    style = session.memory.persona.content_style
+    live = bool((session.detail or {}).get("live_capture", False))
+
+    async def warm(p):
+        out = None
+        for attempt in (0, 1):
+            try:
+                out = await explain_perspective_source(p, label, query=query, persona_style=style, live_capture=live)
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                print(f"perspective_warm failed id={p.get('id')} attempt={attempt} error={error!r}", flush=True)
+                out = None
+            if isinstance(out, dict) and out.get("status") == "matched":
+                break
+            print(f"perspective_warm retry id={p.get('id')} attempt={attempt} status={(out or {}).get('status')}", flush=True)
+            if attempt == 0:
+                await asyncio.sleep(0.8)   # 两张卡同时开口，偶尔有一个会被限流：隔一下再试一次
+        if session.closed or (session.version, session.selection) != key_base:
+            return
+        if isinstance(out, dict) and out.get("status") == "matched":
+            session.perspective_cache[(key_base[0], key_base[1], str(p["id"]))] = out
+
+    for p in pending:
+        task = asyncio.create_task(warm(p))
+        session.track(task)
+        session.perspective_tasks.append(task)
+
+
 @router.post("/perspective")
 async def switch_perspective(body: PerspectiveRequest, session: Session = Depends(current_session)):
     """Switch to another real Zhihu author perspective from the current search batch."""
@@ -1054,11 +1117,16 @@ async def switch_perspective(body: PerspectiveRequest, session: Session = Depend
         raise HTTPException(404, "未找到对应的知乎视角。")
     label = (session.detail or {}).get("label") or (await run.result()).get("detail") or "这个细节"
     query = session.explanation.get("query", "")
-    explanation = await explain_perspective_source(
-        picked, label, query=query,
-        persona_style=session.memory.persona.content_style,
-        live_capture=bool((session.detail or {}).get("live_capture", False)),
-    )
+    cache_key = (body.version, body.selection, body.perspective_id)
+    explanation = session.perspective_cache.get(cache_key)
+    if explanation is None:
+        explanation = await explain_perspective_source(
+            picked, label, query=query,
+            persona_style=session.memory.persona.content_style,
+            live_capture=bool((session.detail or {}).get("live_capture", False)),
+        )
+        if isinstance(explanation, dict) and explanation.get("status") == "matched":
+            session.perspective_cache[cache_key] = explanation
     if session.closed or body.version != session.version or body.selection != session.selection or session.run is not run:
         raise stale()
     source = explanation.get("source")

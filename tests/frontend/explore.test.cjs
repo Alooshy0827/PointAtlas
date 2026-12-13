@@ -56,6 +56,8 @@ function element() {
     replaceChildren() { this.children = []; },
     setAttribute(name, value) { this[name] = value; },
     getAttribute(name) { return this[name]; },
+    hasAttribute(name) { return this[name] !== undefined; },
+    removeAttribute(name) { delete this[name]; },
     focus() {},
     addEventListener(name, handler) { listeners.set(name, handler); },
     fire(type, attrs = {}) {
@@ -80,13 +82,18 @@ const photo = (name = "photo.png") => {
 };
 
 async function openDemo({stream, customSpeech, Audio, AudioContext, createElement = element,
-                         globals = {}, upload = true, visualViewport} = {}) {
+                         globals = {}, upload = true, visualViewport, avatarFrame = false} = {}) {
   const elements = new Map();
   const browser = element();
   const get = id => {
     if (!elements.has(id)) elements.set(id, element());
     return elements.get(id);
   };
+  // 头像框：默认测试里没有这张卡（frameEl() 为 null，看山只会站在岛角）。
+  // 要验「缩在框里 / 站在外面」的分类时传 avatarFrame，用 frame.shown = false 模拟主内容框让位（display:none → 没有 rects）。
+  const frame = avatarFrame ? Object.assign(element(), {
+    getClientRects() { return this.shown === false ? [] : [{}]; }
+  }) : null;
   const points = [];
   const uploads = [];
   const files = [];
@@ -115,7 +122,8 @@ async function openDemo({stream, customSpeech, Audio, AudioContext, createElemen
     return pending.promise;
   };
   const document = {getElementById: get, createElement,
-    querySelector: selector => (selector === ".sheet-card" ? get("sheet-card") : null)};
+    querySelector: selector => (selector === ".sheet-card" ? get("sheet-card")
+      : selector === ".nudge-avatar" ? frame : null)};
   vm.runInNewContext(fs.readFileSync(scriptPath, "utf8"), {
     document,
     window: {...browser, Audio, AudioContext, visualViewport, innerHeight: visualViewport ? 800 : undefined,
@@ -138,7 +146,7 @@ async function openDemo({stream, customSpeech, Audio, AudioContext, createElemen
     browser.fire("click", {isTrusted: true});
     get("surface").fire("click", {detail: 1, clientX: x, clientY: y});
   };
-  return {get, points, uploads, stops, clickPoint, speech, files, requests, choose, document};
+  return {get, points, uploads, stops, clickPoint, speech, files, requests, choose, document, frame};
 }
 
 test("手机键盘缩小可视区域时抬高输入栏，失焦后恢复", async () => {
@@ -740,6 +748,88 @@ test("刘看山：点选时从岛里跑到点击处，讲完跑回岛里", async
   assert.equal(get("avatar").style.transform, docked);
 });
 
+test("设置与主内容互斥：看山按打开那一刻的状态分类恢复，3D 不会被切成 2D", async () => {
+  const control = element();
+  const window = Object.assign(control, {innerWidth: 1280, innerHeight: 800, matchMedia: () => ({matches: true})});
+  const queue = [];
+  const timers = {
+    setTimeout: (fn, ms) => { queue.push({fn, ms: ms || 0, done: false}); return queue.length; },
+    clearTimeout: id => { if (id) queue[id - 1] = null; },
+    // 按时间顺序跑到虚拟时刻 budget 为止：讲稿的句子高亮排在后面，别一口气把整段讲完
+    advance(budget) {
+      let now = 0;
+      for (let guard = 0; guard < 100; guard++) {
+        let pick = -1;
+        for (let i = 0; i < queue.length; i++) {
+          const item = queue[i];
+          if (!item || item.done || now + item.ms > budget) continue;
+          if (pick < 0 || item.ms < queue[pick].ms) pick = i;
+        }
+        if (pick < 0) break;
+        const item = queue[pick];
+        item.done = true;
+        now += item.ms;
+        item.fn();
+      }
+    }
+  };
+  const {get, frame, points, clickPoint} = await openDemo({
+    avatarFrame: true,
+    globals: {window, setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout}
+  });
+  const avatar = get("avatar");
+  const guide = get("guide");
+  const settings = () => get("btn-settings").fire("click");
+  const settle = () => new Promise(done => setTimeout(done, 540));   // 刚落框 500ms 内别因为一次抖动就判「框没了」
+
+  // 初始：框在画面上 → 他缩在框里，2D 头亮着
+  assert.equal(avatar["data-home"], "true");
+  assert.equal(frame["data-live"], "true");
+
+  // ① 打开时缩在框里（2D）：设置打开 → 3D 顶出来站到岛左上角；收起 → 回到框里
+  await settle();
+  frame.shown = false;                    // 主内容框让位给设置卡
+  settings();
+  control.fire("resize");                 // 岛重排
+  assert.equal(avatar["data-home"], "false");
+  assert.equal(frame["data-live"], "false");
+  frame.shown = true;                     // 主内容框回来
+  settings();
+  timers.advance(50);
+  assert.equal(avatar["data-home"], "true");
+  assert.equal(frame["data-live"], "true");
+
+  // ② 打开时就是 3D 站在外面：收起后主内容框回来了，他也不进框、不换 2D
+  frame.shown = false;
+  control.fire("resize");
+  assert.equal(avatar["data-home"], "false");
+  settings();
+  frame.shown = true;
+  settings();
+  timers.advance(50);
+  control.fire("resize");                 // 回来后的布局回声也别把他按进框里
+  assert.equal(avatar["data-home"], "false");
+  assert.equal(frame["data-live"], "false");
+
+  // ③ 打开时正在圆框里讲：设置期间 3D 原地等着（不被当成「讲完了」），收起后仍在讲
+  await new Promise(done => setTimeout(done, 820));   // 上一步「出门」的动作窗口（120ms）先过去
+  clickPoint(60, 40);
+  await flush();
+  await new Promise(done => setTimeout(done, 200));   // 出门动作窗口（减少动态效果时 120ms）先过去
+  points[0].resolve(finding("杯沿", "讲完就回去。"));
+  await flush();
+  timers.advance(100);
+  assert.equal(guide["data-talking"], "true");
+  frame.shown = false;
+  settings();
+  control.fire("resize");
+  assert.equal(guide["data-talking"], "true");
+  frame.shown = true;
+  settings();
+  timers.advance(50);
+  assert.equal(guide["data-talking"], "true");
+});
+
 test("同细节追问保留此前讲述、问句、回复与署名，限四条，改名、切点及换图清空", async () => {
   const {get, points, clickPoint, choose} = await openDemo();
   const thread = get("qa-thread");
@@ -978,20 +1068,23 @@ test("岛面一级只剩讲述与图标：控制条是图标按钮，提示行�
   // 平时不显示提示行，也不需要它。
   assert.equal(get("note").hidden, true);
   assert.equal(get("photo").style.top, "0px");
+  assert.equal(get("photo").style.transform, "translateY(0px)");
   clickPoint(60, 40);
   await flush();
   assert.equal(get("island")["data-state"], "busy");
   assert.equal(get("note").hidden, true);
   // 测试桩里岛顶在 0、点在 y=0.4（底边 0.44）：画面上移 68px，让点选处露在岛上方 24px 之外。
-  assert.equal(get("photo").style.top, "-68px");
+  // 上移量走 transform（top 只留未上移时的位置）：整张大图不用逐帧重排重绘。
+  assert.equal(get("photo").style.top, "0px");
+  assert.equal(get("photo").style.transform, "translateY(-68px)");
   // 结果回来后圈选框更低（底边 0.3+0.2=0.5）：继续上移到 74px，但画面底边不会移到岛顶之上。
   points[0].resolve({...finding("杯沿"), region: [0.2, 0.3, 0.25, 0.2]});
   await flush();
-  assert.equal(get("photo").style.top, "-74px");
+  assert.equal(get("photo").style.transform, "translateY(-74px)");
   // 换图后没有圈选处，画面回位。
   choose("next.png");
   await flush();
-  assert.equal(get("photo").style.top, "0px");
+  assert.equal(get("photo").style.transform, "translateY(0px)");
 });
 
 test("没有 WebGL 时刘看山保留线稿：3D 模块不加载，情绪与动作仍走线稿姿态", async () => {
