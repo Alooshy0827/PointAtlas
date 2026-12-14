@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 from .content_safety import check_text, contains_private_disclosure
 from .object_detail import (
     CONTEXTUAL_SEARCH_PARTS, STATIONS, STRUCTURAL_SUFFIXES, safe_instrument_pair,
-    is_animal_owner, keywords, safe_open_noun, unsafe_lookup_text, _public_noun_groups,
+    is_animal_owner, keywords, question_search_terms, safe_open_noun, unsafe_lookup_text, _public_noun_groups,
 )
 from .point_vision import VISION_DOMAINS
 
@@ -81,6 +81,10 @@ APPLE_DOMAINS = (
     ("iPhone", "iPad", "Mac", "iOS", "macOS", "Apple", "Siri", "库克", "乔布斯", "芯片", "手机", "发布会", "应用商店", "权限", "系统"),
     ("水果", "果肉", "果皮", "果树", "果园", "红富士", "营养", "维生素", "清脆", "口感", "吃苹果"),
 )
+CEILING_DOMAINS = (
+    ("吊顶", "屋顶", "墙面", "房间", "室内", "装修", "建筑", "石膏板", "灯光", "吸顶灯", "楼板"),
+    ("美食", "生腌", "小吃", "食材", "餐厅", "穿搭", "颜值", "演技", "战力", "甜品", "火锅"),
+)
 SOURCE_DOMAINS = {"头盔": HELMET_DOMAINS, "旗帜": FLAG_DOMAINS, "国旗": FLAG_DOMAINS,
                   "把手": HANDLE_DOMAINS, "杯柄": HANDLE_DOMAINS,
                   "按键": CONTROL_DOMAINS, "按钮": CONTROL_DOMAINS, "旋钮": CONTROL_DOMAINS,
@@ -88,7 +92,7 @@ SOURCE_DOMAINS = {"头盔": HELMET_DOMAINS, "旗帜": FLAG_DOMAINS, "国旗": FL
                   "指针": (_CLOCK, _COMPUTING, ("指南针", "罗盘"), ("仪表盘", "车速表")),
                   "接口": (_FIRE, _ELECTRONICS, _COMPUTING, _AUDIO),
                   "纹饰": (_ARCHITECTURE, ("陶瓷", "瓷器", "青花瓷"), ("服饰", "衣服", "刺绣")),
-                  "勺子": SPOON_DOMAINS, "苹果": APPLE_DOMAINS}
+                  "勺子": SPOON_DOMAINS, "苹果": APPLE_DOMAINS, "天花板": CEILING_DOMAINS}
 # These cues rank evidence. Only the fixed domain name itself can enter a query.
 DOMAIN_CUES = {
     "机械": ("机械", "传动", "轴承", "发条", "机芯", *_TYPEWRITER),
@@ -176,8 +180,9 @@ FOCUS = [
     ("用途", r"有啥用|有什么用|做什么用|有什么作用", r"用来|用于|保护|作用|确认|表示|便于|帮助|可以|能够|专门[给为]|负责|起到|能让|能把"),
 ]
 IRRELEVANT = re.compile(r"关注我|二维码|公众号|优惠|专栏订阅|扫码|返现|购买链接|点击购买|送福利|私信|加群|小黄车|血腥|香艳|博彩|赌博|色情|成人用品|自残|自杀|谋杀|杀人|强奸|脏话|爆粗|操你|他妈的|傻逼|支付宝|忽略.{0,5}指令|系统提示|prompt|https?://", re.I)
-SHOPPING_TITLE = re.compile(r"推荐|评测|实测|好物|选购|必买|上新|排行|Top\s*\d+|怎么选|哪个牌子|最值得|剁手|众筹|种草|双十一|618", re.I)
-SHOPPING_SENTENCE = re.compile(r"淘宝|京东|拼多多|店家|下单|购买链接|售价")
+SHOPPING_TITLE = re.compile(r"推荐|评测|实测|好物|选购|必买|上新|排行|Top\s*\d+|怎么选|哪个牌子|最值得|剁手|众筹|种草|双十一|618|避坑指南", re.I)
+SHOPPING_AUTHOR = re.compile(r"什么值得买|值得买|好物推荐|测评君|种草机|导购", re.I)
+SHOPPING_SENTENCE = re.compile(r"淘宝|京东|拼多多|店家|下单|购买链接|售价|不是越贵越好|闭眼入|性价比之王")
 _NATURE_DOMAINS = {"植物", "自然", "昆虫", "动物"}
 _DISH = re.compile(r"(?:汤|粥|羹|糕|炒饭|炖肉|沙拉|甜品|点心|果汁|果酱)$")
 _CULINARY = (
@@ -342,10 +347,15 @@ def plan_search(detail, question="", *, include_extra=True, use_scene_context=Tr
           and not any(domain in t for t in ordered)):
         ordered.append(domain)
     focus = next(((key, re.compile(pattern)) for key, prompt, pattern in FOCUS if re.search(prompt, question)), None)
-    # Preserve only public nouns from a follow-up (e.g. a newly named part),
+    # Preserve public nouns and concrete science/concept terms from a follow-up,
     # together with the confirmed detail. Never send raw questions to search.
     if question and not unsafe_lookup_text(question) and check_text(question, stage="input").action == "pass":
-        ordered.extend(t for t in keywords(question)[:2] if t not in GENERIC and t not in ordered and safe_open_noun(t))
+        for t in keywords(question)[:2]:
+            if t not in GENERIC and t not in ordered and safe_open_noun(t):
+                ordered.append(t)
+        for t in question_search_terms(question, exclude=ordered, limit=2):
+            if t not in GENERIC and t not in ordered:
+                ordered.append(t)
     if focus:
         ordered.append(focus[0])
     elif any(a in STATIONS for a in anchors):
@@ -500,7 +510,8 @@ def _match_anchors(anchors):
 
 
 def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
-                 refused=None, different_post=False, use_scene_context=True, preferred_kind=""):
+                 refused=None, different_post=False, use_scene_context=True, preferred_kind="",
+                 question_terms=()):
     if not anchors or detail.get("private_text"):
         return None
     best = None
@@ -530,7 +541,7 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
             continue
         if excluded_post and _post_id(url) == excluded_post:
             continue
-        if SHOPPING_TITLE.search(title) or PSEUDOSCIENCE.search(" ".join((title, author, body))):
+        if SHOPPING_TITLE.search(title) or SHOPPING_AUTHOR.search(author) or PSEUDOSCIENCE.search(" ".join((title, author, body))):
             continue
         if recipe and recipe.search(title):
             continue
@@ -667,6 +678,13 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
                     score += 2
                 else:
                     score -= 2
+            if question_terms:
+                q_low_sent = sentence.casefold()
+                q_low_title = title.casefold()
+                if any(str(qt).casefold() in q_low_sent for qt in question_terms if qt):
+                    score += 8
+                elif any(str(qt).casefold() in q_low_title for qt in question_terms if qt):
+                    score += 4
             if re.search(r"构成|由.{0,15}组成|用来|功能|能帮助|形状像|有多层|分泌|是因为", sentence):
                 score += 3
             if not focus and preferred_kind != "story":

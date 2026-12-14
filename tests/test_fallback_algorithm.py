@@ -274,6 +274,36 @@ class GateTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.fb.await_args.kwargs["previous_text"], SCRIPT["text"])
         self.assertEqual(self.fb.await_args.kwargs["question"], "为什么能固定？")
 
+    async def test_specific_followup_after_zhihu_searches_question_terms_and_falls_back_when_unanswered(self):
+        from backend.agents.object_detail import question_search_terms, safe_open_noun
+
+        for word in ("银杏叶", "圆形井盖", "蜘蛛网", "保温杯", "恐龙"):
+            self.assertTrue(safe_open_noun(word), f"{word} must not be killed as proper noun")
+        self.assertEqual(safe_open_noun("张小明"), "")
+
+        self.assertIn("保温", question_search_terms("水杯为什么能保温？", exclude=["水杯"]))
+        latte_terms = question_search_terms("为什么拿铁表面会有拉花？", exclude=["咖啡杯"])
+        self.assertIn("拿铁", latte_terms)
+        self.assertNotIn("面会", latte_terms)
+        fan_terms = question_search_terms("为什么风扇转快了看起来像倒转？", exclude=["电风扇"])
+        self.assertIn("倒转", fan_terms)
+        self.assertNotIn("看起", fan_terms)
+        self.assertIn("ABC", question_search_terms("键盘为什么不是按ABC顺序排列的？", exclude=["键盘"]))
+        self.assertEqual(question_search_terms("我叫张小明，为什么能保温？"), [])
+
+        # Prior Zhihu answer does not cover the specific follow-up -> searches Zhihu with real terms,
+        # and if Zhihu has no evidence answering this question, cleanly falls back without leaking prior Zhihu text.
+        row = hit("水杯材质介绍", "玻璃杯和不锈钢水杯都可以用来喝水。")
+        previous = dict(kind="science", source=select(detail("水杯"), [row])[1], text="玻璃水杯很常见。")
+        self.search.return_value = [row]
+        self.narrate.side_effect = exp.ZhidaInsufficient("evidence_insufficient")
+        out = await exp.explain_detail(detail("水杯", previous_explanation=previous), "水杯为什么能保温？")
+        self.assertEqual(out["status"], "fallback")
+        self.assertEqual(out["narration"], "third_party_ai")
+        self.assertIsNone(out["source"])
+        self.assertEqual(self.fb.await_args.kwargs["previous_text"], "")
+        self.assertTrue(any("保温" in call.args[0] for call in self.search.await_args_list))
+
     async def test_disabled_or_failing_gateway_returns_no_match(self):
         self.available.return_value = False
         self.assertEqual((await exp.explain_detail(detail("卡环")))["status"], "no_match")

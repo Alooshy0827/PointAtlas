@@ -639,11 +639,18 @@ _VISUAL_HEADS = _STRUCTURAL_DETAILS | frozenset("""
     瓶盖 瓶身 标签 拉花 泡沫 饮料瓶 图案 咖啡杯 猫耳朵 车把手 果盘 水果 博物馆 卧室
     古建筑 屋脊神兽 屋脊小兽 无人机 遥控器 无人机遥控器 研磨机 咖啡研磨机 缝纫机
     摩天轮 竹蜻蜓 旋转木马 手机壳
+    银杏 银杏叶 银杏树 井盖 圆形井盖 下水道井盖 窨井盖 盲道 盲道地砖 反光道钉 道钉
+    桥梁伸缩缝 伸缩缝 抱鼓石 门墩 荷叶 梧桐果球 悬铃木 树干苔藓 苔藓 树皮皮孔 皮孔
+    蝉蜕 知了壳 蜘蛛网 蛛网 蜗牛壳 蜗牛 恐龙 霸王龙 三角龙 保温杯 热水壶 暖水瓶
+    电风扇 空调 插线板 耳机 键盘 鼠标 台灯 绿萝 仙人掌 蒲公英 向日葵 显微镜 望远镜
+    放大镜 地球仪 指南针 磁铁 算盘 沙漏 温度计 彩虹 琥珀 化石 火山 红绿灯 斑马线
+    灭火器 吊顶 石膏板 拿铁 真空层 天花板 窗帘
 """.split())
 _VISUAL_MODIFIERS = frozenset("""
     老式 旧式 传统 复古 古代 古建 古建筑 古典 现代 机械 机械式 电子 电动 手动 手摇 手摇式 拨号 转盘
     木制 木质 石制 石质 金属 铜制 铁制 陶瓷 玻璃 塑料 琉璃 黑胶 大型 小型 便携 家用 蒸汽 工业
     双筒 单筒 光学 天文 消防 消防车 立式 台式 自动 半自动 户外 地上 地下
+    圆形 方形 扇形 螺旋 铸铁 防滑 反光 不锈钢 透明 真空 隔热
 """.split())
 # A generic material suffix can be dropped on a search retry, but only
 # after validating the entire label, including the owner before the suffix.
@@ -770,6 +777,87 @@ def safe_open_noun(raw: str) -> str:
         if len(head) > 6 and not _visual_compound(head, tags):
             return ""
     return ALIASES.get(head, head)
+
+
+_QUESTION_STOPWORDS = frozenset("""
+    什么 为什么 为啥 为何 怎么 怎样 怎么样 如何 哪里 哪儿 哪个 哪些 多少 多久 多大 多高 多远 多重
+    可以 能不能 能够 会不会 是不是 有没有 还有 没有 不是 就是 还是 但是 因为 所以 如果 虽然
+    这个 那个 这些 那些 这里 那里 这样 那样 它们 我们 你们 他们 自己 别人 大家
+    一下 一点 一些 一个 一种 一起 一般 一样 一直 时候 地方 东西 样子 原因 原理 作用 功能 用途
+    故事 经历 历史 以前 原来 后来 现在 今天 昨天 明天 知道 告诉 介绍 解释 回答 觉得 感觉 认为
+    看起来 听起来 摸起来 闻起来 吃起来 怎么回事 什么用 干什么 做什么 用来干嘛 真的 非常 特别 比较
+    表面 里面 外面 上面 下面 旁边 中间 周围 顺序 方式 方法 情况 问题 意思 区别 不同 关系 特点 构造 结构
+    说法 道理 秘密 知识 奥秘 内容 现象 细节 部分 方面 地方 东西 好玩 有趣 神奇 厉害
+""".split())
+_ASCII_TECH_TOKEN = re.compile(r"(?<![A-Za-z0-9])(?:ABC|QWERTY|LED|USB|WiFi|WIFI|CPU|GPU|GPS|NFC|DNA|RNA|CO2|O2|H2O|pH|UV|UVB|UVA|5G|4G|3D|2D|VR|AR|AI|ISO|FPS|RPM)(?![A-Za-z0-9])", re.I)
+
+
+def question_search_terms(question: str, exclude=(), limit: int = 2) -> list[str]:
+    """Extract safe, high-signal public concept terms from a child's follow-up question.
+
+    Never forwards personal info, brands, instructions, or raw sentences.
+    """
+    raw = unicodedata.normalize("NFKC", str(question or "")).strip()[:200]
+    if (not raw or PRIVATE_WORDS.search(raw) or unsafe_lookup_text(raw)
+            or check_text(raw, stage="input").action != "pass"):
+        return []
+    skip = {str(x).strip() for x in (exclude or ()) if x}
+    found: list[str] = []
+
+    def _add(term: str) -> None:
+        if not term or term in _QUESTION_STOPWORDS or term in _GENERIC_LABELS:
+            return
+        if any(term == s or (len(term) >= 2 and term in s) for s in skip):
+            return
+        if term not in found:
+            found.append(term)
+
+    # 1. Public dictionary longest-match over Chinese clauses (2–4 chars, excluding proper tags).
+    tags = _visual_tags()
+    nouns = _common_nouns()
+    for chunk in re.findall(r"[\u3400-\u9fff]{2,}", raw):
+        i = 0
+        n = len(chunk)
+        while i < n:
+            # Skip full stopword phrases first so fragments like 表面会→面会 / 看起来→看起 never leak.
+            stop_skip = 0
+            for slen in (4, 3, 2):
+                if i + slen <= n and chunk[i:i + slen] in _QUESTION_STOPWORDS:
+                    stop_skip = slen
+                    break
+            if stop_skip:
+                i += stop_skip
+                continue
+            matched = ""
+            for length in (4, 3, 2):
+                if i + length > n:
+                    continue
+                cand = chunk[i:i + length]
+                if cand in _QUESTION_STOPWORDS or cand in _GENERIC_LABELS:
+                    continue
+                if PRIVATE_WORDS.search(cand) or unsafe_lookup_text(cand) or _INVALID_OPEN_NOUN.search(cand):
+                    continue
+                if check_text(cand, stage="input").action != "pass":
+                    continue
+                in_pub = cand in _PUBLIC_LABELS or cand in nouns
+                tag = tags.get(cand, "")
+                # Accept public visual nouns, common nouns, and concrete science/action verbs (e.g. 保温/制冷/倒转/开裂/排列/水培)
+                if in_pub or (tag in {"v", "vn", "a", "an", "b"} and not _has_proper_name(cand, tags)):
+                    matched = cand
+                    break
+            if matched:
+                _add(matched)
+                i += len(matched)
+            else:
+                i += 1
+
+    # 2. Safe short technical/alphabet tokens (e.g. ABC, QWERTY, LED, CO2).
+    for m in _ASCII_TECH_TOKEN.finditer(raw):
+        tok = m.group(0).upper() if m.group(0).lower() not in {"wifi", "ph"} else m.group(0)
+        _add(tok)
+
+    # Prefer specific longer / non-excluded terms first; cap cleanly.
+    return found[:max(1, int(limit))]
 
 
 def safe_instrument_pair(owner, part):

@@ -6,7 +6,7 @@ import re
 
 from ..explore_timing import timed
 from .content_safety import check_text
-from .object_detail import safe_instrument_pair, unsafe_lookup_text
+from .object_detail import question_search_terms, safe_instrument_pair, unsafe_lookup_text
 from .source_match import (
     _context_terms, _detail_terms, _domain, _match_anchors, extract_zhihu_question_link, match_perspectives,
     match_source, plan_search, search_steps,
@@ -156,11 +156,15 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
         elif not previous_text:
             previous_text = photo_context[:520]
     previous_kind = previous.get("kind")
-    needs_more = question and _ASK_MORE.search(question)
+    needs_more = bool(question and _ASK_MORE.search(question))
+    q_terms = question_search_terms(question, exclude=[label], limit=3) if (question and not needs_more) else []
+    specific_followup = bool(question and not needs_more)
     persona_style = detail.get("persona_style", preferred_kind or "balanced")
     emotion = detail.get("emotion", "")
     live_capture = bool(detail.get("live_capture", False))
-    if (previous_source and question and not needs_more
+    prev_ev = str(previous_source.get("evidence") or "").casefold()
+    prev_covers_q = (not q_terms) or any(t.casefold() in prev_ev for t in q_terms)
+    if (previous_source and question and not needs_more and prev_covers_q
             and (not focus or previous_kind == "story" or focus[0] != "经历")):
         try:
             out = await _narrate_source(previous_kind, previous_source, label, previous.get("query", query),
@@ -180,6 +184,7 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
                 return _observation("no_match", "这段原文还不足以回答这个问题。你可以换个问法，或指另一处。", query)
     old_passage = previous_source.get("evidence", "") if question else ""
     refused = None
+    followup_insufficient_only = False
     for step in steps:
         query = step.query
         if refused and not question and not step.parent and query.endswith(" 科普 特点"):
@@ -196,11 +201,13 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
         # Reuse this batch before paying for another query. Exact detail always
         # outranks relaxed detail, which outranks a clearly labelled parent.
         same_batch_refusal = False
+        batch_attempts = 0
         for candidate in _matching_levels(steps):
             while True:
                 match = match_source(items, candidate.detail, candidate.anchors, focus, old_passage,
                                      refused=refused, different_post=same_batch_refusal,
-                                     use_scene_context=candidate.scene, preferred_kind=preferred_kind)
+                                     use_scene_context=candidate.scene, preferred_kind=preferred_kind,
+                                     question_terms=q_terms)
                 if not match:
                     break
                 kind, source = match
@@ -214,7 +221,17 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
                     # scope, attribution and unknown refusals are terminal.
                     retry = refusal.args == ("evidence_insufficient",)
                     legacy = not refusal.args and kind == "science" and not question
-                    if refused or not (retry or legacy):
+                    if not (retry or legacy):
+                        return _observation("no_match", "这段原文还不足以回答这个问题。你可以换个问法，或指另一处。", query)
+                    if specific_followup and retry:
+                        refused = source
+                        same_batch_refusal = True
+                        followup_insufficient_only = True
+                        batch_attempts += 1
+                        if batch_attempts >= 2:
+                            break
+                        continue
+                    if refused:
                         return _observation("no_match", "这段原文还不足以回答这个问题。你可以换个问法，或指另一处。", query)
                     refused = source
                     same_batch_refusal = True
@@ -228,10 +245,15 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
                     _attach_perspectives(out, items, candidate, kind, source)
                 return out
 
-    # A narrator rejecting a passage does not prove there is no Zhihu connection.
-    # Never send a prior Zhihu excerpt or the wider photo transcript to a fallback.
+    # A narrator rejecting a passage on an initial tap does not prove there is no
+    # Zhihu connection. For a specific follow-up question where every Zhihu search
+    # step failed to produce evidence answering that question, allow the companion
+    # fallback without forwarding any prior Zhihu excerpt.
     context = previous.get("text", "") if question and previous.get("narration") == "third_party_ai" else ""
-    if (not previous_source and not refused and _fallback_safe(detail, question, context, photo_context)
+    allow_fallback = (not previous_source and not refused) or (
+        specific_followup and (not refused or followup_insufficient_only)
+    )
+    if (allow_fallback and _fallback_safe(detail, question, context, photo_context)
             and third_party_fallback_available()):
         await _progress(on_progress, "fallback", {"detail": label})
         try:
