@@ -25,6 +25,7 @@ from backend.agents.companion_memory import CompanionMemory
 from backend.agents.content_safety import check_text, contains_private_disclosure
 from backend.agents.native_cache import FrameVisionCache
 from backend.agents.planets import classify_labels, public_planets
+from backend.agents import journal_related, treasure_map
 from backend.explore_asr import MAX_ASR_BYTES, AsrUnavailable, remote_asr_enabled, transcribe_bailian_asr
 from backend.explore_speech import fetch_bailian_speech, read_limited, speech_provider, split_speech_segments
 from backend.explore_timing import PointTiming, timed
@@ -1237,3 +1238,45 @@ async def classify_topic(body: ClassifyRequest, session: Session = Depends(curre
     if not result:
         raise HTTPException(422, "需要至少一枚印章的名称。")
     return {"planets": result}
+
+
+class DiscoverTreasureRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    query: str
+    scene: str = ""
+
+
+@router.get("/treasure-map")
+async def list_treasures(refresh: bool = False):
+    return await treasure_map.get_treasure_map(refresh=refresh)
+
+
+@router.post("/treasure-map/discover")
+async def discover_treasure(body: DiscoverTreasureRequest, session: Session = Depends(current_session)):
+    try:
+        item = await treasure_map.discover_custom_treasure(body.query, body.scene)
+    except ValueError as exc:
+        raise HTTPException(422, treasure_map.INPUT_HINT) from exc
+    return {"item": item, "bounty": item["bounty"]}
+
+
+class JournalRelatedRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    label: str = Field(min_length=1, max_length=40)
+    exclude_url: str = ""
+    question: str = ""
+
+
+@router.post("/journal/related")
+async def related_journal_posts(body: JournalRelatedRequest, session: Session = Depends(current_session)):
+    """为探索手记检索 2–3 篇不同的真实知乎延伸阅读原帖。"""
+    try:
+        items = await journal_related.fetch_related_posts(
+            body.label,
+            exclude_url=body.exclude_url,
+            question=body.question,
+            limit=3,
+        )
+    except ValueError as exc:
+        raise HTTPException(422, journal_related.INPUT_HINT) from exc
+    return {"items": items}

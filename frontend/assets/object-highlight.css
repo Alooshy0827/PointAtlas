@@ -17,7 +17,7 @@
 .object-highlight[data-state="identified"] .selection-sweep{animation:selection-shine 1.25s .1s ease-out both;transform-box:view-box}
 .object-highlight .selection-label{position:absolute;transform:translate(-50%,0);display:flex;align-items:center;gap:6px;max-width:90%;width:max-content;padding:6px 10px;border-radius:999px;border:1px solid rgba(255,253,244,.88);background:rgba(255,253,245,.92);box-shadow:0 2px 12px rgba(28,24,18,.12);color:#2b2721;font-size:12px;font-weight:600;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;backdrop-filter:blur(8px);transition:opacity .2s ease}
 .object-highlight .selection-label[hidden]{display:none}
-.object-highlight .selection-label:before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:linear-gradient(135deg,#eaf3ff,#3f6aa8 55%,#2f5b96)}
+.object-highlight .selection-label:before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:linear-gradient(135deg,#fff4c4,#f5a623 55%,#e0861c)}
 .object-highlight[data-state="unknown"]{animation:selection-unknown 1.5s ease both}
 .object-highlight[data-state="unknown"] .selection-glint{animation:none;opacity:0}
 .object-highlight[data-state="unknown"] .selection-wash{opacity:.02}
@@ -28,11 +28,3 @@
 @keyframes selection-shine{0%{opacity:0;transform:translateX(0)}12%{opacity:.85}90%{opacity:.55}100%{opacity:0;transform:translateX(200%)}}
 @keyframes selection-unknown{0%,65%{opacity:.85}100%{opacity:0}}
 @media(prefers-reduced-motion:reduce){.object-highlight,.object-highlight *{animation:none!important;transition:none!important}.object-highlight .selection-glint,.object-highlight .selection-sweep{display:none}.object-highlight .selection-subject{transform:none!important}.object-highlight .selection-bloom{opacity:.38}.object-highlight .selection-edge{stroke-width:3px}}
-
-/* 接手整改（2026-12-14）：蓝色发光描边压在红托盘这类高饱和照片上很冲。
-   改成「压暗选中区域之外 + 一圈细白边」：主体靠明暗差出来，描边只负责收口。 */
-.object-highlight .selection-bloom{stroke:#ffffff;opacity:.3;filter:blur(6px)}
-.object-highlight .selection-edge{stroke:#ffffff;stroke-width:1.4px;opacity:.92}
-.object-highlight .selection-glint{stroke:#ffffff;opacity:.55}
-.object-highlight .selection-label:before{background:#ffffff}
-.object-highlight[data-focus="true"] .selection-backdrop{opacity:.6}

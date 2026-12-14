@@ -99,6 +99,20 @@ export async function classifyLabels(labels) {
   return call('/topic/classify', { body: { labels }, token })
 }
 
+export function getTreasureMap({ refresh = false } = {}) {
+  return call('/treasure-map' + (refresh ? '?refresh=1' : ''), { method: 'GET' })
+}
+
+export async function discoverTreasure({ query, scene = '' }) {
+  const token = await sessionToken()
+  return call('/treasure-map/discover', { body: { query, scene }, token })
+}
+
+export async function getRelatedPosts({ label, exclude_url = '', question = '' }) {
+  const token = await sessionToken()
+  return call('/journal/related', { body: { label, exclude_url, question }, token })
+}
+
 export async function isOnline() {
   try {
     await sessionToken()

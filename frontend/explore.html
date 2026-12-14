@@ -22,13 +22,13 @@
         <path class="ico-body" d="M12 4.6c4.3 0 7.8 2.9 7.8 6.4s-3.5 6.4-7.8 6.4c-.8 0-1.5-.1-2.2-.3l-3.6 1.9.7-3.2C5.2 14.9 4.2 13.1 4.2 11c0-3.5 3.5-6.4 7.8-6.4z"/>
       </svg>
     </a>
-    <a href="/home/?page=stamps" aria-label="印章" title="印章">
+    <a href="/home/?page=journal" aria-label="手记" title="手记">
       <svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true">
-        <path class="ico-body" d="M12 3.4 19.6 7.6v8.8L12 20.6 4.4 16.4V7.6z"/>
-        <path class="ico-cut" d="M4.4 7.6 12 11.8l7.6-4.2M12 11.8v8.8"/>
+        <rect class="ico-body" x="5.2" y="3.8" width="13.6" height="16.4" rx="2.4"/>
+        <path class="ico-cut" d="M8.6 3.8v16.4M11.4 8.8h4.6M11.4 12.6h4.6M11.4 16.2h3.1"/>
       </svg>
     </a>
-    <a href="/home/?page=planets" aria-label="星球" title="星球">
+    <a href="/home/?page=map" aria-label="藏宝图" title="藏宝图">
       <svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true">
         <circle class="ico-body" cx="12" cy="12" r="8.4"/>
         <path class="ico-cut" d="M15.4 8.6 13.3 13.3 8.6 15.4l2.1-4.7z"/>
@@ -395,6 +395,10 @@
     <span id="zhihu-pill-label">知乎登录</span>
   </button>
   <button type="button" class="full-view" id="full-view" hidden>看整张图</button>
+  <button type="button" class="radar-quick-btn" id="radar-quick-btn" hidden title="让刘看山扫描整张照片找出多个好奇宝藏点">
+    <svg class="radar-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5"/></svg>
+    <span class="radar-label" id="radar-quick-label">找宝藏点</span>
+  </button>
 
   <input type="file" id="upload" accept="image/jpeg,image/png,image/webp" hidden>
   <input type="file" id="camera" accept="image/jpeg,image/png,image/webp" capture="environment" hidden>

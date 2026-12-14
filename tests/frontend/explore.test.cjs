@@ -119,7 +119,7 @@ const photo = (name = "photo.png") => {
   return file;
 };
 
-async function openDemo({stream, customSpeech, Audio, AudioContext, createElement = createElementStub,
+async function openDemo({stream, quiz, customSpeech, Audio, AudioContext, createElement = createElementStub,
                          globals = {}, upload = true, visualViewport, avatarFrame = false} = {}) {
   const elements = new Map();
   const browser = element();
@@ -150,6 +150,7 @@ async function openDemo({stream, customSpeech, Audio, AudioContext, createElemen
       return jsonResponse({version, width: 200, height: 100});
     }
     const body = JSON.parse(options.body);
+    if (quiz && url.endsWith("/quiz")) return jsonResponse(quiz);
     if (customSpeech && url.endsWith("/speech")) return customSpeech(body, options);
     if (stream && url.endsWith("/point/stream")) return stream(body, options);
     if (url.endsWith("/stop")) { stops.push(body); return jsonResponse({ok: true}); }
@@ -1667,9 +1668,10 @@ test("决赛增强：显性展示知乎同款提问、多答主视角圆桌、�
   // 前置两颗永远排在这一行最前
   assert.equal(get("quiz-trigger").hidden, false);
   assert.equal(get("radar-btn").hidden, false);
-  // 其余的每轮随机留一颗：知乎同款好奇 / 去知乎发问 / 追问选项里恰好一颗可见
-  const rest = [get("zhihu-question"), get("ask-zhihu-trigger"), ...get("options").children];
-  assert.equal(rest.filter(node => !node.hidden).length, 1);
+  // 核心入口确定性可见：知乎同款好奇、去知乎发问与追问选项不再被随机隐藏
+  assert.equal(get("zhihu-question").hidden, false);
+  assert.equal(get("ask-zhihu-trigger").hidden, false);
+  assert.ok(get("options").children.some(node => !node.hidden));
   assert.match(get("zhihu-question").children.map(node => node.textContent).join(""), /为什么故宫屋檐上要排一排屋脊兽？/);
   assert.equal(get("perspectives-wrap").hidden, false);
   const perspectiveCards = get("perspectives-list").children.filter(node => node.className === "perspective-card");
@@ -1688,6 +1690,61 @@ test("决赛增强：显性展示知乎同款提问、多答主视角圆桌、�
   assert.equal(get("zhihu-copy-btn").textContent, "已复制 ✓");
   get("zhihu-ask-close").fire("click");
   assert.equal(get("zhihu-ask-card").hidden, true);
+});
+
+test("印章落盘后派发 pointatlas:discovered，初次发现与答对挑战都携带对应出处", async () => {
+  const storage = new Map();
+  const events = [];
+  const window = {
+    localStorage: {
+      getItem: key => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: key => storage.delete(key)
+    },
+    addEventListener() {},
+    dispatchEvent(event) {
+      if (event.type === "pointatlas:discovered") {
+        events.push({detail: event.detail, saved: storage.get("pointatlas.atlas.v1")});
+      }
+    }
+  };
+  const source = {author: "测试作者", title: "测试标题", url: "https://www.zhihu.com/question/1/answer/2"};
+  const quiz = {
+    available: true, question: "观察到了什么？", options: ["井盖", "树叶"], answer_index: 0,
+    explanation: "看到了井盖。", source_author: source.author, source_title: source.title, source_url: source.url
+  };
+  const {get, clickPoint, points} = await openDemo({quiz, globals: {
+    window, CustomEvent: class { constructor(type, {detail}) { this.type = type; this.detail = detail; } }
+  }});
+  clickPoint(52, 48);
+  await flush();
+  points[0].resolve({status: "ok", detail: "井盖", mode: "science", text: "观察井盖。", sources: [source]});
+  await flush();
+  const card = get("quiz-card");
+  card.append = (...nodes) => card.children.push(...nodes);
+  get("quiz-trigger").fire("click");
+  await flush();
+  card.querySelector(".quiz-opts").children[0].fire("click");
+  assert.equal(events.length, 2);
+  for (const [index, {detail, saved}] of events.entries()) {
+    const [entry] = JSON.parse(saved);
+    assert.deepEqual({...detail}, {
+      label: "井盖", ...source, quizPassed: index === 1, thumb: entry.thumb, photo: "",
+      summary: "观察井盖。", mode: "science", question: "", excerpt: "", ts: entry.ts, needsBounty: false
+    });
+    assert.equal(entry.label, detail.label);
+    assert.equal(entry.quizPassed, detail.quizPassed);
+  }
+  clickPoint(80, 50);
+  await flush();
+  points[1].resolve({status: "ok", detail: "苔藓", mode: "companion", text: "看看表面的纹理。", sources: []});
+  await flush();
+  assert.equal(events[2].detail.label, "苔藓");
+  assert.equal(events[2].detail.needsBounty, true);
+  assert.equal(events[2].detail.mode, "companion");
+  assert.equal(events[2].detail.summary, "看看表面的纹理。");
+  assert.equal(events[2].detail.author, "");
+  assert.equal(events[2].detail.url, "");
 });
 
 test("知乎暂无合适出处时自动突出「去知乎发问」反哺入口", async () => {

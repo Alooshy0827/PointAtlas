@@ -3,13 +3,13 @@
 //   cold   首次使用：没有记忆也没有印章
 //   review 有待回访印章
 //   memory 有历史探索
-// 两种覆盖层按需叠加：topic（知乎卡展开）、atlas（收藏册）。
+// 覆盖层按需显示知乎卡、印章详情或宝藏任务。
 
 import { reactive } from 'vue'
 import * as api from '../lib/api.js'
 import { readAtlas, syncGrowth, atlasStats } from '../lib/atlas.js'
 import { readMemory, writeMemory, lastVisit, clearMemory } from '../lib/memory.js'
-import { readJSON, writeJSON, appendEvent } from '../lib/storage.js'
+import { readJSON, writeJSON, removeKey, appendEvent } from '../lib/storage.js'
 import { KEYS, EXPLORE_URL, STAGES, STAGE_LABEL, REVIEW_INTERVALS } from '../config.js'
 import {
   pickChildTopics, openingFor, greetingFor, taskFor, fallbackExplain, DEMO_SAMPLES, isChildSafe
@@ -19,6 +19,12 @@ import {
 } from '../data/planets.js'
 import { STAMP_LIBRARY, stampEntry } from '../data/stamp-library.js'
 import { FLOWER_LIBRARY } from '../data/flower-library.js'
+import { FALLBACK_ROUTES, FALLBACK_TREASURES, matchTreasure } from '../data/treasure-fallback.js'
+import { readJournal, upsertJournalEntry, updateJournalNote, clearJournal, journalAuthors } from '../lib/journal.js'
+
+const custom = readJSON(KEYS.treasureCustom, [])
+const progress = readJSON(KEYS.treasureProgress, {})
+const quest = readJSON(KEYS.activeQuest, null)
 
 export const state = reactive({
   booted: false,
@@ -34,14 +40,31 @@ export const state = reactive({
   // 渲染用：关闭时先清它触发退出动画，面板内容由 settleOverlay() 在动画结束后清空
   overlayShown: '',
   activeTopic: null,
-  // 探索 / 印章 / 星球是三个独立页面，顶栏切换条只负责换页
+  // 探索 / 印章 / 藏宝图是三个独立页面，顶栏切换条只负责换页
   page: 'explore',
   // 印章库与星球库
   stampFilter: 'all',
+  journal: [],
+  journalFilter: 'all',
+  journalAuthorFilter: '',
+  activeJournal: null,
+  journalRelated: [],
+  journalRelatedBusy: false,
   activePlanet: '',
   activeStamp: null,
   planets: localDefinitions(),
   planetMap: {},
+  treasureRoutes: FALLBACK_ROUTES,
+  treasureItems: FALLBACK_TREASURES,
+  treasureCustom: Array.isArray(custom) ? custom.filter(item => item?.id && item.target) : [],
+  treasureProgress: typeof progress === 'object' && !Array.isArray(progress) ? progress : {},
+  treasureFilter: 'all',
+  treasureBusy: false,
+  treasureDiscoverBusy: false,
+  treasureLive: false,
+  activeTreasure: null,
+  activeQuest: quest?.id && quest.target ? quest : null,
+  questCelebration: null,
   explain: null,
   explainBusy: false,
   explainError: '',
@@ -269,6 +292,235 @@ async function resolvePlanets() {
   state.planetMap = map
 }
 
+// ── 藏宝图 ──────────────────────────────────────────────
+
+export function treasureList() {
+  return [...state.treasureItems, ...state.treasureCustom]
+}
+
+export function routeTreasures(routeId) {
+  return treasureList().filter(item => item.route_id === routeId)
+}
+
+export function treasureFoundInfo(item) {
+  return state.treasureProgress[item?.id] || null
+}
+
+export function isTreasureFound(item) {
+  return !!treasureFoundInfo(item)
+}
+
+export function treasureStats() {
+  const list = treasureList()
+  return {
+    total: list.length,
+    found: list.filter(isTreasureFound).length,
+    zhihuCount: list.filter(item => item.zhihu_ready).length,
+    bountyCount: list.filter(item => item.bounty).length,
+    routesDone: state.treasureRoutes.filter(route => {
+      const items = routeTreasures(route.id)
+      return items.length && items.every(isTreasureFound)
+    }).length
+  }
+}
+
+function recordTreasure(item, entry) {
+  const { label, thumb = '', author = '', title = '', url = '', ts } = entry
+  // 同一处的追问、换答主和答题也会派发事件，保留首次打卡时间。
+  const foundAt = treasureFoundInfo(item)?.foundAt || ts || Date.now()
+  const progress = { foundAt, label, thumb, author, title, url }
+  state.treasureProgress[item.id] = progress
+  return progress
+}
+
+// 只补齐缺失的历史打卡，不重复庆祝，也不把清空前的旧印章重新点亮。
+function syncTreasureHistory() {
+  let changed = false
+  const since = state.prefs?.treasureClearedAt || 0
+  for (const item of treasureList()) {
+    if (isTreasureFound(item)) continue
+    const entry = state.atlas.find(stamp => (!since || stamp.ts > since) && matchTreasure(item, stamp.label))
+    if (!entry) continue
+    recordTreasure(item, entry)
+    changed = true
+  }
+  if (changed) writeJSON(KEYS.treasureProgress, state.treasureProgress)
+}
+
+function nextOnRoute(item) {
+  const route = routeTreasures(item.route_id)
+  const index = route.findIndex(point => point.id === item.id)
+  return [...route.slice(index + 1), ...route.slice(0, index)].find(point => !isTreasureFound(point)) || null
+}
+
+function refreshJournal() {
+  state.journal = readJournal(state.atlas, state.memory, treasureList(), state.treasureProgress)
+  if (state.activeJournal?.label) {
+    const fresh = state.journal.find(e => e.label === state.activeJournal.label)
+    if (fresh) state.activeJournal = fresh
+  }
+}
+
+function onDiscovered({ detail }) {
+  if (!detail?.label) return
+  upsertJournalEntry(detail)
+  syncGrowth()
+  state.atlas = readAtlas()
+  rebuild()
+
+  const quest = state.activeQuest
+  const progress = quest && matchTreasure(quest, detail.label) ? recordTreasure(quest, detail) : null
+  let changed = !!progress
+  for (const item of treasureList()) {
+    if (progress && item.id === quest.id) continue
+    if (!matchTreasure(item, detail.label)) continue
+    recordTreasure(item, detail)
+    changed = true
+  }
+  if (changed) writeJSON(KEYS.treasureProgress, state.treasureProgress)
+  refreshJournal()
+  if (progress) {
+    cancelQuest()
+    state.questCelebration = { item: quest, progress, nextItem: nextOnRoute(quest) }
+    toast(`找到「${quest.target}」啦，藏宝图又亮了一处！`)
+  }
+}
+
+function setQuest(item) {
+  state.activeQuest = item
+  if (item) writeJSON(KEYS.activeQuest, item)
+  else removeKey(KEYS.activeQuest)
+}
+
+// 地图刷新和悬赏解锁后，已打开的面板和任务也要使用同一份最新出处。
+function updateTreasureRefs(item) {
+  if (state.activeQuest?.id === item.id) setQuest(item)
+  if (state.activeTreasure?.id === item.id) state.activeTreasure = item
+  const celebration = state.questCelebration
+  if (celebration?.item.id === item.id) celebration.item = item
+  if (celebration?.nextItem?.id === item.id) celebration.nextItem = item
+}
+
+function applyTreasureMap(data) {
+  if (!Array.isArray(data?.routes) || !data.routes.length || !data.routes.every(r => r?.id)
+    || !Array.isArray(data.items) || !data.items.length || !data.items.every(i => i?.id && i.target)) return false
+  state.treasureRoutes = data.routes
+  state.treasureItems = data.items
+  for (const item of data.items) updateTreasureRefs(item)
+  return true
+}
+
+export async function loadTreasureMap(refresh = false) {
+  if (state.treasureBusy) return
+  state.treasureBusy = true
+  try {
+    if (!refresh) applyTreasureMap(readJSON(KEYS.treasureCache, null))
+    syncTreasureHistory()
+    const data = await api.getTreasureMap({ refresh })
+    if (!applyTreasureMap(data)) throw new Error('地图数据不完整')
+    state.treasureLive = !!data.zhihu_live
+    writeJSON(KEYS.treasureCache, data)
+    syncTreasureHistory()
+    refreshJournal()
+  } catch {
+    state.treasureLive = false
+    if (refresh) toast('暂时连不上藏宝图，先沿着本机的线索找找吧。')
+  } finally {
+    state.treasureBusy = false
+  }
+}
+
+export function openTreasure(item) {
+  if (!item?.id) return
+  state.activeTreasure = item
+  state.overlay = 'treasure'
+  state.overlayShown = 'treasure'
+}
+
+export function startQuest(item) {
+  if (!item?.id) return
+  dismissCelebration()
+  setQuest(item)
+  openPage('explore')
+  state.homeStage = 'ar'
+  toast(`一起找找「${item.target}」吧，看到它就拍下来，点一点。稍后再找也可以。`)
+}
+
+export function cancelQuest() {
+  setQuest(null)
+}
+
+export function dismissCelebration() {
+  state.questCelebration = null
+}
+
+let discoveryRequest = null
+
+async function discover(query, scene, bounty = null) {
+  if (state.treasureDiscoverBusy) return null
+  const request = { query, scene }
+  discoveryRequest = request
+  state.treasureDiscoverBusy = true
+  try {
+    const data = await api.discoverTreasure(request)
+    if (request !== discoveryRequest) return null
+    const result = data?.item
+    if (!result?.id || !result.custom || !result.target) throw new Error('缺少宝藏信息')
+    const id = bounty?.id || result.id
+    const previous = state.treasureCustom.find(point => point.id === id)
+    if (bounty && !previous) return null
+    if (bounty && (result.bounty || !result.zhihu_ready || !result.zhihu_author || !result.zhihu_url)) {
+      toast('还没有找到合适的知乎原帖，过些日子再来看看吧。')
+      return { item: previous, bounty: true }
+    }
+
+    // 知乎分享链接可能在重查时被解析成目标名。沿用原 ID，保留已点亮的进度。
+    const item = previous?.zhihu_ready && !result.zhihu_ready ? previous : { ...result, id, scene }
+    state.treasureCustom = [item, ...state.treasureCustom.filter(point => point.id !== id)]
+    writeJSON(KEYS.treasureCustom, state.treasureCustom)
+    updateTreasureRefs(item)
+    syncTreasureHistory()
+    if (bounty) toast(`「${item.target}」已解锁知乎线索！`)
+    else openTreasure(item)
+    return { item, bounty: !!item.bounty }
+  } catch (err) {
+    if (request === discoveryRequest) {
+      toast(err?.status === 422 ? err.message : '这次没能取到线索，稍后再试试吧。')
+    }
+    return null
+  } finally {
+    if (request === discoveryRequest) {
+      discoveryRequest = null
+      state.treasureDiscoverBusy = false
+    }
+  }
+}
+
+export function discoverCustomQuest(query = '', scene = '') {
+  // 后端场景词表使用「老街」。
+  const shortcut = value => value.trim() === '老街古建' ? '老街' : value.trim()
+  return discover(shortcut(query), shortcut(scene))
+}
+
+export async function refreshSingleBounty(item) {
+  if (!item?.bounty) return null
+  const query = item.zhihu_query?.startsWith('https://') ? item.zhihu_query : item.target
+  return discover(query, item.scene || '', item)
+}
+
+export function removeCustomTreasure(id) {
+  if (!state.treasureCustom.some(point => point.id === id)) return
+  state.treasureCustom = state.treasureCustom.filter(point => point.id !== id)
+  writeJSON(KEYS.treasureCustom, state.treasureCustom)
+  delete state.treasureProgress[id]
+  writeJSON(KEYS.treasureProgress, state.treasureProgress)
+  if (state.activeQuest?.id === id) cancelQuest()
+  if (state.activeTreasure?.id === id) closeOverlay()
+  const celebration = state.questCelebration
+  if (celebration?.item.id === id) dismissCelebration()
+  else if (celebration?.nextItem?.id === id) celebration.nextItem = nextOnRoute(celebration.item)
+}
+
 // ── 启动 ────────────────────────────────────────────────
 
 // 演示用示例数据：仅在地址带 ?seed=memory|review|gallery|flowers|all 时写入，且不覆盖已有真实数据。
@@ -411,13 +663,26 @@ function applySeedFromUrl() {
   return '已载入演示用示例数据。'
 }
 
+let listeningForDiscoveries = false
+
 export async function boot() {
   const seeded = applySeedFromUrl()
   state.prefs = { speech: true, ...(readJSON(KEYS.prefs, {}) || {}) }
   state.memory = readMemory()
   syncGrowth()
   state.atlas = readAtlas()
+  refreshJournal()
   rebuild()
+  if (!listeningForDiscoveries) {
+    window.addEventListener('pointatlas:discovered', onDiscovered)
+    listeningForDiscoveries = true
+  }
+  const mapReady = loadTreasureMap(false)
+  const params = new URLSearchParams(window.location.search)
+  const page = params.get('page')
+  if (params.get('route')) state.treasureFilter = params.get('route')
+  if (page === 'map' || page === 'planets') openPage('map')
+  else if (page === 'journal' || page === 'stamps') openPage('journal')
   state.booted = true
   if (seeded) toast(seeded)
 
@@ -439,22 +704,16 @@ export async function boot() {
     state.lastError = err?.message || '探索服务暂时连不上。'
   }
   await resolvePlanets()
+  refreshJournal()
   rebuild()
   appendEvent(KEYS.events, { type: 'boot', mode: state.mode, online: state.online })
 
-  // 演示用：?page=stamps|planets 直接开对应页面；?overlay=detail|topic|settings 直接开对应层
-  const params = new URLSearchParams(window.location.search)
-  const page = params.get('page')
-  if (page === 'stamps' || page === 'planets') {
-    openPage(page)
-    const planet = params.get('planet')
-    if (page === 'planets' && planet) state.activePlanet = planet
-  } else {
+  if (!['journal', 'stamps', 'map', 'planets'].includes(page)) {
     const overlay = params.get('overlay')
     if (overlay === 'detail') {
-      openPage('stamps')
-      const entry = state.atlas.find(i => i.due) || state.atlas[0]
-      if (entry) openStampDetail(entry)
+      openPage('journal')
+      const entry = state.journal.find(i => i.due) || state.journal[0]
+      if (entry) openJournalEntry(entry)
     }
     else if (overlay === 'settings') state.settings = true
     else if (overlay === 'topic') {
@@ -466,6 +725,7 @@ export async function boot() {
   // 演示用：?stage=talk|cards 直接停在某个呼出阶段
   const stage = params.get('stage')
   if (stage === 'talk' || stage === 'cards') state.homeStage = stage
+  await mapReady
 }
 
 // ── 覆盖层 ──────────────────────────────────────────────
@@ -501,13 +761,21 @@ export async function openTopic(card) {
   }
 }
 
-// 探索 / 印章 / 星球是三个独立页面：切换条只换页，每页的美术各自挂在自己的 .page[data-page] 上。
+// 探索 / 印章 / 藏宝图是三个独立页面：切换条只换页，每页的美术各自挂在自己的 .page[data-page] 上。
 // 探索页不卸载，留在新页面底下，切回来时镜头与讲稿状态都还在。
 export function openPage(page = 'explore') {
   state.page = page
   state.activePlanet = ''
   state.overlay = ''
   state.overlayShown = ''
+  try {
+    if (typeof window !== 'undefined' && window.history?.replaceState) {
+      const url = new URL(window.location.href)
+      if (page === 'explore') url.searchParams.delete('page')
+      else url.searchParams.set('page', page)
+      window.history.replaceState(null, '', url.pathname + url.search + url.hash)
+    }
+  } catch {}
   appendEvent(KEYS.events, { type: 'page', page })
 }
 
@@ -517,12 +785,78 @@ export function openPlanet(id) {
   state.activePlanet = id
 }
 
-export function openStampDetail(entry) {
+export function openJournalEntry(entry) {
   if (!entry?.label) return
-  state.overlay = 'detail'
-  state.overlayShown = 'detail'
-  state.activeStamp = entry
-  appendEvent(KEYS.events, { type: 'stamp-detail', label: entry.label })
+  const matched = state.journal.find(e => e.label === entry.label) || entry
+  state.overlay = 'journal'
+  state.overlayShown = 'journal'
+  state.activeJournal = matched
+  state.journalRelated = []
+  state.journalRelatedBusy = false
+  appendEvent(KEYS.events, { type: 'journal-detail', label: matched.label })
+}
+
+export function saveJournalNote(label, patch) {
+  updateJournalNote(label, patch)
+  refreshJournal()
+  toast('已保存这篇探索手记 ✓')
+}
+
+export async function loadRelatedZhihu(entry = state.activeJournal) {
+  if (!entry?.label || state.journalRelatedBusy) return []
+  state.journalRelatedBusy = true
+  try {
+    const data = await api.getRelatedPosts({
+      label: entry.label,
+      exclude_url: entry.url || '',
+      question: entry.questions?.[0] || ''
+    })
+    const items = Array.isArray(data?.items) ? data.items : []
+    state.journalRelated = items
+    if (!items.length) toast('暂未在知乎找到更多不同角度的延伸好帖，可以直接去知乎发问！')
+    return items
+  } catch {
+    toast('知乎延伸阅读暂时连不上，请稍后再试。')
+    return []
+  } finally {
+    state.journalRelatedBusy = false
+  }
+}
+
+export async function sendJournalToBounty(entry = state.activeJournal) {
+  if (!entry?.label) return
+  closeOverlay()
+  openPage('map')
+  const res = await discoverCustomQuest(entry.label, entry.scene || '')
+  if (res?.item) {
+    state.treasureFilter = 'custom'
+  }
+}
+
+export function journalStats() {
+  const list = state.journal
+  return {
+    total: list.length,
+    authors: journalAuthors(list).length,
+    due: list.filter(i => i.due).length,
+    withZhihu: list.filter(i => i.url || i.author).length,
+    noted: list.filter(i => i.myNote).length
+  }
+}
+
+export function journalAuthorList() {
+  return journalAuthors(state.journal)
+}
+
+export function visitJournalEntry(entry = state.activeJournal) {
+  if (!entry?.label) return
+  appendEvent(KEYS.events, { type: 'visit', label: entry.label, due: !!entry.due })
+  closeOverlay()
+  goExplore({ topic: entry.label })
+}
+
+export function openStampDetail(entry) {
+  openJournalEntry(entry)
 }
 
 // 关闭：收起逻辑状态并触发退出动画；面板内容留到动画播完再清，
@@ -536,6 +870,9 @@ export function settleOverlay() {
   if (state.overlayShown) return
   state.activeTopic = null
   state.activeStamp = null
+  state.activeJournal = null
+  state.journalRelated = []
+  state.activeTreasure = null
   state.explain = null
   explainController?.abort()
 }
@@ -582,8 +919,24 @@ export function snap() {
 
 export function clearAll() {
   clearMemory()
+  clearJournal()
+  state.journalAuthorFilter = ''
+  discoveryRequest = null
+  state.treasureDiscoverBusy = false
+  state.treasureProgress = {}
+  state.treasureCustom = []
+  cancelQuest()
+  dismissCelebration()
+  if (state.overlay === 'treasure') closeOverlay()
+  state.activeTreasure = null
+  removeKey(KEYS.treasureProgress)
+  removeKey(KEYS.treasureCustom)
+  // 探索页管理 v1 印章，保留它们，但下次启动只同步清空后的发现。
+  state.prefs = { ...state.prefs, treasureClearedAt: Date.now() }
+  writeJSON(KEYS.prefs, state.prefs)
   state.memory = readMemory()
   state.atlas = readAtlas()
+  refreshJournal()
   rebuild()
   state.settings = false
   toast('本机记忆已清空。')

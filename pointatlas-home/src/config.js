@@ -17,7 +17,12 @@ export const KEYS = {
   atlasV2: 'pointatlas.atlas.v2',
   events: 'pointatlas.home.events.v1',
   prefs: 'pointatlas.home.prefs.v1',
-  planets: 'pointatlas.home.planets.v1'
+  planets: 'pointatlas.home.planets.v1',
+  treasureCache: 'pointatlas.treasure.cache.v1',
+  treasureProgress: 'pointatlas.treasure.progress.v1',
+  activeQuest: 'pointatlas.treasure.active.v1',
+  treasureCustom: 'pointatlas.treasure.custom.v1',
+  journal: 'pointatlas.journal.v1'
 }
 
 // 印章三阶段：见到 → 聊过 → 讲得出

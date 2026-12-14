@@ -445,6 +445,7 @@
     let lastZhihuQuestionUrl = "";
     let lastSourceAuthor = "";
     let lastChildQuestion = "";
+    let lastExploreMode = "science";
     let memoryWelcome = "";
     let memoryEpoch = 0;
     let zoomed = false;
@@ -2120,6 +2121,7 @@
         radarBtn.setAttribute("data-loading", String(scanningHotspots));
         radarBtn.setAttribute("data-active", String(photoHotspots.length > 0));
       }
+      syncRadarQuickBtn();
       syncTypingForm();
       const isAudible = !!remoteSpeech?.playing;
       guide.setAttribute("data-busy", String(busy || transcribing));
@@ -2769,6 +2771,7 @@
       } else {
         guide.removeAttribute("data-nudge-out");
       }
+      syncRadarQuickBtn();
       // 岛变高 / 变矮时，画面要不要上移、圈选处会不会被挡住，都要重新算。
       layoutChanged();
       // 讲稿纸展开、头像框真的在画面上了，这时候才让他往回跑（避免框还在下面时就开跑）
@@ -3388,6 +3391,7 @@
         addDrillOption(data.sub_detail, data.sub_detail_query || data.sub_detail);
       }
       if (data.status === "ok") {
+        lastExploreMode = data.mode || "science";
         const isCompanion = data.mode === "companion";
         setMood(data.mode === "story" ? "story" : "science");
         triggerHop();
@@ -3893,7 +3897,18 @@
     if (memoryToggle) memoryToggle.addEventListener("click", () => setMemoryOpen(!memoryOpen));
     // 不再先 showSheet()：设置打开时主内容框本来就不显示，强行切到讲稿态会让首屏在收起后变成一张空讲稿
     for (const trigger of settingsTriggers()) {
+      if (trigger.dataset) trigger.dataset.settingsBound = "1";
       trigger.addEventListener("click", () => setMemoryOpen(!memoryOpen));
+    }
+    // 兜底事件委托：若宿主框架（如 Vue 顶栏）销毁并重建了 [data-settings-trigger]，依然能打开设置
+    if (document && typeof document.addEventListener === "function") {
+      document.addEventListener("click", event => {
+        const target = event.target;
+        if (!target || typeof target.closest !== "function") return;
+        const trigger = target.closest("[data-settings-trigger]");
+        if (!trigger || (trigger.dataset && trigger.dataset.settingsBound === "1")) return;
+        setMemoryOpen(!memoryOpen);
+      });
     }
     el("settings-close")?.addEventListener("click", () => setMemoryOpen(false));
     // 点设置以外的任何地方（画面、讲稿、操作岛…）就自动收回，面板不一直挂着
@@ -4049,6 +4064,7 @@
         if (!clock.current(stamp)) return;
         const displayBody = cleanDisplayText(data.text || "", data);
         responseText = displayBody;
+        lastExploreMode = data.mode || lastExploreMode;
         const modeLabel = data.mode === "story" ? "知乎 · 亲历故事" : "知乎 · 知识发现";
         showNote(modeLabel, data.detail || currentLabel || "这个细节", displayBody);
         if (responseText.trim()) buildReply(responseText);
@@ -4092,14 +4108,26 @@
       if (marquee) marquee.sync();
     }
 
+    function syncRadarQuickBtn() {
+      const quick = el("radar-quick-btn");
+      if (!quick) return;
+      const preTap = islandState === "intro" || islandState === "idle";
+      quick.hidden = !(ready && !isLive() && !zoomed && preTap);
+      quick.disabled = scanningHotspots || busy;
+      quick.setAttribute("data-loading", String(scanningHotspots));
+      quick.setAttribute("data-active", String(photoHotspots.length > 0));
+    }
+
     function updateRadarLabel() {
       const text = scanningHotspots
         ? "雷达扫描中…"
         : photoHotspots.length
           ? "宝藏图谱 " + visitedHotspots.size + "/" + photoHotspots.length
           : "找宝藏点";
-      // 跑马灯里还有一份克隆，这一份的文案要一起跟上
+      // 跑马灯里还有一份克隆，这一份的文案要一起跟上；前置快捷浮标同步更新
       for (const label of document.querySelectorAll(".nudge-track .radar-label")) label.textContent = text;
+      const quickLabel = el("radar-quick-label");
+      if (quickLabel) quickLabel.textContent = text;
     }
 
     function renderHotspots() {
@@ -4188,6 +4216,7 @@
       }
     }
     el("radar-btn")?.addEventListener("click", scanHotspots);
+    el("radar-quick-btn")?.addEventListener("click", scanHotspots);
 
     function addQuizButton() {
       const qTrig = el("quiz-trigger");
@@ -4204,15 +4233,22 @@
     el("quiz-trigger")?.addEventListener("click", () => openQuiz(el("quiz-trigger")));
     el("ask-zhihu-trigger")?.addEventListener("click", () => openZhihuAskCard());
 
-    // 标签行：前置两颗（考考我 · 猜猜看 / 找宝藏点）固定排最前，其余的每轮随机挑一颗出来。
-    // 原来六颗全铺在这一行，放不下就克隆一份滚起来——「找宝藏点」因此在同一行里出现过两次。
-    // 被刷掉的那几颗只是 hidden（不删节点）：换一轮答案、或者手动展开时都还在。
+    // 标签行确定性保留核心入口：绝不随机隐藏「知乎同款提问」「去知乎发问」「局部细节下钻」或追问建议；
+    // 放不下时由 syncTicker 自动平缓滚动（鼠标移入或聚焦暂停），保证每项决赛交互功能 100% 可达。
     function pickRestTag() {
-      const pool = [el("zhihu-question"), el("ask-zhihu-trigger"), ...Array.from(el("options")?.children || [])]
-        .filter(node => node && !node.hidden);
-      if (pool.length < 2) return;
-      const keep = pool[Math.floor(Math.random() * pool.length)];
-      for (const node of pool) if (node !== keep) node.hidden = true;
+      const box = el("options");
+      if (!box) return;
+      const items = Array.from(box.children || []);
+      let plainShown = 0;
+      for (const node of items) {
+        const isDrill = String(node.className || "").includes("drill");
+        if (isDrill) {
+          node.hidden = false;
+        } else {
+          plainShown += 1;
+          node.hidden = plainShown > 2;
+        }
+      }
     }
 
     // 跑马灯（刘看山卡下面那条选项、发现轨迹那条）：真按钮后面接一组克隆，轨道平移一半宽度正好接回起点；
@@ -4430,6 +4466,25 @@
       }
     }
 
+    function captureJournalPhoto() {
+      try {
+        if (!subject || !subject.naturalWidth || !subject.naturalHeight) return "";
+        const c = document.createElement("canvas");
+        if (!c || typeof c.getContext !== "function") return "";
+        const sw = subject.naturalWidth;
+        const sh = subject.naturalHeight;
+        const scale = Math.min(1, 360 / Math.max(sw, sh));
+        c.width = Math.max(120, Math.round(sw * scale));
+        c.height = Math.max(90, Math.round(sh * scale));
+        const ctx = c.getContext("2d");
+        if (!ctx) return "";
+        ctx.drawImage(subject, 0, 0, sw, sh, 0, 0, c.width, c.height);
+        return typeof c.toDataURL === "function" ? c.toDataURL("image/jpeg", 0.72) : "";
+      } catch {
+        return "";
+      }
+    }
+
     function recordAtlasEntry(label, source, quizPassed) {
       const cleanLabel = String(label || "").trim();
       if (!cleanLabel) return;
@@ -4448,6 +4503,29 @@
       atlasItems = [entry, ...atlasItems.filter(item => item.label !== cleanLabel)].slice(0, 24);
       writeAtlas(atlasItems);
       renderAtlas();
+      try {
+        if (typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+          window.dispatchEvent(new CustomEvent("pointatlas:discovered", {
+            detail: {
+              label: cleanLabel,
+              author,
+              title: entry.title,
+              url: entry.url,
+              thumb,
+              photo: captureJournalPhoto(),
+              summary: String(responseText || "").trim().slice(0, 420),
+              mode: lastExploreMode || (source && source.url ? "science" : "companion"),
+              question: String(lastChildQuestion || "").trim(),
+              excerpt: String(source?.excerpt || source?.evidence || "").trim().slice(0, 180),
+              quizPassed: !!quizPassed,
+              ts: entry.ts,
+              needsBounty: !(source && source.url)
+            }
+          }));
+        }
+      } catch {
+        // 宿主不支持自定义事件时，印章仍正常保存和展示。
+      }
     }
 
     function clearAtlas() {

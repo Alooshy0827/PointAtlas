@@ -2327,11 +2327,31 @@ body {
 .solo-topbar .solo-settings[aria-pressed="true"] .ico-cut { stroke: var(--sheet); }
 .solo-topbar .solo-settings[aria-pressed="true"] .ico-hole { fill: var(--sheet); stroke: var(--sheet); }
 
-/* 白 bar 下面才是画面：这两个原本贴在顶上的入口往下让一截 */
+/* 白 bar 下面才是画面：这几个贴在顶上的入口往下让一截 */
 .full-view,
-.zhihu-login-pill { top: calc(var(--topbar-h) + 12px + env(safe-area-inset-top, 0px)); }
+.zhihu-login-pill,
+.radar-quick-btn { top: calc(var(--topbar-h) + 12px + env(safe-area-inset-top, 0px)); }
 /* 左上角让给顶栏的页面入口了：知乎登录胶囊挪到右上角（它本来就是和右上角那颗雷达对称设计的） */
 .zhihu-login-pill {
   left: auto;
   right: calc(14px + env(safe-area-inset-right, 0px));
+}
+/* 刚上传照片、尚未点图展开讲稿时的「找宝藏点」快捷入口：在白顶栏下方左侧，与右侧知乎登录胶囊对称 */
+.radar-quick-btn {
+  position: fixed; left: calc(14px + env(safe-area-inset-left, 0px)); z-index: 47;
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 36px; padding: 5px 13px 5px 10px;
+  background: var(--sheet); color: var(--ink); border: var(--line); border-radius: var(--pill);
+  font: 600 0.8125rem/1.2 var(--body); cursor: pointer;
+  box-shadow: 2px 2px 0 rgba(var(--ink-rgb), 0.12);
+  animation: nudge-spark 2.4s var(--ease-quick) infinite;
+  transition: transform .15s var(--ease-quick), background .15s var(--ease-quick);
+}
+.radar-quick-btn:hover { transform: translateY(-1px); background: var(--sheet-soft); animation-play-state: paused; }
+.radar-quick-btn[data-active="true"] { background: var(--mark); color: var(--on-mark); animation: none; }
+.radar-quick-btn[disabled] { opacity: .65; cursor: default; }
+.radar-quick-btn[hidden] { display: none; }
+.radar-quick-btn .radar-ico {
+  width: 15px; height: 15px; flex: none;
+  fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round;
 }

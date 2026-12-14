@@ -119,8 +119,6 @@ function syncBarOptions() {
   const avatar = document.getElementById('avatar')
   const shown = ['sheet', 'bubble'].includes(island?.getAttribute('data-state') || '')
     && guide?.getAttribute('data-busy') === 'false'
-    && avatar?.getAttribute('data-speaking') === 'false'
-    && avatar?.getAttribute('data-home') === 'true'
     && !settingsOpen.value
     && state.page === 'explore'
     && state.homeStage !== 'cards'
