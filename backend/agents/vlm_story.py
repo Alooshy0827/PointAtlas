@@ -8,8 +8,6 @@ import json
 import re
 import tempfile
 
-import cv2
-import numpy as np
 import httpx
 from pathlib import Path
 
@@ -37,6 +35,10 @@ from backend.agents.vlm_story_parse import (  # noqa: E402,F401
 
 def image_sharpness(image) -> float:
     """Laplacian 方差：与投影端现有模糊帧口径一致，0 表示无效图/低细节。"""
+    # Keep text-only safety_review available in the standalone exploration app.
+    import cv2
+    import numpy as np
+
     if image is None or getattr(image, "size", 0) == 0:
         return 0.0
     arr = np.asarray(image)
@@ -459,6 +461,8 @@ async def vlm_understand_page(image_path: str | Path,
       3. 仍无角色且云端已配 → 云端整页重试，取角色更多的一版；
       4. 本地异常 → 云端兜底；都没配 → 抛错（调用方决定降级）。
     """
+    import numpy as np
+
     b64 = _encode_image(image_path)
     page_arr = None
     try:
@@ -580,6 +584,7 @@ async def recognize_touch_region(image_path: str | Path, x: float, y: float,
     不把整页剩余内容硬凑成锚点。区域框表示这次识别的有效范围，不冒充
     模型的像素级物体检测框。
     """
+    import numpy as np
     from PIL import Image
 
     x = min(1.0, max(0.0, float(x)))

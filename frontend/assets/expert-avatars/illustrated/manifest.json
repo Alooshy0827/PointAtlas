@@ -1,0 +1,125 @@
+{
+  "default": "animals",
+  "sets": [
+    {
+      "id": "animals",
+      "name": "小动物",
+      "variants": [
+        {
+          "id": "a1",
+          "img": "animals/a1.png"
+        },
+        {
+          "id": "a2",
+          "img": "animals/a2.png"
+        },
+        {
+          "id": "a3",
+          "img": "animals/a3.png"
+        },
+        {
+          "id": "a4",
+          "img": "animals/a4.png"
+        },
+        {
+          "id": "a5",
+          "img": "animals/a5.png"
+        },
+        {
+          "id": "a6",
+          "img": "animals/a6.png"
+        }
+      ]
+    },
+    {
+      "id": "nature",
+      "name": "自然物",
+      "variants": [
+        {
+          "id": "n1",
+          "img": "nature/n1.png"
+        },
+        {
+          "id": "n2",
+          "img": "nature/n2.png"
+        },
+        {
+          "id": "n3",
+          "img": "nature/n3.png"
+        },
+        {
+          "id": "n4",
+          "img": "nature/n4.png"
+        },
+        {
+          "id": "n5",
+          "img": "nature/n5.png"
+        },
+        {
+          "id": "n6",
+          "img": "nature/n6.png"
+        }
+      ]
+    },
+    {
+      "id": "profigures",
+      "name": "职业小人物",
+      "variants": [
+        {
+          "id": "p1",
+          "img": "profigures/p1.png"
+        },
+        {
+          "id": "p2",
+          "img": "profigures/p2.png"
+        },
+        {
+          "id": "p3",
+          "img": "profigures/p3.png"
+        },
+        {
+          "id": "p4",
+          "img": "profigures/p4.png"
+        },
+        {
+          "id": "p5",
+          "img": "profigures/p5.png"
+        },
+        {
+          "id": "p6",
+          "img": "profigures/p6.png"
+        }
+      ]
+    },
+    {
+      "id": "stationery",
+      "name": "文具物件",
+      "variants": [
+        {
+          "id": "s1",
+          "img": "stationery/s1.png"
+        },
+        {
+          "id": "s2",
+          "img": "stationery/s2.png"
+        },
+        {
+          "id": "s3",
+          "img": "stationery/s3.png"
+        },
+        {
+          "id": "s4",
+          "img": "stationery/s4.png"
+        },
+        {
+          "id": "s5",
+          "img": "stationery/s5.png"
+        },
+        {
+          "id": "s6",
+          "img": "stationery/s6.png"
+        }
+      ]
+    }
+  ]
+}

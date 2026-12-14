@@ -26,6 +26,11 @@ import {
   downloadDataUrl,
   copyText
 } from '../lib/treasure-share.js'
+import {
+  recommendTreasure,
+  extractMemoryQuests,
+  personaMascotVoice
+} from '../lib/memory-treasure.js'
 import StampArt from './StampArt.vue'
 
 const kanshanImgUrl = EXPLORE_ASSET_BASE + 'kanshan-line-front.png'
@@ -51,6 +56,35 @@ const UNIT_THEMES = {
 
 const stats = computed(() => treasureStats())
 const progressPct = computed(() => (stats.value.total ? Math.round((stats.value.found / stats.value.total) * 100) : 0))
+
+const memoryRec = computed(() =>
+  recommendTreasure(treasureList(), state.treasureProgress, state.memory, state.atlas)
+)
+const memoryQuests = computed(() =>
+  extractMemoryQuests(state.memory, treasureList(), 3)
+)
+const personaSummary = computed(() => {
+  const mem = state.memory || {}
+  const p = mem.persona || {}
+  const profile = mem.interest_profile || p || {}
+  return {
+    title: p.title || '成长中的看山',
+    note: p.trait_note || '理性知识与温暖故事均衡搭配，会用轻松适中的节奏引导你观察。',
+    scienceRatio: typeof p.science_ratio === 'number' ? p.science_ratio : 50,
+    totalTurns: Number(p.total_turns) || 0,
+    treasuresFound: Math.max(Number(p.treasures_found) || 0, stats.value.found),
+    topInterest: profile.top_interest || '',
+    hasMemory: Boolean(
+      (mem.long_term && mem.long_term.length)
+      || (mem.treasure_history && mem.treasure_history.length)
+      || Number(p.total_turns) > 0
+    )
+  }
+})
+
+function isRecommended(item) {
+  return !!item?.id && memoryRec.value?.item?.id === item.id
+}
 
 const routeTabs = computed(() => {
   const base = [
@@ -110,9 +144,13 @@ const units = computed(() => {
   return list
 })
 
-// 全场唯一的视觉主焦点：优先当前已领的任务；没有已领任务时，落在第一个未点亮的宝藏点上
+// 全场唯一的视觉主焦点：优先当前已领的任务；其次看山基于记忆/性格推荐的下一站；最后落到第一个未点亮宝藏
 const spotlightId = computed(() => {
   if (state.activeQuest?.id) return state.activeQuest.id
+  const recId = memoryRec.value?.item?.id
+  if (recId && units.value.some(u => u.items.some(i => i.id === recId && !isTreasureFound(i)))) {
+    return recId
+  }
   for (const unit of units.value) {
     const first = unit.items.find(item => !isTreasureFound(item))
     if (first) return first.id
@@ -147,13 +185,30 @@ function shortText(text, max = 18) {
 }
 
 function mascotQuoteFor(unit) {
-  if (unit.done) return '太棒啦！这一单元的知乎原帖全都实地验证通关！'
   const lead = unit.items.find(i => isSpotlight(i) && i.zhihu_ready)
+    || unit.items.find(i => !isTreasureFound(i) && i.zhihu_ready)
     || unit.items.find(i => i.zhihu_ready)
-  if (lead) {
-    return `@${lead.zhihu_author} 在知乎聊「${shortText(lead.zhihu_title, 16)}」，出门找「${lead.target}」验证吧！`
+    || unit.items[0]
+  return personaMascotVoice(unit, state.memory?.persona || {}, lead, memoryRec.value)
+}
+
+async function pickMemoryQuest(q) {
+  if (!q?.query || state.treasureDiscoverBusy) return
+  if (q.treasureId) {
+    const existing = treasureList().find(item => item.id === q.treasureId)
+    if (existing) {
+      mobileBuryOpen.value = false
+      openTreasure(existing)
+      return
+    }
   }
-  return unit.theme.quote
+  const res = await discoverCustomQuest(q.query, q.scene || '')
+  if (res?.item) {
+    mobileBuryOpen.value = false
+    if (state.treasureFilter !== 'all' && state.treasureFilter !== 'custom') {
+      state.treasureFilter = 'custom'
+    }
+  }
 }
 
 const hotTopics = computed(() => (Array.isArray(state.topics) ? state.topics.slice(0, 3) : []))
@@ -291,6 +346,32 @@ function downloadJournal() {
             {{ scene }}
           </button>
         </div>
+        <div v-if="memoryRec || memoryQuests.length" class="duo-memory-mini">
+          <div class="duo-memory-head">
+            <span class="duo-persona-pill">{{ personaSummary.title }}</span>
+            <span v-if="personaSummary.topInterest" class="duo-interest-pill">最爱：{{ personaSummary.topInterest }}</span>
+          </div>
+          <div v-if="memoryRec" class="duo-rec-box">
+            <p class="duo-rec-reason">{{ memoryRec.reason }}</p>
+            <div class="duo-rec-actions">
+              <button type="button" class="duo-3d-btn is-ghost" @click="mobileBuryOpen = false; openTreasure(memoryRec.item)">看线索</button>
+              <button type="button" class="duo-3d-btn is-amber" @click="mobileBuryOpen = false; startQuest(memoryRec.item)">领任务出发</button>
+            </div>
+          </div>
+          <div v-if="memoryQuests.length" class="duo-mem-quests">
+            <span class="tmap-scenes-label">上次的好奇一键埋宝：</span>
+            <button
+              v-for="mq in memoryQuests"
+              :key="mq.query"
+              type="button"
+              class="duo-mem-chip"
+              :disabled="state.treasureDiscoverBusy"
+              @click="pickMemoryQuest(mq)"
+            >
+              {{ shortText(mq.query, 16) }} →
+            </button>
+          </div>
+        </div>
         <div v-if="hotTopics.length" class="duo-hot-list">
           <button
             v-for="topic in hotTopics"
@@ -353,9 +434,12 @@ function downloadJournal() {
 
             <!-- S 形蜿蜒踏脚石路径 -->
             <div class="duo-path-stage">
-              <!-- 路径内侧弯道站着陪伴加油的刘看山（直接引用本单元真实知乎原帖！） -->
+              <!-- 路径内侧弯道站着陪伴加油的刘看山（随养成性格说话 + 直接引用真实知乎原帖） -->
               <aside class="duo-mascot-companion" :data-side="unit.mascotSide" aria-hidden="true">
-                <span class="duo-mascot-bubble">{{ mascotQuoteFor(unit) }}</span>
+                <span class="duo-mascot-bubble">
+                  <b class="duo-mascot-role">{{ personaSummary.title }}</b>
+                  {{ mascotQuoteFor(unit) }}
+                </span>
                 <img :src="kanshanImgUrl" alt="" class="duo-mascot-img" draggable="false" />
               </aside>
 
@@ -373,7 +457,7 @@ function downloadJournal() {
                   <div class="duo-node-wrap" :data-state="nodeState(item)">
                     <!-- 多邻国标志性跳动提示气泡（仅落在当前焦点节点正上方） -->
                     <span v-if="isSpotlight(item)" class="duo-callout" aria-hidden="true">
-                      {{ state.activeQuest?.id === item.id ? '寻找中 · 点我看线索' : '出发去拍！' }}
+                      {{ state.activeQuest?.id === item.id ? '寻找中 · 点我看线索' : (isRecommended(item) ? '看山为你挑的！' : '出发去拍！') }}
                     </span>
 
                     <!-- 3D 凸起圆角踏脚石主按钮 -->
@@ -404,6 +488,7 @@ function downloadJournal() {
                           <strong>{{ item.zhihu_title }}</strong>
                         </span>
                         <small class="duo-node-meta">
+                          <span v-if="isRecommended(item)" class="duo-meta-rec">★ 看山记得你</span>
                           <span v-if="item.zhihu_author" class="duo-meta-author">@{{ item.zhihu_author }}</span>
                           <span class="duo-meta-target">找「{{ item.target }}」</span>
                         </small>
@@ -516,6 +601,65 @@ function downloadJournal() {
               <button type="button" class="duo-3d-btn is-ghost" @click="openTreasure(state.activeQuest)">看线索</button>
               <button type="button" class="duo-3d-btn is-amber" @click="startQuest(state.activeQuest)">去拍照</button>
             </div>
+          </section>
+
+          <!-- 卡片 2.5：看山记得你（记忆与性格驱动推荐 + 历史好奇一键埋宝） -->
+          <section class="duo-side-card is-memory-card" aria-label="看山记忆与个性推荐">
+            <div class="duo-side-head">
+              <p class="duo-side-title">★ 看山记得你</p>
+              <span class="duo-persona-pill">{{ personaSummary.title }}</span>
+            </div>
+
+            <div class="duo-persona-meter" aria-label="看山科普与故事性格倾向">
+              <span>科普 {{ personaSummary.scienceRatio }}%</span>
+              <div class="duo-meter-track"><i :style="{ width: personaSummary.scienceRatio + '%' }"></i></div>
+              <span>故事</span>
+            </div>
+
+            <div v-if="personaSummary.topInterest" class="duo-interest-row">
+              <span class="duo-interest-pill">最近最爱：{{ personaSummary.topInterest }}</span>
+              <span class="duo-interest-stat">已互动 {{ personaSummary.totalTurns }} 轮</span>
+            </div>
+
+            <div v-if="memoryRec" class="duo-rec-box">
+              <div class="duo-rec-top">
+                <span class="duo-rec-art">
+                  <StampArt :label="memoryRec.item.target" :planet="memoryRec.item.planet || ''" />
+                </span>
+                <div class="duo-rec-copy">
+                  <strong>{{ memoryRec.item.target }}</strong>
+                  <small v-if="memoryRec.item.zhihu_ready && memoryRec.item.zhihu_author">
+                    知乎答主 @{{ memoryRec.item.zhihu_author }}
+                  </small>
+                  <small v-else>{{ memoryRec.item.where_to_find }}</small>
+                </div>
+              </div>
+              <p class="duo-rec-reason">{{ memoryRec.reason }}</p>
+              <div class="duo-rec-actions">
+                <button type="button" class="duo-3d-btn is-ghost" @click="openTreasure(memoryRec.item)">看线索</button>
+                <button type="button" class="duo-3d-btn is-amber" @click="startQuest(memoryRec.item)">领任务出发</button>
+              </div>
+            </div>
+
+            <div v-if="memoryQuests.length" class="duo-mem-quests">
+              <span class="duo-mem-quests-label">把上次的好奇变成新关卡：</span>
+              <div class="duo-mem-chips">
+                <button
+                  v-for="mq in memoryQuests"
+                  :key="mq.query"
+                  type="button"
+                  class="duo-mem-chip"
+                  :disabled="state.treasureDiscoverBusy"
+                  @click="pickMemoryQuest(mq)"
+                >
+                  <span>{{ shortText(mq.query, 18) }}</span>
+                  <i>埋宝 →</i>
+                </button>
+              </div>
+            </div>
+            <p v-else-if="!personaSummary.hasMemory" class="duo-side-sub is-tight">
+              在探索页多拍拍问问，看山会记住你的好奇，为你定制专属藏宝路线～
+            </p>
           </section>
 
           <!-- 卡片 3：今日知乎热议直通 · 一键把真实知乎热点变成出门寻宝关卡 -->

@@ -1,44 +1,39 @@
-// 陪伴记忆读写。键与结构与探索页保持一致：
-//   pointatlas.companion.memory.v1 → { long_term: [{scene, items, questions, summary}], persona: {...} }
-// 主页只读不改写内容，避免与探索页的记忆写入互相覆盖。
-
+// v1 snapshots contain durable, screened fields only. The server reconstructs
+// interest_profile from persona and history, including legacy snapshots.
 import { KEYS } from '../config.js'
 import { readJSON, writeJSON } from './storage.js'
+import { cleanMemory } from './memory-treasure.js'
 
 export function readMemory() {
   const stored = readJSON(KEYS.memory, null)
-  if (!stored || typeof stored !== 'object') return null
-  return {
-    long_term: Array.isArray(stored.long_term) ? stored.long_term : [],
-    persona: stored.persona && typeof stored.persona === 'object' ? stored.persona : {}
-  }
+  return stored && typeof stored === 'object' && !Array.isArray(stored) ? cleanMemory(stored) : null
 }
 
 export function writeMemory(memory) {
   if (!memory) return false
-  return writeJSON(KEYS.memory, {
-    long_term: Array.isArray(memory.long_term) ? memory.long_term : [],
-    persona: memory.persona || {}
-  })
+  // Older explore.js posts this exact JSON as a MemorySync body. Persist
+  // the profile inside persona and restore the derived view on read.
+  const { long_term, persona, active_quest, treasure_history } = cleanMemory(memory)
+  return writeJSON(KEYS.memory, { long_term, persona, active_quest, treasure_history })
 }
 
 export function clearMemory() {
-  writeJSON(KEYS.memory, { long_term: [], persona: {} })
+  return writeMemory({})
 }
 
-// 最近一次探索：用于「记忆开场」
 export function lastVisit(memory) {
-  const list = memory?.long_term
-  if (!Array.isArray(list) || !list.length) return null
-  const last = list[0]
-  const items = Array.isArray(last.items) ? last.items.filter(Boolean) : []
-  const questions = Array.isArray(last.questions) ? last.questions.filter(Boolean) : []
+  const snapshot = cleanMemory(memory)
+  const last = snapshot.long_term[0]
+  const lastTreasure = snapshot.treasure_history[0] || null
+  if (!last && !lastTreasure) return null
+  const curiosityQuestions = last?.curiosity_questions || []
   return {
-    scene: String(last.scene || ''),
-    items,
-    questions,
-    summary: String(last.summary || ''),
-    // 上次没聊完的问题优先作为开场话题
-    openQuestion: questions.length ? questions[questions.length - 1] : ''
+    scene: last?.scene || '',
+    items: last?.items || [],
+    questions: last?.questions || [],
+    summary: last?.summary || '',
+    openQuestion: curiosityQuestions.at(-1) || '',
+    curiosityQuestions,
+    lastTreasure
   }
 }

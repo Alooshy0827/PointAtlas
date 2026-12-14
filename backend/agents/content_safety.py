@@ -213,7 +213,7 @@ def _normalize(text: str) -> str:
 _PRIVATE_DISCLOSURE = re.compile(
     r"我(?:名叫|叫|姓|住在|家住)|我的(?:名字|班级|学校|地址|电话|邮箱|姓名|微信)|"
     r"我是.{0,12}(?:年级|班的|同学)|(?:就读|上学|来自).{0,12}(?:学校|小学|中学|幼儿园)|"
-    r"[\w.+%-]+@[\w.-]+\.[a-z]{2,}|(?<!\d)(?:\d[ ()\-.]*){7,}\d|https?://|"
+    r"(?<![\w.+%-])[\w.+%-]+@[\w.-]+\.[a-z]{2,}|(?<!\d)(?:\d[ ()\-.]*){7,}\d|https?://|"
     r"(?:姓名|电话|微信号|身份证|住址|班级|\b(?:name|e-?mail|phone|tel|address|contact))\s*[:=]"
 )
 
@@ -226,6 +226,15 @@ def contains_private_disclosure(text: str) -> bool:
 def _compact(text: str) -> str:
     """去掉空白与标点，"色 情 / 色-情 / 色。情" 归一成同一个串。"""
     return re.sub(r"[\s\W_]+", "", text, flags=re.UNICODE)
+
+
+# The same fixed vocabulary is checked for each field of a memory snapshot.
+# Skip the detailed, ordered checks only if no compacted term can match.
+_TERM_PATTERN = re.compile("|".join(
+    re.escape(_compact(term)) for table in (_HARD_TERMS, _SOFT_TERMS)
+    for terms in table.values() for term in terms
+))
+_AGE_TERMS = tuple((term, _compact(term), lo, hi) for term, (lo, hi) in _AGE_SENSITIVE.items())
 
 
 def _danger_term_taught(term_c: str, compact: str) -> bool:
@@ -330,24 +339,25 @@ def check_text(text: str, *, stage: str = "output",
     compact = _compact(norm)
 
     hits: list[SafetyHit] = []
-    for category, terms in _HARD_TERMS.items():
-        for term in terms:
-            term_c = _compact(term)
-            if not term_c:
-                continue
-            if category == "dangerous_imitation":
-                if _danger_term_taught(term_c, compact):
-                    hits.append(SafetyHit(category, term, "hard",
-                                          CATEGORIES[category]))
-                continue
-            if term_c == "废物" and not _waste_as_insult(compact):
-                continue
-            if term_c in compact:
-                hits.append(SafetyHit(category, term, "hard", CATEGORIES[category]))
-    for category, terms in _SOFT_TERMS.items():
-        for term in terms:
-            if _compact(term) and _compact(term) in compact:
-                hits.append(SafetyHit(category, term, "soft", CATEGORIES[category]))
+    if _TERM_PATTERN.search(compact):
+        for category, terms in _HARD_TERMS.items():
+            for term in terms:
+                term_c = _compact(term)
+                if not term_c:
+                    continue
+                if category == "dangerous_imitation":
+                    if _danger_term_taught(term_c, compact):
+                        hits.append(SafetyHit(category, term, "hard",
+                                              CATEGORIES[category]))
+                    continue
+                if term_c == "废物" and not _waste_as_insult(compact):
+                    continue
+                if term_c in compact:
+                    hits.append(SafetyHit(category, term, "hard", CATEGORIES[category]))
+        for category, terms in _SOFT_TERMS.items():
+            for term in terms:
+                if _compact(term) and _compact(term) in compact:
+                    hits.append(SafetyHit(category, term, "soft", CATEGORIES[category]))
     for kind, pattern in _PII_PATTERNS:
         if pattern.search(norm):
             hits.append(SafetyHit("privacy", kind, "hard", CATEGORIES["privacy"]))
@@ -425,8 +435,8 @@ def check_text(text: str, *, stage: str = "output",
 def _age_note(compact: str, age: int) -> str:
     """年龄适配提示：只是"建议淡化"，不改变 safe。"""
     notes: list[str] = []
-    for term, (lo, hi) in _AGE_SENSITIVE.items():
-        if lo <= age <= hi and _compact(term) in compact:
+    for term, key, lo, hi in _AGE_TERMS:
+        if lo <= age <= hi and key in compact:
             notes.append(term)
     if not notes:
         return ""

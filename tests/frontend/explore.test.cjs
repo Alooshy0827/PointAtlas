@@ -413,8 +413,8 @@ test("刘看山姿态随状态切换，并记录可回访的探索足迹与区�
   assert.equal(get("guide")["data-mood"], "story");
   assert.equal(get("avatar")["data-pose"], "/assets/kanshan-line-front.png");
   assert.equal(get("reply-heading").textContent, "北京站");
-  assert.equal(get("trail-set").children.length, 1);
-  assert.equal(get("trail-set").children[0].textContent, "北京站");
+  assert.equal(get("trail-list").children.length, 1);
+  assert.equal(get("trail-list").children[0].textContent, "北京站");
   clickPoint(170, 60);
   await flush();
   points[1].resolve({status: "unclear", detail: "", text: "这里还没看清。"});
@@ -423,7 +423,7 @@ test("刘看山姿态随状态切换，并记录可回访的探索足迹与区�
   assert.equal(get("avatar")["data-pose"], "/assets/kanshan-line-side.png");
   assert.equal(get("region-halo").hidden, true);
   // Click the recorded footprint chip to jump back to "北京站"
-  get("trail-set").children[0].fire("click");
+  get("trail-list").children[0].fire("click");
   await flush();
   assert.equal(points[2].body.x, 0.25);
   assert.equal(points[2].body.y, 0.45);
@@ -662,8 +662,8 @@ test("图钉依据实际图像含留白定位，缩放后重排，点击可回�
   assert.equal(pins.children.length, 2);
   assert.equal(pins.children[0]["data-mode"], "science");
   assert.equal(pins.children[0]["data-active"], "true");
-  assert.deepEqual(get("trail-set").children.map(chip => chip.textContent), ["杯沿", "杯碟"]);
-  get("trail-set").children[1].fire("click");
+  assert.deepEqual(get("trail-list").children.map(chip => chip.textContent), ["杯沿", "杯碟"]);
+  get("trail-list").children[1].fire("click");
   await flush();
   assert.equal(points[3].body.x, 0.75);
   assert.equal(points[3].body.y, 0.75);
@@ -685,11 +685,11 @@ test("仅成功发现显示保存按钮，最多保留六条，换图清空编�
     assert.equal(get("save-note").disabled, false);
   }
   assert.deepEqual(get("photo-pins").children.map(pin => pin.textContent), ["1", "2", "3", "4", "5", "6"]);
-  assert.deepEqual(get("trail-set").children.map(chip => chip.textContent), ["细节7", "细节6", "细节5", "细节4", "细节3", "细节2"]);
+  assert.deepEqual(get("trail-list").children.map(chip => chip.textContent), ["细节7", "细节6", "细节5", "细节4", "细节3", "细节2"]);
   choose("next.png");
   assert.equal(get("save-note").disabled, true);
   assert.equal(get("photo-pins").children.length, 0);
-  assert.equal(get("trail-set").children.length, 0);
+  assert.equal(get("trail-list").children.length, 0);
 });
 
 test("手动改名取代原点的旧图钉，换点后仍用孩子纠正的名字回访", async () => {
@@ -1580,8 +1580,12 @@ test("证据链按真实进度逐拍出现，每拍至少 1 秒，收拢成一�
   await flush();
   const last = get("chain").children.at(-1);
   assert.equal(last.className, "chain-sum");
-  // 收拢后只留「来源」这一句：检索次数（真的去查过的证据）+ 知乎答主；原文标题交给标题条那枚胶囊
-  assert.match(last.textContent, /^来源 · 检索 2 次 → 知乎 · 作者甲$/);
+  // 收拢后合并为整行来源链接：li.chain-sum > a.chain-sum-link > span.chain-sum-text + span.chain-sum-credit
+  const linkKids = last.children[0]?.children || [];
+  const sumText = linkKids.find(c => c.className === "chain-sum-text")?.textContent || "";
+  const creditText = linkKids.find(c => c.className === "chain-sum-credit")?.textContent || "";
+  assert.match(sumText, /^来源 · 检索 2 次 → 知乎 · 亲历故事$/);
+  assert.match(creditText, /^知乎原文 · 作者甲$/);
   assert.equal(get("chain")["data-state"], "done");
   clock.advance(400);                                        // 收拢动画走完，正文才显形
   await flush();
@@ -1674,9 +1678,9 @@ test("决赛增强：显性展示知乎同款提问、多答主视角圆桌、�
   assert.ok(get("options").children.some(node => !node.hidden));
   assert.match(get("zhihu-question").children.map(node => node.textContent).join(""), /为什么故宫屋檐上要排一排屋脊兽？/);
   assert.equal(get("perspectives-wrap").hidden, false);
-  const perspectiveCards = get("perspectives-list").children.filter(node => node.className === "perspective-card");
-  assert.equal(perspectiveCards.length, 2);
-  assert.equal(perspectiveCards[0]["data-active"], "true");
+  const perspectiveAvatars = (get("perspective-avatars").children || []).filter(node => node.className === "perspective-avatar");
+  assert.equal(perspectiveAvatars.length, 2);
+  assert.equal(perspectiveAvatars[0]["data-active"], "true");
   assert.equal(get("atlas-grid").children.length, 1);
   assert.match(get("atlas-stats").textContent, /1 枚印章 · 1 位知乎答主/);
   assert.equal(get("share-zhihu").disabled, false);

@@ -1,11 +1,12 @@
 <script setup>
-import { state, openTopic, openStampDetail, goExplore, planetOf } from '../store/home.js'
+import { state, openTopic, openStampDetail, openTreasure, goExplore, planetOf } from '../store/home.js'
 import { STAGES } from '../config.js'
 import StampArt from './StampArt.vue'
 
 function onCard(card) {
   if (card.type === 'zhihu') return openTopic(card)
   if (card.type === 'stamp') return openStampDetail(card.stamp)
+  if (card.type === 'treasure') return openTreasure(card.treasure)
   if (card.type === 'task') return goExplore({ topic: card.title })
   if (card.type === 'demo') return goExplore({ demo: card.demo.id })
 }
@@ -34,6 +35,11 @@ function stageIndex(card) {
         :label="card.stamp.label"
         :planet="planetOf(card.stamp.label).id"
         :thumb="card.stamp.thumb"
+      />
+      <StampArt
+        v-else-if="card.type === 'treasure'"
+        :label="card.treasure.target"
+        :planet="card.treasure.planet || ''"
       />
       <span v-else-if="card.type === 'demo'" class="thumb" :style="{ backgroundImage: `url(${card.demo.file})` }" aria-hidden="true"></span>
 

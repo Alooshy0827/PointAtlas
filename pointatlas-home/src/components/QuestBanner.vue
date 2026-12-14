@@ -37,7 +37,10 @@ function goNextQuest() {
     <span class="quest-dot" aria-hidden="true">✓</span>
     <span class="quest-copy">
       <strong>藏宝图点亮「{{ celebration.item.target }}」！</strong>
-      <small v-if="celebration.item.zhihu_author">来自 @{{ celebration.item.zhihu_author }} 的线索</small>
+      <small v-if="celebration.growth?.label" class="quest-growth-pill">
+        看山记下了 · {{ celebration.growth.label }}
+      </small>
+      <small v-else-if="celebration.item.zhihu_author">来自 @{{ celebration.item.zhihu_author }} 的线索</small>
     </span>
     <button type="button" class="quest-btn is-solid" @click="openReceipt">给答主回执</button>
     <button type="button" class="quest-btn" @click="goNextQuest">

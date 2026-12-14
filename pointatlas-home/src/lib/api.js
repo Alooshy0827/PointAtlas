@@ -66,7 +66,16 @@ export async function syncMemory(stored) {
   const token = await sessionToken()
   const body = {}
   if (Array.isArray(stored?.long_term)) body.long_term = stored.long_term
-  if (stored?.persona && typeof stored.persona === 'object') body.persona = stored.persona
+  if (Array.isArray(stored?.treasure_history)) body.treasure_history = stored.treasure_history
+  for (const key of ['persona', 'active_quest', 'treasure_event']) {
+    const value = stored?.[key]
+    if (value && typeof value === 'object' && !Array.isArray(value)) body[key] = value
+  }
+  for (const key of ['clear_active_quest', 'reset']) {
+    if (typeof stored?.[key] === 'boolean') body[key] = stored[key]
+  }
+  if (['auto', 'science', 'story', 'balanced'].includes(stored?.override_style)) body.override_style = stored.override_style
+  if (['auto', 'active', 'gentle', 'quiet'].includes(stored?.override_pace)) body.override_pace = stored.override_pace
   return call('/memory', { body, token })
 }
 

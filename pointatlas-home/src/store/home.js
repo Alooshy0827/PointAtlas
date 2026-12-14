@@ -21,6 +21,12 @@ import { STAMP_LIBRARY, stampEntry } from '../data/stamp-library.js'
 import { FLOWER_LIBRARY } from '../data/flower-library.js'
 import { FALLBACK_ROUTES, FALLBACK_TREASURES, matchTreasure } from '../data/treasure-fallback.js'
 import { readJournal, upsertJournalEntry, updateJournalNote, clearJournal, journalAuthors } from '../lib/journal.js'
+import {
+  recommendTreasure,
+  personaGrowthMeta,
+  applyLocalTreasureMemory,
+  cleanMemory
+} from '../lib/memory-treasure.js'
 
 const custom = readJSON(KEYS.treasureCustom, [])
 const progress = readJSON(KEYS.treasureProgress, {})
@@ -92,7 +98,7 @@ export function dismissMessage(id) {
 // ── 推导 ────────────────────────────────────────────────
 
 function deriveMode() {
-  if (!state.atlas.length && !state.memory?.long_term?.length) return 'cold'
+  if (!state.atlas.length && !state.memory?.long_term?.length && !state.memory?.treasure_history?.length) return 'cold'
   if (state.atlas.some(i => i.due)) return 'review'
   return 'memory'
 }
@@ -193,14 +199,27 @@ function buildCards() {
     const latest = state.atlas[0]
     if (latest) cards.push(stampCard(latest))
   }
-  cards.push({
-    id: 'task',
-    type: 'task',
-    tag: '去探索',
-    title: taskFor({ items: visit?.items || [] }).title,
-    meta: taskFor({ items: visit?.items || [] }).meta,
-    task: true
-  })
+  const rec = recommendTreasure(treasureList(), state.treasureProgress, state.memory, state.atlas)
+  if (rec?.item) {
+    const authorPrefix = rec.item.zhihu_ready && rec.item.zhihu_author ? `@${rec.item.zhihu_author} · ` : ''
+    cards.push({
+      id: 'treasure-' + rec.item.id,
+      type: 'treasure',
+      tag: '看山推荐 · 藏宝图',
+      title: rec.item.target,
+      meta: authorPrefix + rec.reason,
+      treasure: rec.item
+    })
+  } else {
+    cards.push({
+      id: 'task',
+      type: 'task',
+      tag: '去探索',
+      title: taskFor({ items: visit?.items || [] }).title,
+      meta: taskFor({ items: visit?.items || [] }).meta,
+      task: true
+    })
+  }
   return cards
 }
 
@@ -210,12 +229,16 @@ export function rebuild() {
   const due = dueStamp()
   const top = [...state.topics].sort((a, b) => relevance(b, visit) - relevance(a, visit))[0]
   state.greeting = greetingFor(state.mode)
-  state.bubble = openingFor(state.mode, {
-    openQuestion: visit?.openQuestion || '',
-    items: visit?.items || [],
-    dueLabel: due?.label || '',
-    hasRelated: !!top && relevance(top, visit) > 0
-  })
+  if (state.mode === 'memory' && !visit?.openQuestion && !visit?.items?.length && visit?.lastTreasure?.target) {
+    state.bubble = `上次我们出门找到了藏宝图里的「${visit.lastTreasure.target}」呢！今天想接着去哪一关看看？`
+  } else {
+    state.bubble = openingFor(state.mode, {
+      openQuestion: visit?.openQuestion || '',
+      items: visit?.items || [],
+      dueLabel: due?.label || '',
+      hasRelated: !!top && relevance(top, visit) > 0
+    })
+  }
   state.cards = buildCards()
 }
 
@@ -361,28 +384,104 @@ function refreshJournal() {
   }
 }
 
+function notifyExploreMemory(detail) {
+  try {
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('pointatlas:memory-updated', { detail }))
+    }
+  } catch {}
+}
+
+function notifyExploreQuest(quest) {
+  try {
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('pointatlas:quest-changed', { detail: { quest: quest || null } }))
+    }
+  } catch {}
+}
+
+function onMemorySynced({ detail }) {
+  const next = detail?.memory || readMemory()
+  state.memory = next ? cleanMemory(next) : cleanMemory({})
+  refreshJournal()
+  rebuild()
+}
+
+function recordTreasureToMemory(item) {
+  if (!item?.id || !item?.target) return null
+  const meta = personaGrowthMeta(item.route_id, item.planet)
+  const optimistic = applyLocalTreasureMemory(state.memory || {}, item)
+  state.memory = optimistic
+  writeMemory(optimistic)
+  notifyExploreMemory({ memory: optimistic })
+  rebuild()
+
+  if (state.online) {
+    api.syncMemory({ treasure_event: item }).then(res => {
+      if (res?.memory) {
+        const authoritative = cleanMemory(res.memory)
+        state.memory = authoritative
+        writeMemory(authoritative)
+        notifyExploreMemory({ memory: authoritative })
+        rebuild()
+      }
+    }).catch(() => {})
+  }
+  return {
+    label: meta.label,
+    style: meta.style,
+    domain: meta.domain,
+    title: optimistic.persona?.title || '成长中的看山'
+  }
+}
+
 function onDiscovered({ detail }) {
   if (!detail?.label) return
   upsertJournalEntry(detail)
   syncGrowth()
   state.atlas = readAtlas()
-  rebuild()
 
   const quest = state.activeQuest
-  const progress = quest && matchTreasure(quest, detail.label) ? recordTreasure(quest, detail) : null
+  const questMatched = !!(quest && matchTreasure(quest, detail.label))
+  const questWasFound = questMatched ? isTreasureFound(quest) : false
+  const progress = questMatched ? recordTreasure(quest, detail) : null
+  const newlyLit = []
+  if (progress && !questWasFound) newlyLit.push(quest)
+
   let changed = !!progress
   for (const item of treasureList()) {
     if (progress && item.id === quest.id) continue
     if (!matchTreasure(item, detail.label)) continue
+    const wasFound = isTreasureFound(item)
     recordTreasure(item, detail)
+    if (!wasFound) newlyLit.push(item)
     changed = true
   }
   if (changed) writeJSON(KEYS.treasureProgress, state.treasureProgress)
+
+  let questGrowth = null
+  for (const item of newlyLit) {
+    const g = recordTreasureToMemory(item)
+    if (quest && item.id === quest.id) questGrowth = g
+  }
+
   refreshJournal()
+  rebuild()
+
   if (progress) {
-    cancelQuest()
-    state.questCelebration = { item: quest, progress, nextItem: nextOnRoute(quest) }
-    toast(`找到「${quest.target}」啦，藏宝图又亮了一处！`)
+    cancelQuest({ silentSync: !!questGrowth })
+    state.questCelebration = {
+      item: quest,
+      progress,
+      nextItem: nextOnRoute(quest),
+      growth: questGrowth
+    }
+    const suffix = questGrowth?.label ? `（看山记下了 · ${questGrowth.label}）` : ''
+    toast(`找到「${quest.target}」啦，藏宝图又亮了一处${suffix}！`)
+  } else if (newlyLit.length) {
+    const first = newlyLit[0]
+    const meta = personaGrowthMeta(first.route_id, first.planet)
+    toast(`藏宝图自动点亮「${first.target}」，看山记下了这次发现（${meta.label}）！`)
   }
 }
 
@@ -422,6 +521,7 @@ export async function loadTreasureMap(refresh = false) {
     writeJSON(KEYS.treasureCache, data)
     syncTreasureHistory()
     refreshJournal()
+    rebuild()
   } catch {
     state.treasureLive = false
     if (refresh) toast('暂时连不上藏宝图，先沿着本机的线索找找吧。')
@@ -432,6 +532,7 @@ export async function loadTreasureMap(refresh = false) {
 
 export function openTreasure(item) {
   if (!item?.id) return
+  if (state.homeStage === 'cards') state.homeStage = 'ar'
   state.activeTreasure = item
   state.overlay = 'treasure'
   state.overlayShown = 'treasure'
@@ -441,13 +542,27 @@ export function startQuest(item) {
   if (!item?.id) return
   dismissCelebration()
   setQuest(item)
+  const nextMem = cleanMemory({ ...(state.memory || {}), active_quest: item })
+  state.memory = nextMem
+  writeMemory(nextMem)
+  notifyExploreQuest(item)
+  if (state.online) api.syncMemory({ active_quest: item }).catch(() => {})
   openPage('explore')
   state.homeStage = 'ar'
   toast(`一起找找「${item.target}」吧，看到它就拍下来，点一点。稍后再找也可以。`)
 }
 
-export function cancelQuest() {
+export function cancelQuest({ silentSync = false } = {}) {
   setQuest(null)
+  if (state.memory?.active_quest) {
+    const nextMem = cleanMemory({ ...state.memory, active_quest: null })
+    state.memory = nextMem
+    writeMemory(nextMem)
+  }
+  if (!silentSync) {
+    notifyExploreQuest(null)
+    if (state.online) api.syncMemory({ clear_active_quest: true }).catch(() => {})
+  }
 }
 
 export function dismissCelebration() {
@@ -675,6 +790,7 @@ export async function boot() {
   rebuild()
   if (!listeningForDiscoveries) {
     window.addEventListener('pointatlas:discovered', onDiscovered)
+    window.addEventListener('pointatlas:memory', onMemorySynced)
     listeningForDiscoveries = true
   }
   const mapReady = loadTreasureMap(false)
@@ -692,7 +808,7 @@ export async function boot() {
     if (stored) {
       const synced = await api.syncMemory(stored)
       if (synced?.memory) {
-        state.memory = { long_term: synced.memory.long_term || [], persona: synced.memory.persona || {} }
+        state.memory = cleanMemory(synced.memory)
         writeMemory(state.memory)
       }
     }
@@ -733,6 +849,7 @@ export async function boot() {
 export async function openTopic(card) {
   const topic = card?.topic
   if (!topic) return
+  if (state.homeStage === 'cards') state.homeStage = 'ar'
   state.overlay = 'topic'
   state.overlayShown = 'topic'
   state.activeTopic = topic
@@ -775,6 +892,12 @@ export function openPage(page = 'explore') {
       else url.searchParams.set('page', page)
       window.history.replaceState(null, '', url.pathname + url.search + url.hash)
     }
+    if (typeof window !== 'undefined' && typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        const el = document.querySelector(`.page[data-page="${page}"]`)
+        if (el) el.scrollTop = 0
+      })
+    }
   } catch {}
   appendEvent(KEYS.events, { type: 'page', page })
 }
@@ -787,6 +910,7 @@ export function openPlanet(id) {
 
 export function openJournalEntry(entry) {
   if (!entry?.label) return
+  if (state.homeStage === 'cards') state.homeStage = 'ar'
   const matched = state.journal.find(e => e.label === entry.label) || entry
   state.overlay = 'journal'
   state.overlayShown = 'journal'
@@ -936,6 +1060,8 @@ export function clearAll() {
   writeJSON(KEYS.prefs, state.prefs)
   state.memory = readMemory()
   state.atlas = readAtlas()
+  notifyExploreMemory({ reset: true })
+  if (state.online) api.syncMemory({ reset: true }).catch(() => {})
   refreshJournal()
   rebuild()
   state.settings = false

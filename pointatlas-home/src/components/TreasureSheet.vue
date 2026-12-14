@@ -22,6 +22,7 @@ import {
   downloadDataUrl,
   copyText
 } from '../lib/treasure-share.js'
+import { recommendTreasure, personaGrowthMeta } from '../lib/memory-treasure.js'
 import StampArt from './StampArt.vue'
 
 const childNote = ref('')
@@ -45,6 +46,12 @@ const zhihuTargetUrl = computed(() => {
 })
 const receiptText = computed(() => (item.value ? buildReceiptText(item.value, progress.value, childNote.value) : ''))
 const bountyText = computed(() => (item.value ? buildBountyText(item.value, childNote.value) : ''))
+const growthMeta = computed(() => (item.value ? personaGrowthMeta(item.value.route_id, item.value.planet) : null))
+const memoryReason = computed(() => {
+  if (!item.value) return ''
+  const rec = recommendTreasure([item.value], {}, state.memory, state.atlas)
+  return rec?.item?.id === item.value.id ? rec.reason : ''
+})
 
 watch(item, () => {
   childNote.value = ''
@@ -124,6 +131,9 @@ function deleteCustom() {
             <div class="tsheet-tags">
               <span v-if="routeInfo" class="tag">{{ routeInfo.name }}</span>
               <span class="tsheet-diff" :title="`寻找难度 ${item.difficulty || 1} 颗星`">难度 {{ stars }}</span>
+              <span v-if="!found && growthMeta?.delta" class="tsheet-growth-tag">
+                点亮滋养看山 · {{ growthMeta.label }}
+              </span>
             </div>
             <p v-if="found && progress" class="muted">
               实景打卡：{{ formatAgo(progress.foundAt) }} · 识别为「{{ progress.label || item.target }}」
@@ -193,6 +203,7 @@ function deleteCustom() {
             <li><b>怎么看</b><span>{{ item.spot_tip }}</span></li>
           </ul>
           <p class="tsheet-fox">刘看山：{{ item.mission_prompt }}</p>
+          <p v-if="!found && memoryReason" class="tsheet-memory-note">★ 记忆联结：{{ memoryReason }}</p>
         </section>
 
         <!-- 板块 3：已点亮后专属 — 知乎实地回执卡（反哺原帖答主） -->

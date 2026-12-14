@@ -159,10 +159,16 @@
 .home[data-stage="cards"] 
 /* 悬浮窗：收起时只留一句摘要，点开是看山的话，再点才把卡片唤进主界面 */
 
-/* 卡片悬浮窗：第二次呼出才进入主界面，镜头画面仍然露在上面 */
+/* 卡片悬浮窗：第二次呼出才进入主界面，留足高度完整显示全部推荐卡片 */
+.home[data-stage="cards"]::before {
+  content: "";
+  position: fixed; inset: 0; z-index: 110;
+  background: rgba(24, 34, 48, 0.24);
+  pointer-events: none;
+}
 .card-sheet {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 24;
-  max-height: min(46dvh, 420px);
+  max-height: min(82dvh, 660px);
   display: flex; flex-direction: column;
   background: var(--bg);
   border-radius: 28px 28px 0 0;
@@ -442,15 +448,18 @@
    两段时长一致，Vue 才能在面板落到底之后再摘掉节点。 */
 .sheet-leave-active {
   pointer-events: none;
-  animation: fade-out var(--dur-base) var(--ease-out) both;
+  animation: fade-out 160ms var(--ease-out) both;
 }
-.sheet-leave-active .h-sheet { animation: h-sink var(--dur-base) var(--ease-out) both; }
+.sheet-leave-active .h-sheet { animation: h-sink 160ms var(--ease-out) both; }
 @keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
-@keyframes h-sink { from { transform: none; opacity: 1; } to { transform: translateY(24px); opacity: 0; } }
+@keyframes h-sink { from { transform: none; opacity: 1; } to { transform: translateY(20px); opacity: 0; } }
 
 .h-sheet-head {
-  display: flex; align-items: center; gap: 10px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  flex: none; position: relative; z-index: 2;
   padding: 16px 18px 12px;
+  background: #faf6eb;
+  border-bottom: 1px solid rgba(35, 32, 28, .08);
 }
 /* 长标题不能把弹性容器撑宽：必须显式允许收缩并允许在任意位置断行 */
 .h-sheet-head h2 {
@@ -459,22 +468,24 @@
   overflow-wrap: anywhere;
 }
 .h-sheet-head .x {
-  width: 34px; height: 34px; flex: none;
+  width: 34px; height: 34px; flex: none; margin-left: auto;
   display: grid; place-items: center;
-  background: var(--surface); border-radius: 50%;
+  background: var(--surface-strong, #fff); border-radius: 50%;
   box-shadow: var(--shadow-sm);
   font-size: 1.125rem; line-height: 1; color: var(--ink-soft);
 }
 .h-sheet-body {
-  flex: 1; overflow: auto;
+  flex: 1; overflow-y: auto; overscroll-behavior: contain;
   min-width: 0;
-  padding: 4px 18px 14px;
+  padding: 12px 18px 16px;
   display: flex; flex-direction: column; gap: 12px;
 }
 .h-sheet-foot {
   display: flex; align-items: center; justify-content: flex-end; gap: 10px;
-  flex-wrap: wrap;
+  flex: none; flex-wrap: wrap; position: relative; z-index: 2; width: 100%;
   padding: 12px 18px calc(16px + env(safe-area-inset-bottom, 0px));
+  background: #faf6eb;
+  border-top: 1px solid rgba(35, 32, 28, .08);
 }
 
 .panel {
@@ -1017,18 +1028,19 @@
 .page {
   position: fixed; inset: 0; z-index: 100;
   display: flex; flex-direction: column;
-  padding-top: 70px;
+  overflow-y: auto; overscroll-behavior: contain;
+  padding-top: calc(var(--topbar-h, 52px) + 14px + env(safe-area-inset-top, 0px));
   background: var(--grain), linear-gradient(180deg, var(--bg) 0%, var(--bg-hi) 100%);
   animation: fade-in var(--dur-quick) var(--ease-quick);
 }
-.page-art { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+.page-art { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
 .page-head, .page-body { position: relative; z-index: 1; }
 .page-head { display: flex; align-items: center; gap: 10px; padding: 6px 18px 10px; }
 .page-head h2 { margin: 0; font: 400 1.25rem/1.4 var(--hand); letter-spacing: .5px; }
 .page-body {
-  flex: 1; overflow: auto; min-width: 0;
+  flex: 1 0 auto; overflow: visible; min-width: 0;
   width: 100%; max-width: var(--shell-max); margin: 0 auto;
-  padding: 4px 18px 24px;
+  padding: 4px 18px 36px;
   display: flex; flex-direction: column; gap: 12px;
 }
 /* 换到印章 / 星球页时，探索页自己的浮层一并收起 */
@@ -1537,8 +1549,8 @@
 
 /* ── 桌面端右侧固定探险卡片栏（多邻国 2px 描边卡 + 3D 按钮） ─────── */
 .duo-sidebar {
-  position: sticky; top: 0;
-  max-height: calc(100dvh - var(--topbar-h) - 32px - env(safe-area-inset-top, 0px));
+  position: sticky; top: 12px;
+  max-height: calc(100dvh - var(--topbar-h, 52px) - 36px - env(safe-area-inset-top, 0px));
   overflow-y: auto; overscroll-behavior: contain;
   padding: 2px 6px 20px 2px;
   scrollbar-width: thin;
@@ -1759,7 +1771,11 @@
 }
 
 /* ── 响应式：平板 & 手机端（单栏居中 S 形路径 + 紧凑顶条） ───────── */
-@media (max-width: 1060px) and (min-width: 861px) {
+@media (max-width: 1120px) and (min-width: 961px) {
+  .duo-mascot-companion { width: 112px; }
+  .duo-mascot-img { width: 72px; height: 72px; }
+}
+@media (max-width: 960px) and (min-width: 861px) {
   .duo-mascot-companion { display: none; }
 }
 
@@ -2139,4 +2155,208 @@
   .jnl-polaroid { max-width: 240px; transform: rotate(-1deg); }
   .jnl-day-group { padding-left: 16px; }
   .jnl-day-dot { left: -15px; }
+}
+
+/* ── 刘看山记忆系统 ↔ 知乎藏宝图 双向互通 UI ── */
+.duo-side-card.is-memory-card {
+  background: linear-gradient(180deg, #fffdf6 0%, #faf4e3 100%);
+  border-color: rgba(184, 122, 61, .28);
+}
+.duo-persona-pill {
+  display: inline-flex; align-items: center;
+  padding: 3px 9px; border-radius: 999px;
+  font: 700 0.72rem/1.3 var(--body);
+  background: rgba(244, 211, 94, .34);
+  color: #6b4510;
+  border: 1px solid rgba(184, 122, 61, .34);
+  white-space: nowrap;
+}
+.duo-persona-meter {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px;
+  margin-top: 8px; font-size: 0.72rem; font-weight: 600; color: var(--muted);
+}
+.duo-meter-track {
+  height: 7px; border-radius: 999px; overflow: hidden;
+  background: #e6c69c;
+  border: 1px solid rgba(35, 32, 28, .08);
+}
+.duo-meter-track > i {
+  display: block; height: 100%; border-radius: 999px;
+  background: linear-gradient(90deg, #3b6cb0 0%, #5b8fd4 100%);
+  transition: width .3s ease;
+}
+.duo-interest-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin-top: 8px; flex-wrap: wrap;
+}
+.duo-interest-pill {
+  display: inline-flex; align-items: center;
+  padding: 2px 8px; border-radius: 999px;
+  font: 600 0.72rem/1.4 var(--body);
+  background: rgba(59, 108, 176, .11); color: #2b548f;
+}
+.duo-interest-stat { font-size: 0.72rem; color: var(--muted); }
+.duo-rec-box {
+  margin-top: 10px; padding: 10px 11px; border-radius: 14px;
+  background: #fff; border: 1.5px solid rgba(184, 122, 61, .22);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.duo-rec-top { display: flex; align-items: center; gap: 10px; }
+.duo-rec-art {
+  width: 44px; height: 44px; flex: none; border-radius: 12px;
+  overflow: hidden; background: #faf5e8; border: 1px solid rgba(35, 32, 28, .08);
+  display: flex; align-items: center; justify-content: center;
+}
+.duo-rec-art .stamp-art { width: 40px; height: 40px; }
+.duo-rec-copy { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.duo-rec-copy strong { font-size: 0.88rem; color: var(--ink); line-height: 1.25; }
+.duo-rec-copy small { font-size: 0.72rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.duo-rec-reason {
+  margin: 0; font-size: 0.78rem; line-height: 1.48; color: #473d31;
+}
+.duo-rec-actions { display: grid; grid-template-columns: 1fr 1.2fr; gap: 7px; }
+.duo-mem-quests {
+  margin-top: 10px; padding-top: 10px;
+  border-top: 1px dashed rgba(184, 122, 61, .26);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.duo-mem-quests-label { font-size: 0.74rem; font-weight: 700; color: #5b4933; }
+.duo-mem-chips { display: flex; flex-direction: column; gap: 6px; }
+.duo-mem-chip {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; padding: 7px 10px; border-radius: 11px; text-align: left;
+  background: #fff; color: var(--ink);
+  border: 1px solid rgba(59, 108, 176, .22);
+  font: 600 0.76rem/1.35 var(--body); cursor: pointer;
+  transition: transform .12s ease, border-color .12s ease, background .12s ease;
+}
+.duo-mem-chip:hover:not(:disabled) {
+  border-color: var(--blue); background: #f3f8ff; transform: translateY(-1px);
+}
+.duo-mem-chip:disabled { opacity: .6; cursor: default; }
+.duo-mem-chip i { font-style: normal; flex: none; font-weight: 700; color: var(--blue); font-size: 0.72rem; }
+.duo-side-sub.is-tight { margin-top: 8px; margin-bottom: 0; }
+.duo-mascot-role {
+  display: inline-block; margin-right: 5px; padding: 1px 6px; border-radius: 999px;
+  font-size: 0.68rem; font-weight: 700;
+  background: rgba(244, 211, 94, .34); color: #6b4510;
+  vertical-align: 1px;
+}
+.duo-meta-rec {
+  display: inline-flex; align-items: center;
+  padding: 1px 6px; border-radius: 999px;
+  font-size: 0.68rem; font-weight: 700;
+  background: rgba(244, 211, 94, .42); color: #6b4510;
+}
+.duo-memory-mini {
+  margin-top: 10px; padding-top: 10px;
+  border-top: 1px dashed rgba(35, 32, 28, .12);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.duo-memory-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tsheet-growth-tag {
+  display: inline-flex; align-items: center;
+  padding: 2px 8px; border-radius: 999px;
+  font-size: 0.72rem; font-weight: 700;
+  background: rgba(244, 211, 94, .34); color: #6b4510;
+}
+.tsheet-memory-note {
+  margin: 8px 0 0; padding: 8px 10px; border-radius: 10px;
+  background: #fff9e6; border: 1px dashed rgba(184, 122, 61, .35);
+  font-size: 0.8rem; line-height: 1.5; color: #5c441e;
+}
+.quest-growth-pill {
+  display: inline-block; padding: 1px 7px; border-radius: 999px;
+  background: rgba(244, 211, 94, .42); color: #5b3b09; font-weight: 700;
+}
+
+/* ── 2026-12-14 · 设置面板两页统一 + 窄屏触控热区适配 ── */
+.home .explore-root.is-settings-open #avatar,
+.home .explore-root.is-settings-open .pip {
+  opacity: 0 !important;
+  visibility: hidden;
+  pointer-events: none;
+}
+/* 设置面板展开时隐去顶部寻宝胶囊，避免遮挡「收起」按钮 */
+.home:has(.explore-root.is-settings-open) .quest-banner {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.home .topbar { flex-wrap: nowrap; }
+.home .topbar .switcher { flex: 0 1 auto; min-width: 0; }
+.home .topbar .switcher-tab,
+.home .topbar .topbar-settings {
+  position: relative;
+  flex: 0 0 44px;
+}
+.home .topbar .switcher-tab::after,
+.home .topbar .topbar-settings::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0;
+  top: -3px; bottom: -3px;
+}
+.home .explore-root .sub-island[data-open="true"] {
+  max-height: min(360px, 46vh);
+  max-height: min(360px, 46dvh);
+}
+.home .explore-root .sub-island[data-open="true"] .sub-island-shell {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.home .explore-root .sub-island[data-open="true"] .memory-panel {
+  max-height: none;
+  overflow: visible;
+  min-height: 0;
+}
+.h-sheet-head .x { position: relative; }
+.h-sheet-head .x::after { content: ""; position: absolute; inset: -5px; }
+.h-sheet .h-chip { position: relative; }
+.h-sheet .h-chip::after { content: ""; position: absolute; left: 0; right: 0; top: -5px; bottom: -5px; }
+.h-sheet-foot .h-pill { position: relative; }
+.h-sheet-foot .h-pill::after { content: ""; position: absolute; left: 0; right: 0; top: -5px; bottom: -5px; }
+
+/* ── 2026-12-14 · UI 全面巡检精修 ── */
+/* 1) 弹窗标题行占满弹性空间，确保关闭按钮 × 始终贴紧弹窗右上角 */
+.tsheet-title-row { flex: 1 1 auto; min-width: 0; }
+.h-sheet.tsheet,
+.h-sheet.jnl-detail-sheet,
+.h-sheet.tmap-journal-sheet {
+  background: #faf6eb;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* 2) 桌面双栏下：前置「找宝藏点」贴右侧照片区左上角，顶部寻宝胶囊居中在左栏，两者永不重叠；打开设置时同步隐藏 */
+@media (min-width: 900px) and (min-height: 560px) {
+  .home .explore-root .radar-quick-btn { left: calc(clamp(400px, 45vw, 900px) + 14px); }
+  .home .quest-banner {
+    left: calc(clamp(400px, 45vw, 900px) / 2);
+    max-width: calc(clamp(400px, 45vw, 900px) - 28px);
+  }
+}
+.home .explore-root.is-settings-open .radar-quick-btn { display: none; }
+/* 3) 移动端（<900px）设置面板左右居中留白对称，限制高度不压住底部输入框 */
+@media (max-width: 899px) {
+  .home .explore-root .sub-island[data-open="true"] {
+    left: 12px; right: 12px; width: auto; max-width: none;
+    transform: none;
+    max-height: min(320px, 42dvh);
+  }
+}
+/* 4) 主页统一浅纸/浅蓝基调：系统开启深色模式时，固定 .explore-root 浅色令牌避免出现黑底卡片突兀感 */
+@media (prefers-color-scheme: dark) {
+  .home .explore-root {
+    --paper: #f6f2e7;
+    --ink: #22201c;
+    --ink-soft: #4e4940;
+    --muted: #787266;
+    --faint: #8f887b;
+    --sheet: #fffdf7;
+    --sheet-soft: #f5f0e3;
+    --source: #faf6eb;
+    --ink-rgb: 34, 32, 28;
+    --sheet-rgb: 255, 253, 247;
+  }
 }

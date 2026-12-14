@@ -755,6 +755,15 @@ def _classify_lens(kind: str, source: dict) -> tuple[str, str]:
 
 def extract_zhihu_question(items, primary_source=None) -> str:
     """Return a clean real Zhihu question title from matched search results, if available."""
+    return extract_zhihu_question_link(items, primary_source)[0]
+
+
+def extract_zhihu_question_link(items, primary_source=None) -> tuple[str, str]:
+    """Return a clean real Zhihu question title and its question page, if available.
+
+    The link is only filled when the hit it came from is a real Zhihu question URL,
+    so the banner can never point at a page we did not actually find.
+    """
     candidates = []
     if isinstance(primary_source, dict):
         candidates.append((primary_source.get("url", ""), primary_source.get("title", "")))
@@ -769,8 +778,20 @@ def extract_zhihu_question(items, primary_source=None) -> str:
         if is_q_url or _QUESTION_TITLE_CUES.search(title):
             if not title.endswith(("？", "?")):
                 title += "？"
-            return title
-    return ""
+            return title, _question_page(url) if is_q_url else ""
+    return "", ""
+
+
+def _question_page(url) -> str:
+    """Turn a real answer URL into its question page, keeping the API attribution query."""
+    try:
+        u = urlsplit(str(url))
+        match = re.fullmatch(r"/question/(\d+)(?:/answer/\d+)?/?", u.path)
+        if u.scheme != "https" or u.netloc not in ("www.zhihu.com", "zhihu.com") or not match:
+            return ""
+        return f"https://{u.netloc}/question/{match.group(1)}{('?' + u.query) if u.query else ''}"
+    except (TypeError, ValueError):
+        return ""
 
 
 def match_perspectives(items, detail, anchors, primary_kind: str, primary_source: dict, *,

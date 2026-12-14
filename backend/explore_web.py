@@ -50,7 +50,9 @@ class RequestLimits:
         elif scope["path"] == "/api/explore/asr":
             limit = MAX_ASR_BYTES + 32 * 1024
         elif scope["path"] == "/api/explore/memory":
-            limit = 16 * 1024
+            # Six UTF-8 photo cards, 12 recent finds and the deduplication
+            # ledger (up to 999 IDs of 64 ASCII characters) must round-trip.
+            limit = 96 * 1024
         else:
             limit = 8 * 1024
         headers = dict(scope["headers"])
@@ -123,7 +125,9 @@ def create_app(*, model_lifespan=nullcontext):
     app.include_router(router)
     # 抠图描边跑马灯 demo 的运行时与模型（前端 assets/vendor/marquee、assets/models）。
     # 目录存在才挂出来：没放模型时页面照常工作，只是 ?marquee=1 加载失败后自动退回圈选。
-    for name in ("vendor/marquee", "models"):
+    # 知乎圆桌答主头像套图（前端 assets/expert-avatars）：manifest + 各套 PNG。
+    # 目录存在才挂出来：没放套图时页面照常工作，头像列自动退回首字纯色圆。
+    for name in ("vendor/marquee", "models", "expert-avatars"):
         directory = FRONTEND / "assets" / name
         if directory.is_dir():
             app.mount("/assets/" + name, StaticFiles(directory=str(directory)),

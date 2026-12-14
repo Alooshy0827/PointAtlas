@@ -2355,3 +2355,981 @@ body {
   width: 15px; height: 15px; flex: none;
   fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round;
 }
+/* 记忆面板：好奇领域画像 & 户外寻宝记忆（与藏宝图双向互通） */
+.memory-interest-tags {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  margin-top: 8px;
+}
+.memory-interest-tags[hidden],
+.memory-treasure-box[hidden] { display: none; }
+.memory-domain-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 9px; border-radius: var(--pill);
+  font: 600 0.75rem/1.4 var(--body);
+  background: rgba(var(--accent-rgb, 59, 108, 176), 0.1);
+  color: var(--ink); border: 1px solid rgba(var(--ink-rgb), 0.16);
+}
+.memory-domain-chip.is-top {
+  background: var(--mark, #f4d35e); color: var(--on-mark, #1f1a14);
+  border-color: rgba(var(--ink-rgb), 0.25);
+}
+.memory-treasure-box {
+  margin-top: 10px; padding-top: 10px;
+  border-top: 1px dashed rgba(var(--ink-rgb), 0.18);
+}
+.memory-treasure-list li {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.memory-treasure-route {
+  flex: none; font-size: 0.72rem; opacity: 0.78;
+  padding: 1px 7px; border-radius: var(--pill);
+  background: rgba(var(--ink-rgb), 0.06);
+}
+/* 桌面双栏下前置「找宝藏点」落在右侧照片区左上角，不浮在左侧空聊天栏 */
+@media (min-width: 900px) and (min-height: 560px) {
+  .radar-quick-btn { left: calc(clamp(400px, 45vw, 900px) + 14px); }
+}
+/* 讲述态放大的圆框看山不拦截其下方答主头像列与链接的点击，并给头像列留出清爽间距 */
+.pip[data-talking="true"] { pointer-events: none; border-radius: 50%; overflow: hidden; }
+.island[data-state="sheet"] .guide[data-talking="true"]:has(> #perspective-avatars:not([hidden])) > #perspective-avatars {
+  margin-top: 24px;
+}
+.island[data-state="sheet"] .guide[data-talking="true"]:has(> #perspective-avatars:not([hidden])) > .sheet-card {
+  margin-top: 24px;
+}
+.dock .voice-hero-title {
+  font-stretch: normal; letter-spacing: 0.2px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   接手整改 · 第五轮（2026-12-14）：底栏改成「输入框」
+   一个带边框的圆角框：上面一行打字，下面一行图标——左边是画面工具（翻转 / 相册 / 回到实时），
+   右边是语音圆钮和「发送」。原来那张通栏白纸（.dock::before）和两端线描一起撤掉。
+   回退：删掉这一段，并把 explore.html 里 #ask 挪回 form、dock-deco 两枚放回去。 */
+.dock {
+  flex: 0 0 auto;
+  display: flex; flex-direction: column; gap: 6px;
+  margin: 0 0 calc(12px + env(safe-area-inset-bottom, 0px));
+  padding: 10px 10px 10px 14px;
+  background: var(--sheet);
+  border: var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 1px 2px rgba(16, 26, 44, .10), 0 14px 32px rgba(16, 26, 44, .18);
+}
+/* 通栏白纸和两端线描都不用了 */
+.dock::before { content: none; }
+.dock-deco { display: none; }
+.dock:focus-within { border-color: rgba(30, 42, 56, .32); }
+
+/* 输入行：常驻（原来「支持语音就默认收起」是为了给语音让位，现在语音只是一颗圆钮，输入框一直在） */
+.dock .question-form {
+  display: flex; align-items: center; gap: 6px;
+  padding: 0; margin: 0;
+  background: none; border: 0; border-radius: 0; box-shadow: none;
+}
+.dock .question-form[data-collapsed="true"] { display: flex; }
+.dock .question-form[data-editing-name="true"] {
+  padding: 2px 8px; border-radius: var(--radius-in);
+  background: rgba(var(--mark-rgb), var(--hl-soft));
+}
+.dock .question-form input {
+  min-height: 28px; padding: 2px 0;
+  caret-color: var(--select-bg);
+}
+.dock .question-form input:disabled { opacity: 1; color: var(--muted); }
+.dock .question-form input::placeholder { color: var(--muted); opacity: 1; }
+
+/* 工具行：左工具、右语音 + 发送 */
+.dock .controls {
+  display: flex; align-items: center; justify-content: flex-start;
+  flex-wrap: nowrap; gap: 2px;
+  min-height: 40px; padding: 0;
+}
+.dock .voice-dock { display: contents; }
+.dock .voice-dock[hidden] { display: none; }
+.dock .voice-dock:has(#mic[hidden]) { display: contents; }
+/* 输入框常驻之后，这颗「展开打字框」没有可展开的东西了 */
+.dock .kbd-toggle { display: none; }
+
+/* 左边的工具图标：去掉描边底块，只留线性图标（和顶栏同一套语言） */
+.dock .controls .icon-btn {
+  flex: none; width: 40px; height: 40px; min-height: 40px; padding: 0;
+  border: 0; border-radius: var(--pill); background: none; box-shadow: none;
+  color: var(--muted);
+}
+.dock .controls .icon-btn:hover { color: var(--ink); background: var(--sheet-soft); }
+.dock .controls .icon-btn[aria-pressed="true"],
+.dock .controls .icon-btn[aria-expanded="true"],
+.dock .controls .icon-btn.live { color: var(--select-bg); background: none; }
+.dock .controls .ico { width: 22px; height: 22px; stroke-width: 1.7; }
+
+/* 语音：一颗圆钮，不再是带标题的大横条 */
+.dock .voice-hero {
+  flex: none; order: 2;
+  width: 40px; height: 40px; min-height: 40px; padding: 0; gap: 0;
+  display: inline-grid; place-items: center;
+  border: var(--line-soft); border-radius: 50%;
+  background: var(--sheet-soft); color: var(--ink); box-shadow: none;
+}
+.dock .voice-hero[hidden] { display: none; }
+.dock .voice-hero:hover:not(:disabled) { background: var(--sheet); border-color: rgba(30, 42, 56, .32); }
+.dock .voice-hero .voice-hero-ring {
+  width: 100%; height: 100%; background: none; color: inherit; box-shadow: none;
+}
+.dock .voice-hero .voice-hero-ico { width: 20px; height: 20px; }
+.dock .voice-hero-copy,
+.dock .voice-hero-eq { display: none; }
+.dock .voice-hero:disabled { opacity: 1; background: var(--sheet-soft); color: var(--muted); border-color: var(--line-soft); }
+.dock .voice-hero:disabled .voice-hero-ring { background: none; color: var(--muted); }
+.dock .voice-hero[data-recording="true"] {
+  background: var(--red); color: #fff; border-color: transparent;
+}
+.dock .voice-hero[data-recording="true"] .voice-hero-ring {
+  background: none; color: #fff;
+  animation: mic-pulse 1.15s var(--ease-quick) infinite;
+}
+.dock .voice-hero[data-transcribing="true"] { border-style: dashed; }
+
+/* 发送：圆角矩形主按钮；禁用时是中性灰，不是「蓝打五折」。
+   靠右规则：语音圆钮在的时候，它俩一起靠右（auto 给圆钮，发送紧跟着它）；
+   圆钮不在（浏览器不支持语音 / 还没点选）时，auto 给「发送」自己。 */
+.dock #ask {
+  flex: none; order: 3;
+  height: 36px; min-height: 36px; min-width: 68px; padding: 0 16px;
+  border-radius: 10px; border-color: transparent;
+  font-size: 0.875rem; letter-spacing: 1px;
+}
+.dock .controls:has(> .voice-dock:not([hidden]) > .voice-hero:not([hidden])) .voice-hero { margin-left: auto; }
+.dock .controls:not(:has(> .voice-dock:not([hidden]) > .voice-hero:not([hidden]))) #ask { margin-left: auto; }
+.dock #ask:disabled {
+  opacity: 1; background: var(--sheet-soft); color: var(--muted); border-color: transparent;
+}
+
+/* 语音状态行：空的时候不占高度 */
+.dock .speech-status { margin: 0; padding: 0 2px; font-size: 0.8125rem; line-height: 1.4; color: var(--muted); }
+.dock .speech-status:empty { display: none; }
+
+@media (max-width: 600px), (max-height: 480px) and (pointer: coarse) {
+  .dock { margin-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); padding: 9px 8px 9px 12px; }
+  /* 上面那条媒体查询会把 voice-dock 撑成整行（flex: 1 1 100%）；这里它只是语音圆钮的壳，仍然不占位 */
+  .dock .voice-dock,
+  .dock .voice-dock:has(.voice-hero:not([hidden])) { display: contents; }
+  .dock .voice-dock[hidden] { display: none; }
+  .dock .controls .icon-btn,
+  .dock .voice-hero { width: 44px; height: 44px; min-height: 44px; }
+  .dock #ask { height: 40px; min-height: 40px; }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   接手整改 · 第六轮（2026-12-14）
+   1) 语音入口要一眼看见：蓝色实心胶囊 + 图标 + 文字，占满工具行中间那块空白；
+   2) 对话卡改成微信那种「左边头像 + 右边带尖角的气泡」，卡片本身不再是一整块白纸；
+   3) 三个红框按语音朗读顺序弹出：正文（讲稿纸）→ 看山这一问 → 标签行。
+   回退：删掉这一段，并把 explore.js 里 revealStage 相关的调用一起删掉。 */
+
+/* ── 1. 语音：蓝色实心胶囊，带文字 ───────────────────────────── */
+.dock .voice-hero {
+  flex: 1 1 auto; min-width: 0; order: 2;
+  height: 40px; min-height: 40px;
+  padding: 0 14px 0 5px; gap: 8px;
+  display: flex; align-items: center; justify-content: flex-start; text-align: left;
+  margin-left: 10px;
+  border: 0; border-radius: var(--pill);
+  background: var(--select-bg); color: var(--select-fg);
+  box-shadow: 0 1px 2px rgba(16, 26, 44, .18);
+  transition: background-color var(--dur-quick) var(--ease-quick), transform .12s var(--ease-quick);
+}
+.dock .voice-hero[hidden] { display: none; }
+.dock .voice-hero:hover:not(:disabled) { background: #4a78bd; }
+.dock .voice-hero:active:not(:disabled) { transform: scale(.985); }
+.dock .voice-hero .voice-hero-ring {
+  flex: none; width: 30px; height: 30px;
+  background: rgba(255, 255, 255, .20); color: #fff; box-shadow: none;
+}
+.dock .voice-hero .voice-hero-ico { width: 17px; height: 17px; stroke-width: 2; }
+/* 文字回来了：主标题一行（贴左、紧跟图标），副标题在窄屏藏掉。
+   align-items 要显式给 flex-start——上面 1231 行那条把 copy 设成了 align-items:center，
+   竖排之后标题就会被居中。 */
+.dock .voice-hero-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; align-items: flex-start; gap: 0; }
+.dock .voice-hero-title {
+  font-size: 0.875rem; font-weight: 600; line-height: 1.25; letter-spacing: .5px; color: inherit;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.dock .voice-hero-sub { display: none; }
+.dock .voice-hero-eq { display: inline-flex; flex: none; opacity: .8; padding-right: 0; }
+.dock .voice-hero-eq i { background: currentColor; }
+
+.dock .voice-hero:disabled {
+  opacity: 1; background: var(--sheet-soft); color: var(--muted); border: 0; box-shadow: none;
+}
+.dock .voice-hero:disabled .voice-hero-ring { background: none; color: var(--muted); }
+.dock .voice-hero[data-recording="true"] {
+  background: var(--red); color: #fff; border: 0;
+}
+.dock .voice-hero[data-recording="true"] .voice-hero-ring {
+  background: rgba(255, 255, 255, .24); color: #fff;
+  animation: mic-pulse 1.15s var(--ease-quick) infinite;
+}
+.dock .voice-hero[data-recording="true"] .voice-hero-eq { opacity: 1; }
+.dock .voice-hero[data-recording="true"] .voice-hero-eq i { animation: wave .48s var(--ease-quick) infinite alternate; }
+.dock .voice-hero[data-recording="true"] .voice-hero-eq i:nth-child(2) { animation-delay: .10s; }
+.dock .voice-hero[data-recording="true"] .voice-hero-eq i:nth-child(3) { animation-delay: .20s; }
+.dock .voice-hero[data-recording="true"] .voice-hero-eq i:nth-child(4) { animation-delay: .30s; }
+.dock .voice-hero[data-transcribing="true"] { background: var(--select-bg); opacity: .78; }
+
+/* 语音在的时候它自己撑开中间，「发送」紧跟其后贴右；语音不在（不支持 / 还没点选）时 auto 给「发送」 */
+.dock .controls:has(> .voice-dock:not([hidden]) > .voice-hero:not([hidden])) .voice-hero { margin-left: 10px; }
+.dock .controls:has(> .voice-dock:not([hidden]) > .voice-hero:not([hidden])) #ask { margin-left: 8px; }
+.dock .controls:not(:has(> .voice-dock:not([hidden]) > .voice-hero:not([hidden]))) #ask { margin-left: auto; }
+
+/* ── 2. 对话卡：微信式气泡 ───────────────────────────────────── */
+/* 卡片本身退成透明容器：白纸和落地影都挪到 .nudge-body（气泡）上 */
+.nudge-card {
+  padding: 4px 0 0;
+  background: none; border: 0; border-radius: 0; box-shadow: none;
+}
+/* 气泡按内容宽度收（微信那样说多长就多长），最长不越过卡片右沿 */
+.nudge-card > .nudge-body {
+  position: relative;
+  flex: 0 1 auto; max-width: 100%;
+  padding: 8px 12px 9px;
+  background: var(--sheet);
+  border: var(--line-soft);
+  border-radius: 6px 16px 16px 16px;   /* 左上角收紧：尖角就长在这一角 */
+  box-shadow: 0 1px 2px rgba(16, 26, 44, .10), 0 6px 16px rgba(16, 26, 44, .12);
+}
+/* 气泡尖角：一个小方块转 45°，只留朝外的两条边 */
+.nudge-card > .nudge-body::before {
+  content: ""; position: absolute; left: -6px; top: 11px;
+  width: 11px; height: 11px;
+  background: var(--sheet);
+  border-left: var(--line-soft); border-bottom: var(--line-soft);
+  border-radius: 0 0 0 4px;
+  transform: rotate(45deg);
+}
+.nudge-kicker { display: block; margin-bottom: 1px; }
+/* 标签行在气泡下面，不带底。左边线跟气泡里的正文对齐（头像 32 + 间隙 10 + 气泡内边距 12） */
+.nudge-card > .nudge-side {
+  flex: 0 0 calc(100% - 54px);
+  width: calc(100% - 54px);
+  margin-left: 54px;
+  margin-top: 2px;
+}
+
+/* ── 3. 按朗读顺序分阶段弹出 ─────────────────────────────────── */
+/* 语音顺序：正文（讲稿纸）→ 看山这一问（气泡里的那句）→ 标签行。
+   data-stage 由 explore.js 的 revealStage() 写：body = 只给正文，nudge = 再给这一问，all = 全给。
+   没开声音 / 朗读失败时 JS 会立刻置 all，三块一起显示，不会把内容卡住。 */
+.guide .nudge-card .guide-nudge,
+.guide .nudge-card > .nudge-side {
+  transition: opacity 240ms var(--ease-quick), transform 340ms var(--spring), visibility 0s linear 0s;
+}
+.guide[data-stage="body"] .nudge-card .guide-nudge,
+.guide[data-stage="body"] .nudge-card > .nudge-side,
+.guide[data-stage="nudge"] .nudge-card > .nudge-side {
+  opacity: 0; visibility: hidden; transform: translateY(6px);
+  transition: opacity 160ms var(--ease-quick), transform 160ms var(--ease-quick), visibility 0s linear 160ms;
+}
+.guide[data-stage="nudge"] .nudge-card .guide-nudge { opacity: 1; visibility: visible; transform: none; }
+.guide[data-stage="all"] .nudge-card .guide-nudge,
+.guide[data-stage="all"] .nudge-card > .nudge-side { opacity: 1; visibility: visible; transform: none; }
+
+@media (max-width: 600px), (max-height: 480px) and (pointer: coarse) {
+  .dock .voice-hero { height: 44px; min-height: 44px; padding: 0 12px 0 5px; }
+  .dock .voice-hero .voice-hero-ring { width: 32px; height: 32px; }
+}
+@media (max-width: 380px) {
+  /* 窄屏放不下文字：语音退回一颗蓝色圆钮，图标还在、强调色还在 */
+  .dock .voice-hero { flex: none; width: 44px; padding: 0; justify-content: center; }
+  .dock .voice-hero-copy, .dock .voice-hero-eq { display: none; }
+  .dock .voice-hero .voice-hero-ring { width: 100%; height: 100%; background: none; }
+}
+
+
+/* ═══════════════════════════════════════════════════════════════
+   接手整改 · 第七轮（2026-12-14）：标签行 + 发现轨迹合成一行，挪到打字框正上方
+   两块原来分散在两处：标签行在对话卡里（气泡下面），发现轨迹钉在讲稿纸最底下（要滚到底）。
+   现在并成一行排在 .dock 之前——「接着聊什么」和「聊过什么」都挨着输入框。
+   左：标签行（可左右滚）；右：发现轨迹（按内容宽，窄了就自己滚）。
+   原来靠 .nudge-card / .sheet-bottom 的状态控制显隐，挪出来后这几条要重新接一遍。
+   回退：把 explore.html 里 .dock-above 那块拆回 .nudge-card 和 .sheet-bottom，并删掉这一段。 */
+.island > .dock-above {
+  flex: none;
+  display: flex; align-items: center; gap: 8px;
+  min-width: 0; margin: 0 0 8px;
+}
+/* 岛没收成讲稿纸（首屏 / 探索中 / 收成小胶囊）时，这一行不占地方 */
+.island:not([data-state="sheet"]) > .dock-above { display: none; }
+/* 看山正往回蹦、讲稿纸整张先收掉的那一拍 */
+.island:has(.guide[data-return="true"]) > .dock-above { opacity: 0; }
+
+/* 左：标签行。basis 给 0：它里面那条跑马灯是 max-content，不给 0 的话会按内容宽去抢，
+   把右边的发现轨迹挤成只剩半个字。 */
+.island > .dock-above > .nudge-side {
+  flex: 1 1 0; min-width: 0;
+  margin: 0; padding: 0;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 12px, #000 calc(100% - 12px), transparent 100%);
+          mask-image: linear-gradient(90deg, transparent 0, #000 12px, #000 calc(100% - 12px), transparent 100%);
+}
+.island > .dock-above > .nudge-side.is-empty { display: none; }
+/* 语音分阶段显形（第六轮）：标签行是第三段，朗读收尾时才弹出来 */
+.island:has(.guide[data-stage="body"]) > .dock-above > .nudge-side,
+.island:has(.guide[data-stage="nudge"]) > .dock-above > .nudge-side {
+  opacity: 0; visibility: hidden; transform: translateY(6px);
+  transition: opacity 160ms var(--ease-quick), transform 160ms var(--ease-quick), visibility 0s linear 160ms;
+}
+.island:has(.guide[data-stage="all"]) > .dock-above > .nudge-side {
+  opacity: 1; visibility: visible; transform: none;
+  transition: opacity 240ms var(--ease-quick), transform 340ms var(--spring), visibility 0s linear 0s;
+}
+
+/* 右：发现轨迹。按内容宽，多了才自己滚；最多占一半，别把标签行挤没 */
+.island > .dock-above > .trail-bar {
+  flex: 0 1 auto; min-width: 0; max-width: 50%;
+  margin: 0; padding: 3px 9px;
+  border: var(--line-soft); border-radius: var(--pill); background: var(--sheet-soft);
+}
+.island > .dock-above > .trail-bar .trail-caption { border: 0; background: none; padding: 0; }
+/* 正文还在等证据链收拢（body=wait）：轨迹跟正文一起等着 */
+.island:has(.sheet-card[data-body="wait"]) > .dock-above > .trail-bar { display: none; }
+/* 追问时把上一轮的东西折起来：轨迹也是上一轮的，跟着收 */
+.island:has(.sheet-card[data-history="folded"]) > .dock-above > .trail-bar { display: none; }
+/* 没有发现时 JS 会给 hidden；这一行本来就不留空 */
+.island > .dock-above > .trail-bar[hidden] { display: none; }
+
+/* 对话卡里现在只剩头像和气泡，不用再折行 */
+.nudge-card { flex-wrap: nowrap; }
+
+@media (max-width: 600px), (max-height: 480px) and (pointer: coarse) {
+  /* 窄屏：轨迹让到最多一半，标签行拿剩下的 */
+  .island > .dock-above > .trail-bar { max-width: 42%; }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   2026-12-14 · 设置面板两页统一 + 窄屏适配（本轮，独立追加段）
+   目标：独立页 / 与主页 /home/（explore.css 被 scopeCss 作用域化成 .explore-root）
+   在同一视口下设置卡表现一致——同一套限高、卡内滚动、标题在顶、触控热区；
+   360×640 / 390×844 / 414×896 / 594×1002 / 1280×800 都不裁切、不重叠、可滚到底。
+   回退方式：把本注释段（从下面这行标题开始到文件末尾）整段删除即可，
+   不会影响前面任何历史规则；主页 home.css 末尾同名注释段需一并删除。
+   说明：本段只做「追加覆盖」，没有改动或删除任何已有历史注释段与规则。
+   ═══════════════════════════════════════════════════════════════ */
+
+/* 1) 统一限高（所有视口）。
+   旧规则只在 ≤600px 媒体查询里给 .sub-island 限高（约 1393 行），主页则在
+   home.css 末尾无条件限高——于是 1280 宽屏下独立页卡更高、主页卡更矮，两页不一致。
+   这里在基础层（媒体查询外）用同一数值收口；窄屏媒体查询里的同值规则保留不动，
+   同特异性下本段在源码更靠后，结果一致。 */
+.sub-island[data-open="true"] {
+  max-height: min(300px, 36vh);
+  max-height: min(300px, 36dvh);
+}
+
+/* 2) 卡内滚动容器在所有视口都可滚（收起态仍由基础规则 overflow:hidden 裁住 0fr 动画）。
+   实际滚动主体是 .memory-panel（带卡片底/边/圆角，框固定、内容在框内滚）；
+   shell 这层 overflow-y:auto 作为网格 1fr 轨道的兜底，避免个别浏览器百分比高度链失效。 */
+.sub-island[data-open="true"] .sub-island-shell {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* 3) 直接给卡片本体同一道限高，双保险：即使 flex/grid 高度链在某台手机浏览器上
+   解析不稳定，.memory-panel 自身也不会超过 36dvh，标题与「声音/手记」始终留在屏内，
+   内容超出时由它自己滚动（基础规则已有 overflow-y:auto）。 */
+.sub-island[data-open="true"] .memory-panel {
+  max-height: min(300px, 36vh);
+  max-height: min(300px, 36dvh);
+  min-height: 0;
+}
+
+/* 4) 设置打开时统一隐藏看山小窗（独立页 + 主页同一份，不依赖 JS 类名）。
+   旧版：主页只在 @media (max-width:960px) 隐藏 .pip，宽屏靠 home.css 的 transform
+   把它挪到左下角，中宽屏仍可能压到设置卡；独立页则完全不隐藏。
+   这里按 #memory-panel 的 hidden 状态用 :has 收口（本文件已多处使用 :has，目标浏览器支持）。
+   只改视觉（opacity/visibility/pointer-events），不碰 display 与 transform，
+   explore.js 的 settingsHold / data-home 状态机与收起后的恢复逻辑不受影响。
+   主页另有 .home .explore-root.is-settings-open 兜底规则（见 home.css 本轮追加段）。 */
+#call:has(#memory-panel:not([hidden])) .pip {
+  opacity: 0 !important;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* 5) 独立页顶栏入口触控热区补到 ≥44px：视觉仍是 44×40，用 ::after 上下各扩 3px
+   （40→46），不占布局、不改观感；左右不扩，避免相邻入口热区重叠。 */
+.solo-topbar a,
+.solo-topbar .solo-settings { position: relative; }
+.solo-topbar a::after,
+.solo-topbar .solo-settings::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0;
+  top: -3px; bottom: -3px;
+}
+
+/* 6) 窄屏标题行防挤爆：标题文字区允许收缩，右侧「收起 / 清空记忆」胶囊不被压缩，
+   保证 360px 宽下标题与按钮都完整可见、不溢出。 */
+.settings-head > strong,
+.memory-head > div { min-width: 0; }
+.settings-head .pill,
+.memory-head .pill { flex: none; }
+
+/* ═══════════════════════════════════════════════════════════════
+   2026-12-14 · 同一批追加反馈（规则 7–9）：标签行 fit 淡出 / 分阶段弹出新顺序 / 气泡缩进
+   与上面设置面板段同属本轮、同一日期；回退可只删本「规则 7–9」子段，
+   也可把上面「设置面板两页统一」标题到文件末尾整段删除。未改动任何历史规则。
+   ═══════════════════════════════════════════════════════════════ */
+
+/* 7) 标签行放得下（data-fit="true"）时，左端不再透明淡出。
+   旧的 .nudge-side[data-fit="true"] 单条置空 mask 规则（2164 行，特异性 (0,2,0)）
+   压不过 .island > .dock-above > .nudge-side（2603 行，(0,3,0)），所以 JS 已写
+   data-fit="true" 仍被两端遮罩淡出。这里用同路径 + 属性选择器提到 (0,4,0) 收口，
+   同时覆盖 -webkit- 与标准 mask；只在 data-fit="true" 生效，放不下（"false"/无属性）
+   时 2603 行的两端淡出原样保留，滚动提示不受影响。
+   右侧发现轨迹 .trail-list 的 data-fit 收口（1163 行 (0,2,0) 压过 1154 行 (0,1,0)）本就生效，无需改。
+   注：1594-1598 行 .nudge-card > .nudge-side 的旧 mask 是死规则（标签行已挪到 .dock-above，
+   DOM 里不再是 .nudge-card 子节点），保留不动以维持回退。 */
+.island > .dock-above > .nudge-side[data-fit="true"] {
+  -webkit-mask-image: none;
+          mask-image: none;
+}
+
+/* 8) 分阶段弹出新顺序：先 2（看山这一问：头像 + 气泡）→ 再 1（正文讲稿卡 .sheet-card）
+   → 最后标签行（.dock-above > .nudge-side）。与 explore.js 2300-2331 行新约定对齐：
+   .guide[data-stage="nudge"] = 只显 2；[data-stage="body"] = 显 2 + 1；
+   无 data-stage 属性（JS 的 all，revealStage("all") 会 removeAttribute）或 [data-stage="all"] = 三块全显。
+   旧的 2554-2570 段是「正文先、这一问后」的旧顺序，其中
+   .guide[data-stage="body"] .nudge-card .guide-nudge 的隐藏声明（opacity:0、visibility:hidden，特异性 (0,4,0)）
+   在新顺序下会把 2 藏掉，故在本段用同特异性、源码更靠后的规则覆盖。
+   标签行的 nudge/body 隐藏与 all 显示已由 2611-2620 行既有 :has 规则实现，且与新顺序一致，这里不重复。
+   隐藏 1 只用 opacity/visibility（保留占位、不改变布局），绝不用 display:none，
+   避免岛高 / flex 占位变化让 2 的位置与缩进跳动。 */
+
+/* 8a) nudge 阶段：只留 2，藏 1（正文卡）。visibility 延迟 200ms 再生效，让 opacity 淡出看得见；
+   占位保留（.sheet-card 仍是 flex 项），所以 2 不跳。 */
+.guide[data-stage="nudge"] .sheet-card {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 200ms var(--ease-quick), visibility 0s linear 200ms;
+}
+
+/* 8b) nudge 阶段 2 保持显示（与 2568 行一致，此处收口，便于整段回退）。 */
+.guide[data-stage="nudge"] .nudge-card .guide-nudge {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
+
+/* 8c) body 阶段：2 + 1 都显示（标签行仍由 2611 段隐藏）。
+   覆盖旧段 2562-2567 对 .guide-nudge 的 body 隐藏（同 (0,4,0)、本段更靠后）；
+   [data-stage="all"] 一并显式放行，兼容 JS 若改成写属性而非移除属性的情况。 */
+.guide[data-stage="body"] .sheet-card,
+.guide[data-stage="all"] .sheet-card {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 240ms var(--ease-quick), visibility 0s linear 0s;
+}
+.guide[data-stage="body"] .nudge-card .guide-nudge,
+.guide[data-stage="all"] .nudge-card .guide-nudge {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: opacity 200ms var(--ease-quick), transform 240ms var(--spring), visibility 0s linear 0s;
+}
+
+/* 9) 需求③：2 单独先弹时保持「头像 + 气泡」缩进——本段【不】改任何 .nudge-card 几何。
+   缩进链（均为既有规则，原样保留）：.nudge-card 为 flex、gap:10px（667-669 行，
+   最新 padding 由 2522-2525 行覆盖为 4px 0 0）；.nudge-avatar 固定 32×32（706-707 行）；
+   .nudge-body 是白底气泡、padding 8px 12px 9px（2527-2535 行），气泡左缘 = 头像 32 + 间隙 10。
+   规则 8 只对 .sheet-card（兄弟节点）与 .guide-nudge（气泡内文本 <p>）改 opacity/visibility/transform，
+   不碰 .nudge-card / .nudge-avatar / .nudge-body 的 display、margin、padding、gap、width、left，
+   也不碰气泡尖角 ::before（2537-2544 行）。.guide 是 flex column（398 行），.sheet-card 用
+   visibility:hidden 仍占 flex 位，.nudge-card 作为首个 flex 项的左缘与宽度不受影响，故无需动几何。
+   若后续真机发现必须改 .nudge-card 几何才能满足，应停下并在交接文档登记，不在此自行修改。 */
+
+
+/* ═══════════════════════════════════════════════════════════════
+   2026-12-14 · 桌面左右双栏 + 聊天线程 + 手机「对话全屏」（本线独立追加段）
+   需求原话：「手机端可以保留当前界面UI，电脑端可以变成左右两侧布局」+
+            「同时要把和用户的对话做成对话式」。
+   做法：电脑端左栏 = 岛（整列就是一条聊天线程），右栏 = 照片；
+        手机端保持上下堆叠、完全不动，只多一颗「对话」按钮切到对话全屏。
+   断点：≥900px 且高度 ≥560px 才启用双栏（手机 360/390/414/594 全部落在外面，
+        所以手机端四个视口与现在像素级一致；只有「对话」按钮是有意新增的一处）。
+   照片怎么放：舞台整体让到右栏（left: --two-col-left），layoutFrame 量的是舞台实际矩形，
+        照片按比例占满栏内可用区域；岛在左栏、舞台在右栏，两者不重叠，
+        layoutFrame 里改成「岛不压舞台时照片区用整块舞台高度」（否则 room 会被算成 0）。
+   回退方式：把本注释段（从这行标题到文件末尾）整段删除即可，不影响前面任何历史规则。
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ── 0) 聊天线程与「对话」按钮的基础长相 ──────────────────────────
+   默认一律不显示：手机默认界面必须与现在一模一样，线程只在「对话全屏」里出现，
+   桌面端由下面的 @media 段打开。 */
+.chat-thread { display: none; }
+.chat-thread-head { display: none; }
+.chat-list {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.chat-msg { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.chat-msg[data-role="user"] { justify-content: flex-end; }
+.chat-avatar {
+  flex: none; width: 32px; height: 32px; border-radius: 50%; overflow: hidden;
+  background: var(--sheet); border: var(--line);
+}
+.chat-avatar img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.chat-bubble {
+  min-width: 0; max-width: min(78%, 520px);
+  padding: 8px 12px 9px;
+  background: var(--sheet); border: var(--line-soft); border-radius: 6px 16px 16px 16px;
+  box-shadow: 0 1px 2px rgba(16, 26, 44, .10), 0 6px 16px rgba(16, 26, 44, .12);
+}
+/* 用户气泡靠右、暖黄底：一眼分得出「这句是我说的」 */
+.chat-msg[data-role="user"] .chat-bubble {
+  background: var(--mark); border: var(--line); border-radius: 16px 6px 16px 16px;
+}
+.chat-text {
+  margin: 0; font-size: 1rem; line-height: 1.6; color: var(--ink);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+
+/* 手机端「对话」按钮：钉在岛顶右上角外沿的浮标（absolute，不占布局、不挤动任何现有元素）。
+   照片相框的下巴 + 与岛之间那 12px 留白正好是它的位置，不会盖到照片内容。 */
+.chat-toggle {
+  position: absolute; right: 2px; top: -34px; z-index: 6;
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 28px; padding: 0 11px;
+  border: var(--line); border-radius: var(--pill); background: var(--sheet); color: var(--ink);
+  font-size: 0.8125rem; line-height: 1; white-space: nowrap;
+  box-shadow: var(--hard-sm);
+}
+.chat-toggle-ico {
+  width: 15px; height: 15px; fill: none; stroke: currentColor;
+  stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round;
+}
+
+@media (min-width: 900px) and (min-height: 560px) {
+  /* ── 1) 电脑端：左右双栏 ──
+     注意：本段所有说明注释都写在 @media 块【内部】。主页 /home/ 用 scopeCss.js 把这份样式
+     作用域化成 .explore-root，它是「从上到下找下一个左花括号、把注释连同选择器一起当前导」，
+     @media 前面紧挨着注释时注释会被并进 at-rule 导言，整块 @media 会被当成普通规则丢掉。 */
+  :root {
+    /* 用户那条竖线画在视口约 45% 处：左栏给岛（聊天线程），右栏给照片 */
+    --two-col-left: clamp(400px, 45vw, 900px);
+    --two-col-gap: clamp(16px, 2vw, 36px);
+    --island-max-w: 680px;      /* 卡片最宽还是 680px，不让正文行长跟着屏幕变长 */
+  }
+
+  /* 右栏：照片。舞台整体让到右栏，照片按比例占满栏内可用区域。 */
+  .stage {
+    left: var(--two-col-left);
+    right: 0;
+    /* 两栏之间一道细线：用 box-shadow 画在外沿，不占布局、不影响 layoutFrame 量的矩形 */
+    box-shadow: -1px 0 0 rgba(var(--ink-rgb), .10);
+  }
+  /* 「看整张图」原来居中于整个视口，双栏后居中于右栏 */
+  .full-view { left: calc(var(--two-col-left) + (100% - var(--two-col-left)) / 2); }
+
+  /* 左栏：岛 = 聊天线程。整栏从白 bar 下沿到底，线程从顶上往下排，标签行 + 输入框钉在底部 */
+  .island, .island[data-state="sheet"] {
+    left: 0; right: auto;
+    top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px));
+    bottom: 0;
+    width: var(--two-col-left);
+    max-width: none;
+    max-height: none;
+    transform: none;
+    padding: 16px var(--two-col-gap) 0;
+    justify-content: flex-start;
+  }
+  /* 卡片不撑满整栏：最宽 680px，在栏里居中 */
+  .island > .island-body,
+  .island > .sub-island,
+  .island > .dock-above,
+  .island > .dock,
+  .island > .note {
+    width: 100%; max-width: var(--island-max-w); margin-inline: auto;
+  }
+  /* 线程区吃掉标签行以上的全部高度，内容超高时在栏内滚动（不滚整页） */
+  .island-body { flex: 1 1 auto; min-height: 0; }
+  .island-inner {
+    flex: 1 1 auto; min-height: 0;
+    overflow-y: auto; overscroll-behavior: contain;
+    /* 聊天由 JS 贴底跟随；禁用浏览器滚动锚定，避免内容增删/auto-margin 折叠时 UA 自动改
+       scrollTop，与流式贴底打架（表现为最新一轮停在视口上方被底栏裁切）。 */
+    overflow-anchor: none;
+    scrollbar-width: thin;
+    padding-right: 4px;
+  }
+  /* 首屏还没有对话：标题卡在栏里垂直居中，不要孤零零贴在顶上 */
+  .island[data-state="intro"] .island-inner { justify-content: center; }
+
+  /* 聊天线程常显；桌面不需要「对话」按钮和线程标题条 */
+  .chat-thread { display: block; }
+  .chat-thread-head { display: none; }
+  .chat-toggle { display: none; }
+
+  /* 讲稿是一条消息而不是一张「卡里再滚」的卡：正文不再限高、不再自己滚，
+     整列线程只有一个滚动条（.island-inner）。 */
+  .sheet,
+  .island[data-state="busy"] .sheet { max-height: none; overflow: visible; }
+
+  /* 整列只有 .island-inner 一条滚动条：线程与当前轮都按自然高度排布，不许 flex 压缩。
+     否则内容超高时 overflow-y:auto 不触发，讲稿反而被 .sheet-card 的 overflow:hidden 裁掉。
+     仅宽屏双栏生效；手机默认界面与对话全屏仍走各自的 flex/内部滚动模型。 */
+  .island-inner > .chat-thread,
+  .island-inner > .guide { flex: 0 0 auto; min-height: 0; }
+  .island[data-state="sheet"] .island-inner > .guide > .sheet-card {
+    flex: 0 0 auto; min-height: 0; max-height: none;
+  }
+
+  /* 贴底（用户反馈「最新对话一直在最下方，不然会穿模」）：非首屏把线程 + 当前轮整体压到
+     滚动区底部，内容不足一屏也靠底、不顶在顶部往下长；busy 识图态同样贴底。
+     用 margin-top:auto 而不是 justify-content:flex-end：内容超高时 auto margin 归零，
+     不会出现 flex-end 下顶部滚不回去的问题。intro 首屏仍由上面的 center 居中。 */
+  .island:not([data-state="intro"]) .island-inner > .chat-thread { margin-top: auto; }
+}
+
+/* ── 2) 手机端：对话全屏 ─────────────────────────────────────────
+   默认界面不动；点「对话」给 #call 加 data-chat-full="true" 后，岛整屏铺开，
+   线程 + 当前这一轮一起显示，标签行与输入框仍钉在底部，「返回」收回去。 */
+#call[data-chat-full="true"] .island,
+#call[data-chat-full="true"] .island[data-state="sheet"] {
+  left: 0; right: 0;
+  top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px));
+  bottom: 0;
+  width: auto; max-width: none; max-height: none;
+  transform: none;
+  z-index: 65;                      /* 压过舞台与看山小窗（44/46/52）、讲述态 60；顶栏 70 仍在上面 */
+  background: var(--paper);
+  padding: 10px max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+  justify-content: flex-start;
+}
+#call[data-chat-full="true"] .island-body { flex: 1 1 auto; min-height: 0; }
+#call[data-chat-full="true"] .island-inner {
+  flex: 1 1 auto; min-height: 0;
+  overflow-y: auto; overscroll-behavior: contain;
+  overflow-anchor: none;
+  padding: 0;
+}
+#call[data-chat-full="true"] .chat-thread { display: block; }
+#call[data-chat-full="true"] .chat-toggle { display: none; }
+#call[data-chat-full="true"] .chat-thread-head {
+  position: sticky; top: 0; z-index: 3;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 0 0 10px; padding: 6px 2px 10px;
+  background: var(--paper);
+  border-bottom: var(--line-soft);
+}
+#call[data-chat-full="true"] .chat-thread-title {
+  font: 400 1.25rem/1.2 var(--hand); letter-spacing: 1px; color: var(--ink);
+}
+/* 全屏里同样整列一个滚动条、自然高度（覆盖手机默认的「讲稿卡内部滚动」模型），
+   并把消息区压到底部：最新一轮贴在标签行 / 输入框上方，旧消息往上滚，绝不穿模。 */
+#call[data-chat-full="true"] .island-inner > .chat-thread,
+#call[data-chat-full="true"] .island-inner > .guide { flex: 0 0 auto; min-height: 0; }
+#call[data-chat-full="true"] .island[data-state="sheet"] .island-inner > .guide > .sheet-card {
+  flex: 0 0 auto; min-height: 0; max-height: none;
+}
+#call[data-chat-full="true"] .sheet,
+#call[data-chat-full="true"] .island[data-state="busy"] .sheet { max-height: none; overflow: visible; }
+#call[data-chat-full="true"] .island:not([data-state="intro"]) .island-inner > .chat-thread { margin-top: auto; }
+/* 「对话记录 / 返回」头是 .island-inner 直接子节点：固定在顶部、不参与贴底压缩 */
+#call[data-chat-full="true"] .chat-thread-head { flex: 0 0 auto; }
+/* 全屏是整列单滚动条：手机默认模型里 .nudge-card 的 sticky 顶置（见上方 @media）会和
+   「对话记录」头抢同一顶部位置，且其 z-index 更高会盖住返回头。全屏内取消它的 sticky，
+   让看山气泡随整列自然滚动；全屏只保留对话记录头这一个 sticky。 */
+#call[data-chat-full="true"] .island-inner > .guide > .nudge-card { position: static; }
+
+/* ── 知乎圆桌 · 答主头像列：与看山头像同一列、同一套样式 ──────────────
+   容器 #perspective-avatars 是 .guide 的直接子节点、紧挨在 .sheet-card 之前：自身高度 0、
+   宽 32px（= 看山头像直径），头像从正文卡顶边开始往下竖排，落在卡片左边的头像列里。
+   正文卡整体右移到气泡左缘（看山头像 32 + 间隙 10 = 42px；.nudge-card 现在是 padding: 4px 0 0，
+   头像左缘就是 .guide 左缘），于是「头像列 + 正文卡」与上面「看山头像 + 气泡」是同一套版式：
+   左边一列头像，右边是内容。头像列在 .guide 的内容盒里，不会被 .sheet-card / .sheet 的 overflow 裁掉。
+   本段不要在 @media 之前紧贴注释：主页 /home/ 的 scopeCss 会把「紧挨着注释的 @media」整段吞掉。 */
+.island[data-state="sheet"] .guide:has(> #perspective-avatars:not([hidden])) > .sheet-card { margin-left: 42px; }
+#perspective-avatars[hidden] { display: none; }
+#perspective-avatars {
+  flex: none; height: 0; width: 32px; margin: 0 0 -8px 0; overflow: visible;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
+}
+.perspective-avatar {
+  position: relative; flex: none;
+  width: 32px; height: 32px; min-width: 32px; min-height: 32px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%; background: var(--sheet);
+  border: 1px solid rgba(var(--ink-rgb), 0.24);
+  color: var(--ink); font: 600 0.9375rem/1 var(--hand);
+  cursor: pointer;
+  transition: transform 160ms var(--ease-quick), box-shadow 160ms var(--ease-quick), opacity 160ms var(--ease-quick), border-color 160ms var(--ease-quick);
+}
+/* 触控热区扩到 44px，但不改变视觉尺寸 */
+.perspective-avatar::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; }
+.perspective-avatar-initial { pointer-events: none; }
+.perspective-avatar[data-lens="principle"] { background: rgba(var(--blue-rgb), .12); }
+.perspective-avatar[data-lens="funfact"] { background: rgba(var(--green-rgb), .14); }
+.perspective-avatar[data-lens="story"] { background: rgba(var(--red-rgb), .12); }
+.perspective-avatar[data-active="true"] { border-color: var(--ink); box-shadow: 0 0 0 2px var(--mark); }
+.perspective-avatar[data-pending="true"] { opacity: .55; }
+.perspective-avatar:disabled { cursor: default; }
+.perspective-avatar:hover:not(:disabled) { transform: translateY(-1px); }
+.perspective-avatar:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+/* 追问后「上一轮的东西」折起来时，头像列跟着收掉（与旧 .perspectives-wrap 的折叠行为一致） */
+.guide:has(.sheet-card[data-history="folded"]) #perspective-avatars { display: none; }
+
+/* ═══════════════════════════════════════════════════════════════════
+   2026-12-14 · 主页背景统一浅蓝（bg-blue 线 · 独立追加段，只动背景层）
+   ─────────────────────────────────────────────────────────────────────
+   需求：整页背景统一成左栏（岛）现在那种浅蓝；蓝色铺在双栏共同父容器
+   #call 上，左栏 .island 与右栏 .stage 都透明继承，中缝一整块连续、
+   看不出接缝；右栏照片外那圈黑/深灰舞台底（舞台自身底色 + .stage::before
+   深色磨砂遮罩 + .media-backdrop 模糊暗填充 + 双栏段画在左沿的 1px 分隔线）
+   全部去掉，露出同一套蓝。
+   实测取色（改动前，127.0.0.1:18765，CDP 1280×800 / 1996×1026 / 390×844）：
+   · 左栏蓝来自 body 背景：计算 background-color = rgb(185,207,234)
+     = #b9cfea（即 :root --paper，渐变起点），background-image =
+     var(--grain) + linear-gradient(180deg,#b9cfea 0%,#d4e2f4 100%)；
+   · 左栏渲染像素约 #bacfe9（上）→ #c8d8ec（中），渐变终点 #d4e2f4（下）；
+   · 右栏黑/深灰来自 #subject-backdrop 暗糊照片 + .stage::before
+     rgba(18,24,34,.36)，采样约 #0e0e11～#4f4f4f；中缝 x=576 左 #b7cce6、
+     右 #363131 为硬分界。
+   做法：#call 成为铺满视口的背景层（静态 min-height:100vh，不改 position /
+   transform / filter，不改变任何 fixed 子元素的包含块与层叠），沿用左栏
+   同一套颗粒 + 渐变；.stage 透明并去掉中缝阴影；.stage::before 与
+   .media-backdrop 不再绘制；.island 默认透明。
+   不动：.photo::before 相框描边/圆角/投影、.solo-topbar 白顶栏、.island 内
+   纸卡 / 输入框 / 标签行 / 头像列 / 胶囊 / 进度浮条 / 聊天线程贴底等一切
+   前景与布局。手机端同一段全局生效（未包 min-width 媒体查询）。
+   回退：删除本注释段到文件末尾即可，不修改任何历史规则。
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* 1) 双栏共同父容器 #call：铺满视口，铺左栏同一套浅蓝（颗粒 + 180° 渐变）。
+   用静态 min-height 而非 fixed：#call 内可见子元素全是 fixed，静态盒只负责
+   画背景，不建立包含块 / 层叠上下文，对并行线的布局零影响。 */
+#call {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background-color: #b9cfea; /* 实测左栏计算底色 rgb(185,207,234)，等同 var(--paper) */
+  background-image: var(--grain),
+    linear-gradient(180deg, #b9cfea 0%, #d4e2f4 100%);
+}
+
+/* 2) 左栏岛默认透明，让 #call 的蓝透上来（与历史 .island{background:none}
+   一致）。特异性 (1,1,0) 低于 #call[data-chat-full="true"] .island (1,2,0)，
+   手机「对话全屏」的不透明蓝底与贴底线程不受影响。 */
+#call .island {
+  background-color: transparent;
+  background-image: none;
+}
+
+/* 3) 右栏舞台：去掉自身底色（原 var(--stage)=#c9d6ea）与双栏段加在左沿的
+   1px 中缝阴影，整块透出 #call 的连续蓝；只覆盖背景 / 阴影，不动
+   left / right / top / width / height 等布局。 */
+#call .stage {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* 4) .stage::before 是压暗舞台的深色磨砂遮罩（原 rgba(18,24,34,.36) +
+   backdrop-filter blur，照片态由 :has 置 opacity:1）。用 #call 提特异性
+   压掉：透明、无模糊、不显示。注意只针对舞台遮罩；.photo::before 是照片
+   相框，不在本选择器内，其描边 / 圆角 / 投影保持原样。 */
+#call .stage::before {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  opacity: 0;
+}
+
+/* 5) 照片外那圈模糊放大的同帧填充层（#subject-backdrop / #cam-backdrop）是
+   黑 / 深灰舞台底的主要来源；隐藏后照片上下与两侧留白直接露 #call 的蓝。
+   只隐藏背景填充层，不碰 #photo 里的真实照片与 .photo::before 相框。 */
+#call .stage .media-backdrop {
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   2026-12-14 · 识图进度小浮条 vision-float（独立追加段，只增不改）
+   ─────────────────────────────────────────────────────────────────────
+   需求：桌面双栏（≥900×560，与双栏段同一断点）识图阶段，把「正在识图 +
+        进度条 + 停止」与当前链状态行从左栏主体挪到照片上看山（#avatar）
+        正下方的紧凑小浮条：水平以看山为中心、顶边距看山脚约 12px、宽约
+        340px 且不越照片左右边；看山移动由 explore.js rAF 跟随，超出照片
+        下沿时由 JS 上收。
+   边界：① 只追加本段，不改任何历史规则；② 不移动 ol#chain（并行线在原位
+        改收拢来源行），浮条内 #vision-float-chain 只是镜像；③ 手机端不启用
+        （默认 display:none，且 JS 仅在双栏断点内搬节点），手机 UI 不变。
+   回退：删除本注释段到文件末尾，并移除 explore.js 的 vision-float 段与
+        bodyWait 内一行 syncVisionFloat 调用、explore.html 中 #vision-float 容器。
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* 容器默认不占布局（所有视口）；桌面双栏且 JS 去掉 hidden 后才显示。
+   它是 #avatar（.pip，带 transform）的绝对定位子节点，left/top 由 JS 每帧写。 */
+#vision-float {
+  position: absolute; left: 0; top: 0; z-index: 8;
+  display: none;
+  box-sizing: border-box;
+  width: 340px; max-width: calc(100vw - 24px);
+  margin: 0; padding: 7px 10px 8px;
+  border: 1px solid rgba(var(--ink-rgb), .16);
+  border-radius: 14px;
+  background: rgba(var(--sheet-rgb), .95);
+  box-shadow: 0 10px 26px rgba(var(--ink-rgb), .22), 0 2px 0 rgba(var(--ink-rgb), .06);
+  -webkit-backdrop-filter: blur(10px) saturate(1.12);
+          backdrop-filter: blur(10px) saturate(1.12);
+  pointer-events: none;            /* 空处不挡照片点选；仅停止按钮恢复可点 */
+  font-size: .8125rem; line-height: 1.4; color: var(--ink);
+  text-align: left;
+}
+#vision-float .reply-meta {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0; padding: 0;
+}
+#vision-float .reply-label {
+  flex: none; margin: 0; padding: 2px 9px;
+  font-size: .75rem; line-height: 1.5; color: var(--muted);
+  background: var(--sheet-soft); border: var(--line-soft); border-radius: var(--pill);
+  white-space: nowrap;
+}
+#vision-float .loading-bar {
+  flex: 1 1 auto; display: block; min-width: 36px;
+  height: 6px; margin: 0;
+  border: var(--line); border-radius: var(--pill); overflow: hidden;
+  background: var(--sheet-soft);
+}
+#vision-float .loading-bar i {
+  display: block; width: 34%; height: 100%;
+  background: var(--blue); border-radius: var(--pill);
+  animation: slide 1.1s var(--ease-quick) infinite;
+}
+#vision-float .chip.stop {
+  flex: none; margin: 0; padding: 2px 11px;
+  font-size: .75rem; line-height: 1.5;
+  pointer-events: auto; cursor: pointer;
+}
+#vision-float-chain {
+  display: flex; align-items: center; gap: 7px;
+  margin: 7px 0 0; padding: 6px 0 0;
+  border-top: 1px dashed rgba(var(--ink-rgb), .16);
+  font-size: .78rem; line-height: 1.4; color: var(--ink-soft);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#vision-float-chain[hidden] { display: none; }
+#vision-float-chain::before {
+  content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%;
+  border: 1.5px solid var(--blue); background: var(--sheet);
+  box-shadow: 0 0 0 3px rgba(var(--blue-rgb), .18);
+}
+
+/* 仅桌面双栏：浮条显示；启用期间左栏那张空进度卡（含证据链层）整体让位，
+   左栏主体只留看山引导气泡与正文卡。正文卡显形时 data-body 变 in、
+   data-vision-float 同步移除，本规则自动失效、来源行回到卡片原位。 */
+@media (min-width: 900px) and (min-height: 560px) {
+  #vision-float:not([hidden]) { display: block; }
+  #call[data-vision-float="true"] .sheet-card[data-body="wait"] { display: none !important; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   2026-12-14 · 标题条两行 + 第一行答主蓝色名字链接（author-name-link 线）
+   ─────────────────────────────────────────────────────────────────────
+   需求：正文卡标题条改成两行——
+     第一行：当前答主蓝色名字（复用 .nudge-kicker，与看山气泡「刘看山」同款
+             0.8125rem / 600 / var(--blue) / letter-spacing .4px）+ 名字后
+             小外链图标；名字是 <a>，新标签跳知乎用户搜索（author_url 优先）；
+             右侧仍是「收起」。
+     第二行：#peek-title 主体全名独占整行、统一 1.75rem 大字号、完整不裁半字。
+   边界：只追加本段；不碰 #source-box / 来源行 / .source-pop（线9），
+        不碰头像列 .perspective-avatar* 段（父 agent 调对齐）；不用 @media
+        （规避 /home/ scopeCss 吞掉紧贴注释的媒体查询）。
+   回退：删除本注释段到文件末尾即可。
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* 名字标签是 <a class="nudge-kicker perspective-author-label">：字体/颜色/字重/
+   字距全部继承 .nudge-kicker（814 行），这里只补链接布局。[hidden] 用 ID 特异性
+   压过 .nudge-kicker 的 display:block（2545 行），保证空 author 时整枚隐藏。 */
+#perspective-author-label[hidden] { display: none; }
+.perspective-author-label {
+  flex: 0 1 auto; min-width: 0; max-width: 62%;
+  display: inline-flex; align-items: center; gap: 3px;
+  margin: 0; padding: 0;
+  text-decoration: none; cursor: pointer;
+  white-space: nowrap;
+}
+.perspective-author-label .perspective-author-name {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.perspective-author-label .perspective-author-icon {
+  flex: none; display: inline-flex; align-items: center; color: currentColor;
+}
+.perspective-author-label .perspective-author-icon svg { width: 15px; height: 15px; display: block; }
+.perspective-author-label:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+/* 气泡态（收成一颗胶囊）不显示答主名标签，保持原紧凑样式。 */
+.island[data-state="bubble"] .perspective-author-label { display: none; }
+
+/* 展开态（sheet）标题条两行布局：头部允许换行；第一行=名字标签（左）+ 绝对定位的
+   「收起」（右）；.guide-handle 整枚换到第二行并占满宽，#peek-title 占满整行，
+   主体名（如「咖啡」）两个字都完整、统一大字号。 */
+.island[data-state="sheet"] .guide-head-bar {
+  flex-wrap: wrap; row-gap: 4px;
+  padding: 10px 14px 8px;   /* 胶囊已移走，去掉为胶囊预留的 88px 右距（1010 行） */
+}
+.island[data-state="sheet"] .perspective-author-label {
+  flex: 0 1 auto; min-height: var(--item-h); max-width: 60%;
+}
+.island[data-state="sheet"] .guide-handle {
+  flex: 0 0 100%; width: 100%;
+  position: static;         /* 让绝对定位的 #peek-more 锚到 .guide-head-bar（第一行右侧） */
+  padding: 0;
+}
+.island[data-state="sheet"] .peek-more {
+  top: 10px; right: 14px; transform: none;   /* 覆盖 490 行垂直居中与 1016 行胶囊补偿右距 */
+}
+.island[data-state="sheet"] #peek-title {
+  flex: 1 1 auto; width: 100%; min-width: 0;   /* 整行宽；字号仍用 467 行的 1.75rem，不改 */
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   2026-12-14 · 来源行合并（标题条胶囊并入底部来源行）+ 整行直达原文
+   ─────────────────────────────────────────────────────────────────────
+   需求：标题条那枚胶囊「知乎 · 知识发现 ● 知乎原文 · 答主」整体挪到底部来源行，
+        两行并成一行：「● 来源·检索 N 次 → 知乎·知识发现 ● 知乎原文·答主」，
+        最右侧一枚小链接图标，整行点击直接跳当前答主的知乎原文（新标签页）。
+   做法：标题条胶囊 #source-box 仍留在 DOM 里（JS 照旧按有无出处切 hidden；点正文角标 ①②③
+        仍靠它展开出处弹层），这里只在视觉上收起；来源行内部结构由 explore.js buildChainSumNode() 搭：
+        li.chain-sum > a.chain-sum-link > .chain-sum-text + .chain-sum-dot + .chain-sum-credit + .chain-sum-icon。
+   已知代价（留给下一位）：出处弹层里的「改名称」现在只能靠点正文角标展开弹层才够得着，
+        标题条上不再有常驻入口。
+   回退：删除本注释段到文件末尾，并把 explore.js 的 buildChainSumNode / refreshChainSummaryRow
+        还原成 chainCollapse 里的一行 sum.textContent = chainSummary()。
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* 标题条不再放胶囊：来源标签 + 知乎原文 · 答主 已并进底部来源行 */
+.guide-head-bar > .source-box { display: none; }
+
+/* 来源行：一整条圆角小票，左边是文字，最右侧是链接图标 */
+.sheet-bottom > .chain[data-state="done"] .chain-sum {
+  display: flex; align-items: center; gap: 6px;
+  padding: 3px 9px; border: var(--line-soft); border-radius: var(--pill); background: var(--sheet-soft);
+  min-height: var(--item-h); line-height: 1.5; color: var(--ink-soft);
+}
+.chain-sum-link {
+  flex: 1 1 auto; min-width: 0; width: 100%;
+  display: flex; align-items: center; gap: 6px;
+  color: inherit; text-decoration: none; cursor: pointer;
+}
+.chain-sum-link:not(a) { cursor: default; }
+.chain-sum-text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chain-sum-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--blue); }
+.chain-sum-credit { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chain-sum-icon { flex: none; margin-left: auto; display: inline-flex; align-items: center; color: var(--muted); }
+.chain-sum-icon svg { width: 14px; height: 14px; display: block; }
+.chain-sum-link:hover .chain-sum-icon, .chain-sum-link:focus-visible .chain-sum-icon { color: var(--ink); }
+.chain-sum-link:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--pill); }

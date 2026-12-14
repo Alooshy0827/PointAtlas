@@ -459,6 +459,302 @@
     let greetIndex = 0;
     let followEnabled = true;
 
+    // ── 聊天线程呈现层（叠加在现有讲述流程之上，不重写讲述管线）────────────
+    // 桌面端左栏整列变成对话记录：用户每次动作是右侧气泡；看山的引导语/讲稿只在
+    // 「下一次用户动作开始前」快照成上一轮的两条左侧历史消息，当前轮仍由
+    // .nudge-card + .sheet-card 实时显示，不在这里复制。线程只存内存，不写 storage。
+    const chatThread = document.createElement("div");
+    chatThread.className = "chat-thread";
+    chatThread.id = "chat-thread";
+    const chatHead = document.createElement("div");
+    chatHead.className = "chat-thread-head";
+    const chatTitle = document.createElement("strong");
+    chatTitle.className = "chat-thread-title";
+    chatTitle.textContent = "对话记录";
+    const chatClose = document.createElement("button");
+    chatClose.type = "button";
+    chatClose.className = "pill small chat-close";
+    chatClose.id = "chat-close";
+    chatClose.textContent = "返回";
+    chatHead.append(chatTitle, chatClose);
+    const chatList = document.createElement("ol");
+    chatList.className = "chat-list";
+    chatList.id = "chat-list";
+    chatThread.append(chatList);
+
+    // 线程容器与「对话记录」头都插到 .island-inner 的最前面（#hero 之前）。
+    // 头是 .island-inner 的直接子节点（不放在 .chat-thread 里）：手机全屏时它 sticky 钉在顶部，
+    // 而 .chat-thread 用 margin-top:auto 把消息区压到滚动区底部，两者互不干扰。
+    // 测试桩 / 主页注入没有 .island-inner 时只保留游离节点，不报错。
+    const chatIslandInner = typeof document.querySelector === "function"
+      ? document.querySelector(".island-inner") : null;
+    if (chatIslandInner) {
+      // 插到第一个子节点位置（#hero 之前）；firstChild 可能是空白文本节点，照样作为锚点。
+      const chatHero = el("hero");
+      const chatReference = chatIslandInner.firstChild || chatHero;
+      if (typeof chatIslandInner.insertBefore === "function" && chatReference) {
+        chatIslandInner.insertBefore(chatThread, chatReference);
+        chatIslandInner.insertBefore(chatHead, chatThread);
+      } else if (typeof chatIslandInner.prepend === "function") {
+        chatIslandInner.prepend(chatThread);
+        chatIslandInner.prepend(chatHead);
+      } else if (typeof chatIslandInner.append === "function") {
+        chatIslandInner.append(chatHead);
+        chatIslandInner.append(chatThread);
+      }
+    }
+
+    // 手机端「对话」浮标：作为 #island 最后一个子节点追加，CSS 用绝对定位钉在岛顶右上角，
+    // 不参与布局。没有任何消息时保持 hidden（手机默认界面与原来像素级一致）。
+    const chatToggle = document.createElement("button");
+    chatToggle.type = "button";
+    chatToggle.className = "chat-toggle";
+    chatToggle.id = "chat-toggle";
+    chatToggle.setAttribute("aria-expanded", "false");
+    chatToggle.setAttribute("aria-controls", "chat-thread");
+    chatToggle.hidden = true;
+    const chatToggleSvg = (() => {
+      let svg;
+      if (typeof document.createElementNS === "function") {
+        svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("d", "M4 5.5h16v11H9l-5 4z");
+        svg.append(path);
+      } else {
+        svg = document.createElement("svg");
+        const path = document.createElement("path");
+        path.setAttribute("d", "M4 5.5h16v11H9l-5 4z");
+        svg.append(path);
+      }
+      svg.setAttribute("class", "chat-toggle-ico");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("aria-hidden", "true");
+      return svg;
+    })();
+    const chatToggleLabel = document.createElement("span");
+    chatToggleLabel.className = "chat-toggle-label";
+    chatToggleLabel.textContent = "对话";
+    chatToggle.append(chatToggleSvg, chatToggleLabel);
+    if (island && typeof island.append === "function") island.append(chatToggle);
+
+    let chatRound = 0;                 // 第几轮，从 1 开始；清空时归零
+    let chatPendingPoint = null;       // 刚点下去、等识别结果补名称的那条 point 气泡的文本节点
+    let chatVoiceDraft = false;        // 浏览器 SpeechRecognition 转写后走表单提交时，标记为 voice
+
+    // 桌面双栏 / 手机对话全屏时，.island-inner 是整列唯一滚动容器；流式讲稿逐字增长、
+    // 卡片展开都会让内容变高，需要「贴着底部跟随」。用户手动上翻看历史时不抢滚动。
+    let chatStickBottom = true;
+    function chatScrollAtBottom() {
+      if (!chatIslandInner) return true;
+      return chatIslandInner.scrollHeight - chatIslandInner.scrollTop - chatIslandInner.clientHeight < 96;
+    }
+    function chatScrollBottom(force) {
+      if (!chatIslandInner) return;
+      if (force) chatStickBottom = true;
+      if (!chatStickBottom && !force) return;
+      try { chatIslandInner.scrollTop = chatIslandInner.scrollHeight; } catch {}
+      if (typeof requestFrame === "function") {
+        requestFrame(() => {
+          try {
+            if (force || chatStickBottom) chatIslandInner.scrollTop = chatIslandInner.scrollHeight;
+          } catch {}
+        });
+      }
+    }
+    // 只在「桌面双栏」或「手机对话全屏」下接管跟随；手机默认单轮界面保持原有滚动模型。
+    function chatFollowEnabled() {
+      if (typeof window === "undefined" || !window.matchMedia) return false;
+      if (window.matchMedia("(min-width: 900px) and (min-height: 560px)").matches) return true;
+      return !!(call && call.getAttribute && call.getAttribute("data-chat-full") === "true");
+    }
+    if (chatIslandInner && typeof MutationObserver === "function") {
+      let chatFollowQueued = false;
+      const chatScheduleFollow = () => {
+        if (chatFollowQueued) return;
+        chatFollowQueued = true;
+        const run = () => {
+          chatFollowQueued = false;
+          if (!chatFollowEnabled()) return;
+          // 首屏 intro 还没有任何消息时不强制滚，避免把垂直居中的 hero 顶走。
+          if (!chatList.children.length && island && island.getAttribute("data-state") === "intro") return;
+          // 不能用「当前 scrollTop 距底多远」反推 stick：流式增量 / 卡片展开会在同一帧让
+          // scrollHeight 暴涨，瞬间距离超过阈值就把 stick 翻成 false，之后再也不跟随（表现为
+          // 最新一轮停在视口下方、被裁掉）。stick 只由「用户滚动」和「新动作 force」改变；
+          // 内容变化时只要 stick 为真就贴底，chatScrollBottom 内部会读最新 scrollHeight。
+          chatScrollBottom(false);
+        };
+        if (typeof requestFrame === "function") requestFrame(run);
+        else setTimeout(run, 16);
+      };
+      try {
+        const chatObserver = new MutationObserver(chatScheduleFollow);
+        // 线程内任何文本/节点增删（用户气泡、快照、流式讲稿、选项、卡片）都触发跟随。
+        chatObserver.observe(chatIslandInner, { childList: true, subtree: true, characterData: true });
+        // 岛状态切到 sheet/busy 时卡片展开，补一次跟随。
+        if (island) chatObserver.observe(island, { attributes: true, attributeFilter: ["data-state"] });
+        // 布局型长高（讲稿卡展开、图片加载、字体换页）不一定改文本/节点，用 ResizeObserver 补一刀。
+        if (typeof ResizeObserver === "function") {
+          const chatResize = new ResizeObserver(chatScheduleFollow);
+          chatResize.observe(chatThread);
+          const chatGuideNode = document.getElementById("guide");
+          if (chatGuideNode) chatResize.observe(chatGuideNode);
+        }
+      } catch {}
+      // stick 状态的唯一权威更新入口：
+      // 1) 真实用户输入（滚轮 / 触摸滑动 / 键盘翻页 / 滚动条拖拽）后的短窗口内，按当前位置更新，
+      //    这样用户上翻看历史会暂停跟随、滚回底部会恢复；
+      // 2) 其余 scroll 事件（程序滚底、#guide 收缩时浏览器把 scrollTop clamp 到旧 max、滚动锚定）
+      //    只在「确实贴底」时恢复跟随，绝不能仅凭位置把 stick 翻 false——流式增长途中收缩→clamp→
+      //    异步 scroll 回调读到已暴涨的新 scrollHeight，距底会瞬间超过阈值，误判成用户上翻而永久停跟。
+      let chatUserInputAt = 0;
+      const chatMarkUserInput = () => { chatUserInputAt = Date.now(); };
+      chatIslandInner.addEventListener("wheel", chatMarkUserInput, { passive: true, capture: true });
+      chatIslandInner.addEventListener("touchmove", chatMarkUserInput, { passive: true, capture: true });
+      chatIslandInner.addEventListener("keydown", (e) => {
+        if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].indexOf(e.key) !== -1) {
+          chatMarkUserInput();
+        }
+      }, { capture: true });
+      // 滚动条拖拽：pointerdown 落在滚动容器自身（内容点击 target 是子节点）；拖拽中持续刷新窗口。
+      chatIslandInner.addEventListener("pointerdown", (e) => {
+        if (e.target === chatIslandInner) chatMarkUserInput();
+      }, { passive: true, capture: true });
+      chatIslandInner.addEventListener("pointermove", (e) => {
+        if (e.buttons && e.target === chatIslandInner) chatMarkUserInput();
+      }, { passive: true, capture: true });
+      chatIslandInner.addEventListener("scroll", () => {
+        if (Date.now() - chatUserInputAt < 220) {
+          chatStickBottom = chatScrollAtBottom();
+        } else if (chatScrollAtBottom()) {
+          chatStickBottom = true;
+        }
+      }, { passive: true });
+    }
+
+    function chatAppendMessage(role, kind, text, round, label) {
+      const li = document.createElement("li");
+      li.className = "chat-msg";
+      li.setAttribute("data-role", role);
+      li.setAttribute("data-kind", kind);
+      li.setAttribute("data-round", String(round));
+      if (role === "kanshan") {
+        const avatar = document.createElement("span");
+        avatar.className = "chat-avatar";
+        avatar.setAttribute("aria-hidden", "true");
+        const img = document.createElement("img");
+        img.setAttribute("src", "/assets/kanshan-line-front.png");
+        img.setAttribute("alt", "");
+        img.setAttribute("draggable", "false");
+        avatar.append(img);
+        li.append(avatar);
+      }
+      const bubble = document.createElement("div");
+      bubble.className = "chat-bubble";
+      // 名字标签与实时「刘看山」气泡同款：复用 .nudge-kicker（字号/颜色/字重都不另造），
+      // 放在气泡内正文上方，相对气泡的位置与 .nudge-body 里的 kicker 一致。
+      if (role === "kanshan" && label) {
+        const kicker = document.createElement("span");
+        kicker.className = "nudge-kicker";
+        kicker.textContent = String(label);
+        bubble.append(kicker);
+      }
+      const p = document.createElement("p");
+      p.className = "chat-text";
+      p.textContent = String(text == null ? "" : text);
+      bubble.append(p);
+      li.append(bubble);
+      chatList.append(li);
+      return p;
+    }
+
+    // 答主名字与头像列当前高亮同源：activePerspectives 里 active 的那一枚；
+    // 取不到再退回当前来源作者 lastSourceAuthor / 来源胶囊文本。快照时取一次，
+    // 之后名字作为文本冻结在历史消息里，切换视角或自动播放推进都不改旧消息。
+    function chatCurrentAuthor() {
+      try {
+        const list = Array.isArray(activePerspectives) ? activePerspectives : [];
+        const active = list.find(row => row && row.active);
+        if (active && active.author) return String(active.author).trim();
+      } catch {}
+      try {
+        if (lastSourceAuthor) return String(lastSourceAuthor).trim();
+      } catch {}
+      try {
+        const credit = (el("source-credit")?.textContent || "").trim();
+        if (credit) {
+          const tail = credit.split("·").map(s => s.trim()).filter(Boolean).pop();
+          if (tail && tail !== "知乎原文" && tail !== "知乎·知识发现") return tail;
+        }
+      } catch {}
+      return "";
+    }
+
+    // 一轮结束 = 下一次用户动作开始前：此刻 #guide-nudge / #reply 还是上一轮的内容，
+    // 快照成 data-kind="guide" + "reply" 两条历史消息，编号沿用刚结束的那一轮。
+    function chatSnapshotPrevious() {
+      if (chatRound <= 0) return;
+      const guideText = (el("guide-nudge")?.textContent || "").trim();
+      const replyText = (el("reply")?.textContent || "").trim();
+      // guide 是看山的引导语，名字固定「刘看山」；reply 是当前答主的讲稿，名字取快照这一刻的答主。
+      const author = chatCurrentAuthor();
+      if (guideText) chatAppendMessage("kanshan", "guide", guideText, chatRound, "刘看山");
+      if (replyText) chatAppendMessage("kanshan", "reply", replyText, chatRound, author || "答主");
+    }
+
+    // 每个用户动作的统一入口：先快照上一轮，再追加本轮右侧用户气泡。
+    function chatUserAction(kind, text) {
+      chatSnapshotPrevious();
+      chatRound += 1;
+      let display = String(text == null ? "" : text).trim();
+      if (kind === "point" && !display) display = "这里";
+      const textEl = chatAppendMessage("user", kind, display, chatRound);
+      chatPendingPoint = kind === "point" ? textEl : null;
+      if (chatToggle) chatToggle.hidden = false;
+      chatScrollBottom(true);
+      return textEl;
+    }
+
+    // 点照片落点时名称要等识别结果：present() 里 currentLabel / #reply-heading 落地后补全。
+    const CHAT_GENERIC_HEADINGS = new Set([
+      "你发现了什么？", "一起看看这张图。", "让我看看。", "再找一次？",
+      "这个细节", "还没看清", "光线有点暗", "画面有点模糊", "可以再指近一点"
+    ]);
+    function chatRecognizedPointName() {
+      if (missingName) return "";
+      const fromVar = String(currentLabel || "").trim();
+      if (fromVar) return fromVar;
+      const heading = String(el("reply-heading")?.textContent || "").trim();
+      if (heading && !CHAT_GENERIC_HEADINGS.has(heading)) return heading;
+      return "";
+    }
+    function chatFinalizePointName() {
+      if (!chatPendingPoint) return;
+      const name = chatRecognizedPointName();
+      if (name && chatPendingPoint.textContent.trim() === "这里") {
+        chatPendingPoint.textContent = name;
+        chatScrollBottom(true);
+      }
+      chatPendingPoint = null;
+    }
+
+    // 换图 / 回到实时画面：线程清空重开，轮次归零，浮标重新隐藏。
+    function chatClear() {
+      chatList.replaceChildren();
+      chatRound = 0;
+      chatPendingPoint = null;
+      chatVoiceDraft = false;
+      if (chatToggle) chatToggle.hidden = true;
+    }
+
+    chatToggle.addEventListener("click", () => {
+      if (call) call.setAttribute("data-chat-full", "true");
+      chatToggle.setAttribute("aria-expanded", "true");
+    });
+    chatClose.addEventListener("click", () => {
+      if (call) call.removeAttribute("data-chat-full");
+      chatToggle.setAttribute("aria-expanded", "false");
+    });
+
     // ── 通话式背景层：实时摄像头 / 冻结帧 / 静态图 ───────────────
     let mode = "still";          // still | camera
     let frozen = false;          // camera 模式下当前帧已冻结
@@ -612,18 +908,30 @@
       const slot = frameEl();
       return slot && slot.getClientRects().length ? slot.getBoundingClientRect() : null;
     }
+    function islandStandSpot() {
+      const box = island.getBoundingClientRect();
+      const size = mascotSize();
+      const rawY = box.top - size + 6;
+      // 桌面双栏下 .island 紧贴 52px 顶栏（rawY < 62 会被顶栏吃掉）：
+      // 改为站在左栏内、底部输入条上方安全位置，避免被顶栏裁切或压住左上角控件。
+      if (box.top > 0 && rawY < 62) {
+        const dockEl = el("dock");
+        const dockTop = dockEl ? dockEl.getBoundingClientRect().top : 0;
+        const vh = typeof window !== "undefined" && typeof window.innerHeight === "number" ? window.innerHeight : 860;
+        const safeY = dockTop > 160 ? Math.max(68, dockTop - size - 24) : Math.max(68, Math.round(vh * 0.45));
+        return {x: Math.max(16, box.left + 16), y: safeY};
+      }
+      return {x: box.left + 6, y: rawY};
+    }
     function homeSpot() {
       const rect = frameBox();
       const size = mascotSize();
       if (rect) return {x: rect.left + (rect.width - size) / 2, y: rect.top + (rect.height - size) / 2};
-      const box = island.getBoundingClientRect();
-      return {x: box.left + 6, y: box.top - size + 6};
+      return islandStandSpot();
     }
     // 3D 站在外面（没进框）时站哪儿：岛左上角——和「框不在时」同一个位置，框在不在他都站这儿
     function outSpot() {
-      const box = island.getBoundingClientRect();
-      const size = mascotSize();
-      return {x: box.left + 6, y: box.top - size + 6};
+      return islandStandSpot();
     }
     // 起跳位：优先站在岛的左外侧、跟头像框齐高；左边实在放不下，就站到框的正上方
     // （离框最近，蹦下去就是一小段弧，不会横穿整个画面）
@@ -711,6 +1019,173 @@
       const next = on ? "wait" : "in";
       if (card.getAttribute("data-body") !== next) card.setAttribute("data-body", next);
       if (!on) setHistoryFold(false);   // 正文显形这一拍：追问的历史先折起来（证据链已经收拢，不再需要那一层）
+      syncVisionFloat(on);             // 2026-12-14 vision-float：等待期把进度卡+链状态挂到看山脚下（仅桌面双栏）
+    }
+
+    // ── 2026-12-14 vision-float：识图进度小浮条（桌面双栏，挂在照片上看山脚下）──────────────
+    // 只在「桌面双栏」（与 explore.css 双栏段同一断点 min-width:900px & min-height:560px）且
+    // 正文卡处于等待期（bodyWait(true)）时启用。启用时把 p.reply-meta（#reply-label /
+    // #loading-bar / #stop 三个原节点整体搬进 #vision-float，事件监听随节点保留）；链状态不搬
+    // ol#chain（并行线在原位改收拢来源行），浮条里用 #vision-float-chain 镜像当前链节点文字。
+    // 正文显形（bodyWait(false)）时把 p.reply-meta 原样放回 #guide-text；#chain 始终留在 .sheet-bottom。
+    let vfActive = false;
+    let vfWanted = false;
+    let vfRaf = 0;
+    let vfTimer = 0;
+    let vfBar = null;
+    let vfMirror = null;
+    let vfMeta = null;
+    let vfMetaParent = null;
+    let vfMetaNext = null;
+
+    function vfTwoCol() {
+      try {
+        if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+        return window.matchMedia("(min-width: 900px) and (min-height: 560px)").matches === true;
+      } catch { return false; }
+    }
+
+    // 镜像 #chain 里最新一拍（li.chain-node）的「标签 · 内容」；收拢行 li.chain-sum 不镜像。
+    function vfSyncChain() {
+      if (!vfMirror || typeof document === "undefined") return;
+      const box = el("chain");
+      if (!box || typeof box.querySelectorAll !== "function") return;
+      let nodes = [];
+      try { nodes = Array.prototype.slice.call(box.querySelectorAll("li.chain-node")); } catch { nodes = []; }
+      const last = nodes[nodes.length - 1];
+      let text = "";
+      if (last) {
+        const lab = last.querySelector ? last.querySelector(".chain-label") : null;
+        const val = last.querySelector ? last.querySelector(".chain-value") : null;
+        const l = lab && lab.textContent ? lab.textContent.trim() : "";
+        const v = val && val.textContent ? val.textContent.trim() : "";
+        text = [l, v].filter(Boolean).join(" · ");
+        if (!text && last.textContent) text = last.textContent.replace(/\s+/g, " ").trim();
+      }
+      if (text) {
+        vfMirror.textContent = text;
+        vfMirror.hidden = false;
+      } else {
+        vfMirror.textContent = "";
+        vfMirror.hidden = true;
+      }
+    }
+
+    // 每帧按看山当前渲染位置 + 照片实际矩形摆浮条：水平以看山为中心并夹在照片左右边内，
+    // 顶边在看山脚（avatar 底边）下约 12px；会超出照片下沿就向上收（不被裁、不出照片）。
+    function vfPosition() {
+      if (!vfActive || !vfBar || vfBar.hidden) return;
+      if (typeof avatar.getBoundingClientRect !== "function" || typeof photo.getBoundingClientRect !== "function") return;
+      const a = avatar.getBoundingClientRect();
+      const p = photo.getBoundingClientRect();
+      if (!a.width || !p.width || !p.height) return;
+      const margin = 8;
+      // 照片比浮条窄时先把浮条收窄到照片内（CSS 宽 340，这里按照片再夹一次）
+      const availW = Math.max(140, p.width - margin * 2);
+      const wantW = Math.min(340, availW);
+      if (vfBar.offsetWidth > wantW + 0.5) vfBar.style.width = Math.round(wantW) + "px";
+      const bw = vfBar.offsetWidth || wantW;
+      const bh = vfBar.offsetHeight || 56;
+      // 水平：以看山中心为中心，夹在照片左右边内
+      const acx = a.left + a.width / 2;
+      const minCx = p.left + margin + bw / 2;
+      const maxCx = p.right - margin - bw / 2;
+      let cx = acx;
+      if (minCx <= maxCx) cx = Math.min(Math.max(cx, minCx), maxCx);
+      else cx = (p.left + p.right) / 2;
+      // 垂直：默认看山脚 +12；若看山气泡被夹到脚下（data-below），让开气泡避免重叠
+      let anchorBottom = a.bottom + 12;
+      if (whisperEl && whisperEl.getAttribute && whisperEl.getAttribute("data-below") === "true" &&
+          typeof whisperEl.getBoundingClientRect === "function") {
+        const w = whisperEl.getBoundingClientRect();
+        if (w.width && w.top >= a.bottom - 4) anchorBottom = Math.max(anchorBottom, w.bottom + 8);
+      }
+      let top = anchorBottom;
+      const maxTop = p.bottom - margin - bh;   // 超出照片下沿：上收
+      if (top > maxTop) top = maxTop;
+      if (top < p.top + margin) top = p.top + margin;
+      // 浮条是 #avatar 的绝对定位子节点（avatar 有 transform，是其包含块），换算成局部坐标
+      const borderL = avatar.clientLeft || 0;
+      const borderT = avatar.clientTop || 0;
+      const localLeft = cx - bw / 2 - (a.left + borderL);
+      const localTop = top - (a.top + borderT);
+      vfBar.style.left = Math.round(localLeft) + "px";
+      vfBar.style.top = Math.round(localTop) + "px";
+      vfBar.style.transform = "none";
+    }
+
+    function vfFrame() {
+      vfRaf = 0;
+      if (!vfActive) return;
+      vfPosition();
+      vfRaf = requestFrame(vfFrame);
+    }
+    function vfStartLoop() { if (!vfRaf) vfRaf = requestFrame(vfFrame); }
+    function vfStopLoop() { if (vfRaf) cancelFrame(vfRaf); vfRaf = 0; }
+
+    function vfMount() {
+      if (vfActive) return;
+      if (!vfTwoCol()) return;
+      const bar = el("vision-float");
+      if (!bar || typeof document === "undefined" || typeof document.querySelector !== "function") return;
+      const meta = document.querySelector(".reply-meta");
+      if (!meta || !meta.parentNode) return;
+      vfActive = true;
+      vfBar = bar;
+      vfMirror = el("vision-float-chain");
+      vfMeta = meta;
+      vfMetaParent = meta.parentNode;
+      vfMetaNext = meta.nextSibling;
+      // 进度行放在链状态镜像之上（与原卡片顺序一致：先「正在识图 + 进度条 + 停止」，再链状态行）
+      if (bar.firstChild) bar.insertBefore(meta, bar.firstChild);
+      else bar.appendChild(meta);            // 原节点整体搬家：id/class/事件/进度更新全部保留
+      if (call && call.setAttribute) call.setAttribute("data-vision-float", "true");
+      bar.hidden = false;
+      if (bar.setAttribute) bar.setAttribute("data-active", "true");
+      vfSyncChain();
+      vfPosition();                          // 同步摆好再首帧绘制，避免闪到左上角
+      vfStartLoop();
+      if (typeof setInterval === "function") {
+        if (vfTimer) clearInterval(vfTimer);
+        vfTimer = setInterval(vfSyncChain, 200);   // 兜底：链节点由后端事件驱动，轮询保证镜像同步
+      }
+    }
+
+    function vfUnmount() {
+      if (!vfActive) return;
+      vfActive = false;
+      vfStopLoop();
+      if (vfTimer) { clearInterval(vfTimer); vfTimer = 0; }
+      // 把 p.reply-meta 原样放回 #guide-text（原 nextSibling 还在就插它前面，否则追加）
+      if (vfMeta && vfMetaParent) {
+        if (vfMetaNext && vfMetaNext.parentNode === vfMetaParent && typeof vfMetaParent.insertBefore === "function") {
+          vfMetaParent.insertBefore(vfMeta, vfMetaNext);
+        } else if (typeof vfMetaParent.appendChild === "function") {
+          vfMetaParent.appendChild(vfMeta);
+        }
+      }
+      if (call && call.removeAttribute) call.removeAttribute("data-vision-float");
+      if (vfBar) {
+        vfBar.hidden = true;
+        if (vfBar.removeAttribute) vfBar.removeAttribute("data-active");
+        vfBar.style.left = "";
+        vfBar.style.top = "";
+        vfBar.style.width = "";
+        vfBar.style.transform = "";
+      }
+      vfMeta = null; vfMetaParent = null; vfMetaNext = null; vfMirror = null; vfBar = null;
+    }
+
+    // bodyWait(true/false) 是「进入等待 / 正文显形」的唯一收口；这里对账挂载。
+    function syncVisionFloat(on) {
+      vfWanted = !!on;
+      if (vfWanted && vfTwoCol()) vfMount();
+      else vfUnmount();
+    }
+    // 视口跨过断点 / 旋转：按当前等待状态重新对账（手机端 matchMedia 不命中，永远不搬节点）。
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("resize", () => { if (vfWanted) { if (vfTwoCol()) vfMount(); else vfUnmount(); } });
+      window.addEventListener("orientationchange", () => { if (vfWanted) { if (vfTwoCol()) vfMount(); else vfUnmount(); } });
     }
     // ── 来源证据链 ────────────────────────────────────────────────
     // 把后端推来的真实进度画成一条看得懂的链：看图 → 认出 → 检索（可能多轮）→ 找到原文 → 读原文。
@@ -853,16 +1328,42 @@
       });
     }
 
+    // 2026-12-14 来源行合并：原来标题条右边那枚胶囊（来源标签 ● 知乎原文 · 答主）并进底部这一行，
+    // 整行变成直达知乎原文的链接，最右侧一枚小外链图标。标题条不再放胶囊（CSS 里 display:none）。
+    // 当前答主与链接取头像列高亮那一枚（active），没有 perspectives 时退回来源便签 / citeSources。
+    function chainCreditInfo() {
+      let author = "";
+      let url = "";
+      try {
+        const item = typeof activePerspectiveItem === "function" ? activePerspectiveItem() : null;
+        if (item) {
+          author = String(item.author || "").trim();
+          url = item.url ? safeSourceUrl(item.url) : "";
+        }
+      } catch {}
+      if (!author) {
+        const credit = (el("source-credit")?.textContent || "").trim();   // 「知乎原文 · 答主」
+        if (credit) author = credit.split("·").map(part => part.trim()).filter(Boolean).pop() || "";
+      }
+      if (!url && citeSources.length) url = safeSourceUrl(citeSources[0].url);
+      const mode = (el("source-mode")?.textContent || "").trim();          // 「知乎 · 知识发现 / 知乎 · 亲历故事」
+      return { author, url, mode };
+    }
+
     function chainSummary() {
       // 收拢后只留「来源」这一句：原来把「认出「X」→ 检索 N 次 → 原文标题 · 答主」整条铺开，
-      // 和卡顶的标题、来源胶囊说的是同一件事，还把这一行撑得又长又灰。
-      // 检索次数留着——它是「真的去查过」的证据；原文标题交给标题条那枚胶囊。
+      // 和卡顶的标题说的是同一件事，还把这一行撑得又长又灰。
+      // 检索次数留着——它是「真的去查过」的证据。查到出处时，胶囊那串字的来源标签接在箭头后面，
+      // 「知乎原文 · 答主」由 buildChainSumNode 接着画；没查到出处时退回原来的「知乎 · 答主」尾巴。
       const parts = [];
       const searches = chainSteps.filter(step => step.kind === "search").length;
       if (searches) parts.push("检索 " + searches + " 次");
       if (chainSteps.some(step => step.kind === "memory")) parts.push("命中记忆");
       const hit = chainSteps.find(step => step.kind === "hit");
-      if (hit && hit.value) {
+      const credit = chainCreditInfo();
+      if (credit.author) {
+        if (credit.mode) parts.push(credit.mode);
+      } else if (hit && hit.value) {
         const segments = String(hit.value).split(" · ");
         parts.push(segments.length > 1 ? ("知乎 · " + segments.at(-1)) : segments[0]);
       }
@@ -873,16 +1374,70 @@
       return "来源 · " + (parts.join(" → ") || "已查完");
     }
 
+    const CHAIN_LINK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
+
+    // 收拢后的那一行：li.chain-sum > a.chain-sum-link（没有原文链接时是 span）
+    //   > span.chain-sum-text + span.chain-sum-dot + span.chain-sum-credit + span.chain-sum-icon
+    function buildChainSumNode() {
+      const sum = document.createElement("li");
+      sum.className = "chain-sum";
+      const credit = chainCreditInfo();
+      const link = document.createElement(credit.url ? "a" : "span");
+      link.className = "chain-sum-link";
+      if (credit.url) {
+        link.href = credit.url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.title = "打开知乎原文";
+      }
+      const text = document.createElement("span");
+      text.className = "chain-sum-text";
+      text.textContent = chainSummary();
+      link.append(text);
+      if (credit.author) {
+        const dot = document.createElement("span");
+        dot.className = "chain-sum-dot";
+        dot.setAttribute("aria-hidden", "true");
+        const who = document.createElement("span");
+        who.className = "chain-sum-credit";
+        who.textContent = "知乎原文 · " + credit.author;
+        link.append(dot);
+        link.append(who);
+      }
+      if (credit.url) {
+        const icon = document.createElement("span");
+        icon.className = "chain-sum-icon";
+        icon.setAttribute("aria-hidden", "true");
+        icon.innerHTML = CHAIN_LINK_ICON;
+        link.append(icon);
+      }
+      sum.append(link);
+      return sum;
+    }
+
+    // 切答主 / 新一轮出处到手后，把已经收拢的那一行按当前答主重画（名字与链接都要跟着换）。
+    function refreshChainSummaryRow() {
+      if (!chainCollapsed) return;
+      const box = el("chain");
+      if (!box || !box.children || typeof document === "undefined" || typeof document.createElement !== "function") return;
+      const kids = Array.from(box.children);
+      const old = kids.find(kid => kid && kid.className === "chain-sum");
+      if (!old) return;
+      const fresh = buildChainSumNode();
+      if (typeof box.replaceChild === "function") { box.replaceChild(fresh, old); return; }
+      // 测试替身没有 replaceChild：按原位置换掉
+      const index = kids.indexOf(old);
+      box.children.splice(index, 1);
+      box.children.splice(Math.min(index, box.children.length), 0, fresh);
+    }
+
     function chainCollapse() {
       chainCollapsed = true;
       const more = el("chain-more");
       if (more) more.hidden = true;
       const box = el("chain");
       if (box && chainSteps.length && typeof document !== "undefined" && typeof document.createElement === "function") {
-        const sum = document.createElement("li");
-        sum.className = "chain-sum";
-        sum.textContent = chainSummary();
-        box.append(sum);
+        box.append(buildChainSumNode());
         if (typeof box.setAttribute === "function") box.setAttribute("data-state", "done");
       }
       const done = chainOnDone;
@@ -1555,7 +2110,9 @@
     function mascotGoTo(clientX, clientY) {
       if (typeof clientX !== "number" || typeof clientY !== "number") return;
       stayOut = false;          // 他要出门了：设置留下的「别进框」作废
-      mascotHold = null;
+      // 设置开着时若有在途探索把他叫出门，也先保留快照；关设置时 releaseMascotHold 见 mascotAway
+      // 会直接放行，不会把他错误拽回框。
+      if (!settingsHold) mascotHold = null;
       const wasHome = mascotInFrame;
       leaveFrame();
       cancelLater(homeTimer);
@@ -1618,7 +2175,11 @@
       homeTimer = 0;
       mascotTarget = null;
       stayOut = false;          // 明确叫他回家：设置留下的「别进框」作废
-      mascotHold = null;
+      // 设置卡开着时主内容框（含头像框）是 display:none：此刻若把 mascotHold 清掉，
+      // 讲述在设置期间结束（narrate 收尾会调 mascotHome）后，关设置时 releaseMascotHold
+      // 拿到 null 会直接 return，看山就停在「框隐藏时」算出的岛左上角兜底位、回不到圆框
+      // （真机表现为停在框下方约 260px）。设置期间保留打开那一刻的快照，由关设置统一恢复。
+      if (!settingsHold) mascotHold = null;
       if (!mascotAway && !mascotPinned) {
         if (mascotInFrame) { parkMascot(); return; }
         const spot = approachSpot();
@@ -1853,8 +2414,16 @@
 
     function renderTrail() {
       const bar = el("trail-bar");
-      const list = el("trail-set");
       const caption = el("trail-caption");
+      // 足迹芯片的真实挂载点是跑马灯内层 #trail-set（HTML 结构 #trail-list > #trail-track > #trail-set，
+      // 样式与 watchTicker 都按这一层工作）。node 单测的极简 DOM 桩不模拟嵌套，每个 id 是互不相关的
+      // 独立节点、#trail-set 不在 #trail-list 内；那种环境下直接挂到 #trail-list，让测试读取的足迹容器
+      // 在两种环境下都能拿到芯片。真实浏览器里 contains 为真，仍挂 #trail-set，跑马灯结构不变。
+      const trailView = el("trail-list");
+      const trailSet = el("trail-set");
+      const list = trailView && trailSet && typeof trailView.contains === "function" && trailView.contains(trailSet)
+        ? trailSet
+        : (trailView || trailSet);
       list.replaceChildren();
       pins.replaceChildren();
       noteButtons = [];
@@ -1876,6 +2445,7 @@
         chip.textContent = note.detail;
         const revisit = () => {
           if (isLive()) setMode("camera", true);
+          chatUserAction("point", note.detail || note.correctedName || "这里");
           explore({x: note.x, y: note.y}, note.correctedName, {rename: !!note.correctedName});
         };
         for (const button of [pin, chip]) {
@@ -2001,17 +2571,58 @@
       }
     }
 
-    function writeStoredMemory(mem) {
+    const MEMORY_DOMAIN_LABELS = {
+      "city-engineering": "工程机关",
+      "old-eaves": "古建人文",
+      "plant-mechanisms": "植物生态",
+      "micro-nature": "微观察自然"
+    };
+
+    function buildMemorySyncPayload(mem) {
+      if (!mem || typeof mem !== "object") return null;
+      const body = {};
+      if (Array.isArray(mem.long_term)) body.long_term = mem.long_term;
+      if (mem.persona && typeof mem.persona === "object" && !Array.isArray(mem.persona)) {
+        body.persona = mem.persona;
+      }
+      if (Array.isArray(mem.treasure_history)) body.treasure_history = mem.treasure_history;
+      if (mem.active_quest && typeof mem.active_quest === "object" && !Array.isArray(mem.active_quest)) {
+        body.active_quest = mem.active_quest;
+      }
+      return Object.keys(body).length ? body : null;
+    }
+
+    function emitMemoryChange(mem) {
+      try {
+        if (typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+          window.dispatchEvent(new CustomEvent("pointatlas:memory", {
+            detail: { memory: mem || { long_term: [], persona: {}, treasure_history: [], active_quest: null } }
+          }));
+        }
+      } catch {}
+    }
+
+    function writeStoredMemory(mem, { silent = false } = {}) {
       if (!hasLocalStorage()) return;
       try {
         if (!mem) {
           window.localStorage.removeItem(MEMORY_STORAGE_KEY);
+          if (!silent) emitMemoryChange(null);
           return;
         }
-        window.localStorage.setItem(MEMORY_STORAGE_KEY, JSON.stringify({
+        const existing = readStoredMemory() || {};
+        const payload = {
           long_term: Array.isArray(mem.long_term) ? mem.long_term : [],
-          persona: mem.persona || {}
-        }));
+          persona: mem.persona || {},
+          treasure_history: Array.isArray(mem.treasure_history)
+            ? mem.treasure_history
+            : (Array.isArray(existing.treasure_history) ? existing.treasure_history : []),
+          active_quest: Object.prototype.hasOwnProperty.call(mem, "active_quest")
+            ? (mem.active_quest || null)
+            : (existing.active_quest || null)
+        };
+        window.localStorage.setItem(MEMORY_STORAGE_KEY, JSON.stringify(payload));
+        if (!silent) emitMemoryChange(payload);
       } catch {}
     }
 
@@ -2019,25 +2630,65 @@
       memoryState = mem || memoryState;
       const persona = memoryState?.persona || {};
       const longTerm = Array.isArray(memoryState?.long_term) ? memoryState.long_term : [];
+      const treasures = Array.isArray(memoryState?.treasure_history) ? memoryState.treasure_history : [];
+      const treasuresCount = Math.max(Number(persona.treasures_found) || 0, treasures.length);
       const title = persona.title || "成长中的看山";
       const totalTurns = Number(persona.total_turns) || 0;
       const ratio = typeof persona.science_ratio === "number" ? persona.science_ratio : 50;
       const stylePref = persona.override_style || "auto";
       const pacePref = persona.override_pace || "auto";
 
-      const navLabel = longTerm.length ? (title + " · " + longTerm.length) : title;
+      const badgeCount = longTerm.length + treasuresCount;
+      const navLabel = badgeCount ? (title + " · " + badgeCount) : title;
       if (memoryToggle) memoryToggle.textContent = navLabel;
       for (const trigger of settingsTriggers()) trigger.title = "设置 · " + navLabel;
       el("persona-title").textContent = title;
-      el("memory-stats").textContent = "已互动 " + totalTurns + " 轮 · " + longTerm.length + " 张跨图记忆";
+      el("memory-stats").textContent = "已互动 " + totalTurns + " 轮 · " + longTerm.length + " 张跨图记忆"
+        + (treasuresCount ? (" · " + treasuresCount + " 处寻宝足迹") : "");
       el("persona-note").textContent = persona.trait_note || "理性知识与温暖故事均衡搭配，会用轻松适中的节奏引导你观察。";
       el("persona-science-bar").style.width = ratio + "%";
+
+      const tagsBox = el("memory-interest-tags");
+      if (tagsBox) {
+        tagsBox.replaceChildren();
+        const profile = memoryState?.interest_profile || persona || {};
+        const domainMap = (profile.interest_domains && typeof profile.interest_domains === "object")
+          ? profile.interest_domains : {};
+        const ranked = Object.entries(domainMap)
+          .filter(([, score]) => Number(score) > 0)
+          .sort((a, b) => Number(b[1]) - Number(a[1]))
+          .slice(0, 3);
+        tagsBox.hidden = ranked.length === 0;
+        ranked.forEach(([routeId], idx) => {
+          const span = document.createElement("span");
+          span.className = "memory-domain-chip" + (idx === 0 ? " is-top" : "");
+          span.textContent = (idx === 0 ? "最爱：" : "") + (MEMORY_DOMAIN_LABELS[routeId] || routeId);
+          tagsBox.append(span);
+        });
+      }
 
       for (const opt of ["auto", "science", "story", "balanced"]) {
         el("pref-style-" + opt).setAttribute("data-active", String(stylePref === opt));
       }
       for (const opt of ["auto", "active", "gentle", "quiet"]) {
         el("pref-pace-" + opt).setAttribute("data-active", String(pacePref === opt));
+      }
+
+      const treasureBox = el("memory-treasure-box");
+      const treasureList = el("memory-treasure-list");
+      if (treasureBox && treasureList) {
+        treasureList.replaceChildren();
+        treasureBox.hidden = treasures.length === 0;
+        for (const t of treasures.slice(0, 6)) {
+          const li = document.createElement("li");
+          const name = document.createElement("span");
+          name.textContent = "实地找到「" + (t.target || "") + "」";
+          const route = document.createElement("span");
+          route.className = "memory-treasure-route";
+          route.textContent = MEMORY_DOMAIN_LABELS[t.route_id] || "自定义宝藏";
+          li.append(name, route);
+          treasureList.append(li);
+        }
       }
 
       const list = el("memory-list");
@@ -2266,6 +2917,8 @@
     }
 
     function discardRemoteSpeech() {
+      // 朗读被打断（点停止 / 换图 / 新一轮）：分阶段显形的定时器也要撤，三块一起放行
+      revealStage("all");
       const active = remoteSpeech;
       if (!active) return;
       remoteSpeech = null;
@@ -2285,12 +2938,48 @@
     }
 
     function spokenReply() {
-      return responseGuide ? (responseText + " " + responseGuide) : responseText;
+      // 先读「看山这一问」，再读正文：画面按「这一问 → 正文 → 标签行」弹，声音要和画面一致
+      return responseGuide ? (responseGuide + " " + responseText) : responseText;
+    }
+
+    // ── 分阶段显形：看山这一问 → 正文 → 标签行 ─────────────────────
+    // 语音读的是「看山那一问 + 正文」（见 spokenReply），所以朗读开始时只放「看山这一问」，
+    // 这一问读到头再弹正文，整段读完才放标签行。样式在 explore.css（.guide[data-stage]）。
+    // data-stage 约定：nudge = 只给这一问；body = 这一问 + 正文；无属性（all）= 三块全给。
+    // 没开声音、朗读失败、被中途打断时一律回到 all：属性一撤，三块一起显示，不会把内容卡住。
+    let stageTimers = [];
+    function clearStageTimers() {
+      for (const id of stageTimers) cancelLater(id);
+      stageTimers = [];
+    }
+    function revealStage(stage) {
+      clearStageTimers();
+      if (!guide || typeof guide.setAttribute !== "function") return;
+      if (!stage || stage === "all") guide.removeAttribute("data-stage");
+      else guide.setAttribute("data-stage", stage);
+    }
+    // nudgeMs / totalMs 是估算的朗读时长（按字数占比分），不是精确值：
+    // 估不准时宁可晚一点弹，也不能让内容一直不出来——所以总时长一到就兜底放行。
+    // onBody 在正文该弹出来的那一刻调用：正文的逐句高亮要从这一刻起跟着声音走。
+    function scheduleStages(nudgeMs, totalMs, onBody) {
+      clearStageTimers();
+      if (!guide || typeof guide.setAttribute !== "function") return;
+      if (!(totalMs > 0)) { revealStage("all"); if (typeof onBody === "function") onBody(); return; }
+      guide.setAttribute("data-stage", "nudge");
+      const atBody = Math.max(0, Math.round(nudgeMs));
+      const atAll = Math.max(atBody + 200, Math.round(totalMs));
+      stageTimers.push(later(() => {
+        if (guide.getAttribute("data-stage") === "nudge") guide.setAttribute("data-stage", "body");
+        if (typeof onBody === "function") onBody();
+      }, atBody));
+      stageTimers.push(later(() => revealStage("all"), atAll));
     }
 
     async function readWithCustomVoice(text, stamp) {
       const active = {controller: new AbortController(), audio: null, url: "", audios: [], urls: [], playing: false};
       remoteSpeech = active;
+      // 朗读一开始只放「看山这一问」：正文和标签行等读到再弹
+      revealStage("nudge");
       actions();
       el("speech-status").textContent = "正在准备看山的声音…";
       const current = () => remoteSpeech === active && clock.current(stamp);
@@ -2298,12 +2987,14 @@
         if (!current()) return;
         stopTalking();
         discardRemoteSpeech();
+        revealStage("all");
         actions();
         mascotHome();
       };
       const fail = (error) => {
         if (!current()) return;
         discardRemoteSpeech();
+        revealStage("all");
         actions();
         if (error?.name === "NotAllowedError") {
           speechNeedsGesture = true;
@@ -2383,14 +3074,20 @@
             active.playing = true;
             el("speech-status").textContent = "";
             actions();
-            if (responseText.trim()) {
-              const seg0Ms = Number.isFinite(clip.audio.duration) && clip.audio.duration > 0
-                ? clip.audio.duration * 1000 : 0;
-              const estTotal = (totalSegments > 1 && seg0Ms > 0 && clip.chars > 0)
-                ? seg0Ms * (text.length / clip.chars) : seg0Ms;
-              const share = text.length > 0 ? Math.min(1, responseText.length / text.length) : 1;
-              narrate(responseText, estTotal > 0 ? Math.round(estTotal * share) : 0);
-            }
+            const seg0Ms = Number.isFinite(clip.audio.duration) && clip.audio.duration > 0
+              ? clip.audio.duration * 1000 : 0;
+            const estTotal = (totalSegments > 1 && seg0Ms > 0 && clip.chars > 0)
+              ? seg0Ms * (text.length / clip.chars) : seg0Ms;
+            // 「看山这一问」读到头 → 弹正文（正文的逐句高亮也从这一刻起跟着声音走）；整段读完 → 弹标签行。
+            // 估不出时长（拿不到 duration）时 scheduleStages 内部直接放行，不吊着内容。
+            const guideLen = responseGuide ? responseGuide.length : 0;
+            const guideShare = text.length > 0 ? Math.min(1, guideLen / text.length) : 0;
+            const guideMs = estTotal > 0 ? estTotal * guideShare : 0;
+            const bodyMs = Math.max(0, estTotal - guideMs);
+            scheduleStages(guideMs, estTotal, () => {
+              if (!current()) return;
+              if (responseText.trim()) narrate(responseText, bodyMs > 0 ? Math.round(bodyMs) : 0);
+            });
           }
         };
         await playStep(first, 0);
@@ -2564,7 +3261,14 @@
       const chin = framed ? FRAME_CHIN : 0;
       // 面板顶边在舞台里的位置；岛还没量出来（刚加载、测试替身）就按整屏算
       const islandBox = island.getBoundingClientRect();
-      const panelTop = islandBox && islandBox.height > 0 ? islandBox.top : box.bottom;
+      // 桌面双栏（explore.css 末尾那段 @media）：岛在左栏、舞台在右栏，两边不重叠。
+      // 这时「面板顶边」对照片区没有意义——照旧算会把 room 压成 0、照片直接缩没；
+      // 所以岛与舞台横向不重叠时，照片区用整块舞台的高度。上下堆叠（手机）时行为不变。
+      const boxRight = box.right ?? (box.left + box.width);
+      const islandRight = islandBox ? (islandBox.right ?? (islandBox.left + islandBox.width)) : 0;
+      const sideBySide = !!islandBox && islandBox.width > 0 &&
+        (islandRight <= box.left + 1 || islandBox.left >= boxRight - 1);
+      const panelTop = !sideBySide && islandBox && islandBox.height > 0 ? islandBox.top : box.bottom;
       const room = Math.max(0, Math.min(box.height, panelTop - box.top) - FRAME_GAP);
       const availW = Math.max(1, box.width - pad * 2);
       const availH = Math.max(1, room - pad - chin);
@@ -2710,6 +3414,7 @@
     // 显式回到实时画面：只有这个入口会恢复镜头，收起讲述不再偷偷恢复。
     function backToLive() {
       if (!frozen) return;
+      chatClear();
       if (marquee && typeof marquee.clear === "function") marquee.clear();
       el("resume-live").setAttribute("data-emphasis", "false");
       collapseIsland();
@@ -2747,7 +3452,11 @@
         island.setAttribute("data-state", next);
         // 岛的形态真的变了：设置留下的「别进框」和快照都作废，照常按新形态安置看山
         stayOut = false;
-        mascotHold = null;
+        // 但设置卡开着时主内容框（含头像框）是 display:none：后台异步形态切换（如答案回来的
+        // revealCards→showSheet）若在此刻清掉快照，关设置时 releaseMascotHold 见 hold=null 会直接
+        // return，看山就停在「框隐藏期间」算出的岛左上角兜底位、回不到圆框（真机约偏下 260px）。
+        // 设置期间保留打开那一刻的快照，位置在关设置时由 releaseMascotHold 按当前几何重算。
+        if (!settingsHold) mascotHold = null;
       }
       const expanded = next === "sheet";
       guide.setAttribute("data-open", String(expanded));
@@ -2895,6 +3604,7 @@
           setWhisper("刚才声音有点轻，靠近麦克风再说一次吧～", 2800);
           return;
         }
+        chatUserAction("voice", spoken);
         question.value = spoken;
         if (voicePoint) {
           explore(voicePoint, spoken, {rename: editingName, emotion});
@@ -2986,14 +3696,14 @@
       if (!tokenPromise) {
         tokenPromise = post("/session", {}).then(data => {
           if (!data.token) throw new Error("未能开启探索，请再试一次。");
-          const stored = readStoredMemory();
+          const stored = buildMemorySyncPayload(readStoredMemory());
           if (stored) {
             const epoch = memoryEpoch;
             post("/memory", {body: stored, token: data.token}).then(res => {
               if (epoch !== memoryEpoch) return;
               if (res?.memory) {
                 renderMemory(res.memory);
-                writeStoredMemory(res.memory);
+                writeStoredMemory(res.memory, { silent: true });
               }
               if (typeof res?.welcome === "string") memoryWelcome = res.welcome;
             }).catch(() => {});
@@ -3115,6 +3825,8 @@
         clearHotspots();
         clearConversation();
         if (!fromCamera) {
+          // 新一轮选图（非 restore、非摄像头抓帧）：聊天线程随岛一起清空重开、轮次归零。
+          chatClear();
           collapseIsland();
           mascotHome();
           guide.setAttribute("data-empty", "true");
@@ -3214,13 +3926,13 @@
       loadImage(file);
     }
 
-    // 图片名和出处并成标题条右边那一枚胶囊：两者都没有就整枚收起，只有图片名时不能点开
+    // 标题条右边那枚胶囊只在真的查到知乎原文出处（source-credit 非空）时出现；
+    // 图片文件名只是调试信息，不单独占胶囊——no_match / 停止 / 换图清证据后整枚收起。
     function syncSourceBox() {
       const box = el("source-box");
       if (!box) return;
       const credit = (el("source-credit")?.textContent || "").trim();
-      const name = (el("file-name")?.textContent || "").trim();
-      box.hidden = !credit && !name;
+      box.hidden = !credit;
       // 这枚胶囊现在永远能点开：弹层里除了出处，还收着「改名称」这个动作（原来它占标题条一格）。
       // 查到出处时胶囊里只留「来源标签 · 知乎原文 · 答主」——图片文件名是调试信息，
       // 放在这里只会把这枚胶囊撑到放不下、永远在滚、末尾永远露半截字符。
@@ -3279,6 +3991,7 @@
       el("source-credit").textContent = first ? ["知乎原文", first.author].filter(Boolean).join(" · ") : "";
       el("source-heading").textContent = first ? first.title : "查看本次检索词";
       syncSourceBox();
+      refreshChainSummaryRow();   // 出处比收拢晚到时，按新出处把来源行重画一遍
       return first;
     }
 
@@ -3366,7 +4079,10 @@
         button.type = "button";
         button.className = "pill small";
         button.textContent = label;
-        button.addEventListener("click", () => explore(point, questionText));
+        button.addEventListener("click", () => {
+          chatUserAction("followup", button.textContent);
+          explore(point, questionText);
+        });
         box.append(button);
       }
       function addDrillOption(subDetail, subQuery) {
@@ -3376,11 +4092,15 @@
         button.type = "button";
         button.className = "pill small drill";
         button.textContent = subDetail.includes(detail) ? ("看看「" + subDetail + "」") : ("看看上面的「" + subDetail + "」");
-        button.addEventListener("click", () => explore(point, subQuery || subDetail, {rename: true}));
+        button.addEventListener("click", () => {
+          chatUserAction("followup", button.textContent);
+          explore(point, subQuery || subDetail, {rename: true});
+        });
         box.append(button);
       }
       missingName = data.status === "unclear";
       setNameInput(missingName);
+      chatFinalizePointName();
       el("name-detail").hidden = false;
       el("zoom-detail").hidden = !missingName || zoomed;
       // 「换个角度重拍」不再单独占一行：需要重拍时强调底部操作岛里的「实时」按钮。
@@ -3647,6 +4367,7 @@
           capturing = false;
         }
       }
+      chatUserAction("point", "");
       explore(position);
     }
     surface.addEventListener("click", onSurfaceClick);
@@ -3746,6 +4467,9 @@
       const value = question.value.trim();
       if (value && !question.disabled) {
         const rename = editingName;
+        const chatKind = chatVoiceDraft ? "voice" : "type";
+        chatVoiceDraft = false;
+        chatUserAction(chatKind, value);
         typingOpen = false;
         explore(point, value, {rename});
       }
@@ -3801,6 +4525,7 @@
         let text = "";
         for (let i = 0; i < results.length; i++) text += results[i][0].transcript;
         question.value = text;
+        chatVoiceDraft = true;
         actions();
       };
       recognition.onerror = event => {
@@ -3987,63 +4712,449 @@
       box.append(node);
     }
 
-    // 蓝色高亮块常驻在列表里（不随卡片重建），切换视角时它平移缓动到目标卡
-    function syncPerspectiveThumb(list) {
-      const thumb = list.querySelector(".perspective-thumb");
-      if (!thumb) return;
-      const active = list.querySelector('.perspective-card[data-active="true"]');
-      thumb.setAttribute("data-on", String(!!active));
-      if (!active) return;
-      thumb.style.width = active.offsetWidth + "px";
-      thumb.style.height = active.offsetHeight + "px";
-      thumb.style.transform = "translate(" + active.offsetLeft + "px, " + active.offsetTop + "px)";
+    // ── 知乎圆桌头像列：竖排圆形头像 + 自动依次播放每位答主 ──────────────────
+    // 契约（DOM/CSS 线同一套）：容器 #perspective-avatars，每枚
+    // <button class="perspective-avatar" data-id data-active data-pending data-lens data-kind>，
+    // 内含 <span class="perspective-avatar-initial">首字</span>。底色由 CSS 按 lens/kind 区分，JS 不写内联颜色。
+    let lastPerspectiveSig = "";
+    let perspectiveCancelHooksBound = false;
+    const perspectiveAuto = {
+      running: false, gen: 0,
+      pollId: 0, capId: 0, graceId: 0,
+      seq: [], stamp: null, seenSpeech: false
+    };
+    const PERSPECTIVE_POLL_MS = 220;   // 声音开着时轮询朗读是否结束
+    const PERSPECTIVE_LEAD_MS = 350;   // 新答案渲染后等正文/声音起来再计第一段
+    const PERSPECTIVE_GRACE_MS = 260;  // 一段读完后稍等一拍再切下一位
+
+    function perspectiveInitial(author) {
+      const name = String(author || "").trim();
+      return name ? Array.from(name)[0] : "知";
+    }
+
+    function perspectiveLabel(item) {
+      const author = String(item.author || "答主").trim();
+      const lens = String(item.lens_label || "行家拆解").trim();
+      const title = String(item.title || "").trim();
+      // 头像里只有首字：作者名 + 视角名必须保留在 title / aria-label 里
+      return "@" + author + " · " + lens + (title ? "：" + title : "");
+    }
+
+    function perspectiveSignature(items) {
+      // 点选时钟换代（新一轮答案）才重启序列；同一次答案里 switchPerspective 的重渲染签名不变
+      const sel = responseSelection ? responseSelection.version + ":" + responseSelection.selection : "none";
+      return sel + "|" + (Array.isArray(items) ? items.map(item => item.id).join(",") : "");
+    }
+
+    // 没开声音（或定制语音不可用）时按正文长度估阅读时长：与 narrate() 同一把尺子（约 165ms/字，最少 3.6s）
+    function perspectiveReadMs(text) {
+      const len = String(text || "").replace(/\s+/g, "").length;
+      return Math.max(3600, Math.round(len * 165));
+    }
+
+    function clearPerspectiveAutoTimers() {
+      cancelLater(perspectiveAuto.pollId);
+      cancelLater(perspectiveAuto.capId);
+      cancelLater(perspectiveAuto.graceId);
+      perspectiveAuto.pollId = 0;
+      perspectiveAuto.capId = 0;
+      perspectiveAuto.graceId = 0;
+    }
+
+    // 任何用户主动操作 / 切换失败 / 新一轮答案都走这里：代际 +1，旧定时器回调全部作废
+    function cancelPerspectiveAutoplay() {
+      if (!perspectiveAuto.running && !perspectiveAuto.pollId && !perspectiveAuto.capId && !perspectiveAuto.graceId) return;
+      perspectiveAuto.gen++;
+      perspectiveAuto.running = false;
+      perspectiveAuto.seq = [];
+      perspectiveAuto.stamp = null;
+      perspectiveAuto.seenSpeech = false;
+      clearPerspectiveAutoTimers();
+    }
+
+    function finishPerspectiveAutoplay() {
+      // 全部播过一遍后停在最后一位，不循环
+      perspectiveAuto.running = false;
+      perspectiveAuto.seq = [];
+      perspectiveAuto.stamp = null;
+      perspectiveAuto.seenSpeech = false;
+      clearPerspectiveAutoTimers();
+    }
+
+    function perspectiveStampCurrent() {
+      return !perspectiveAuto.stamp || clock.current(perspectiveAuto.stamp);
+    }
+
+    function startPerspectiveAutoplay(items) {
+      const list = Array.isArray(items) ? items : [];
+      clearPerspectiveAutoTimers();
+      perspectiveAuto.gen++;
+      perspectiveAuto.running = true;
+      perspectiveAuto.seq = list.map(item => item.id);
+      perspectiveAuto.stamp = clock.snapshot();
+      perspectiveAuto.seenSpeech = false;
+      const gen = perspectiveAuto.gen;
+      perspectiveAuto.graceId = later(() => {
+        if (gen !== perspectiveAuto.gen || !perspectiveAuto.running) return;
+        armPerspectiveSegment(gen);
+      }, PERSPECTIVE_LEAD_MS);
+    }
+
+    // 切换成功后（switchPerspective 里）重新等当前这一位讲完
+    function armPerspectiveAutoplay() {
+      if (!perspectiveAuto.running) return;
+      if (!perspectiveStampCurrent()) { cancelPerspectiveAutoplay(); return; }
+      perspectiveAuto.seenSpeech = false;
+      armPerspectiveSegment(perspectiveAuto.gen);
+    }
+
+    function armPerspectiveSegment(gen) {
+      if (gen !== perspectiveAuto.gen || !perspectiveAuto.running) return;
+      if (!perspectiveStampCurrent()) { cancelPerspectiveAutoplay(); return; }
+      const soundOn = speakEnabled && canUseCustomVoice;
+      if (!soundOn) {
+        // 没开声音：按正文长度估时，到点切下一位
+        perspectiveAuto.graceId = later(() => advancePerspectiveAutoplay(gen), perspectiveReadMs(spokenReply()));
+        return;
+      }
+      // 开着声音：等这一段朗读结束。remoteSpeech 先出现（语音开始）再消失（读完/失败收尾）；
+      // 失败兜底的逐句高亮 narrating 也走完才算完。
+      const poll = () => {
+        if (gen !== perspectiveAuto.gen || !perspectiveAuto.running) return;
+        if (!perspectiveStampCurrent()) { cancelPerspectiveAutoplay(); return; }
+        if (remoteSpeech) perspectiveAuto.seenSpeech = true;
+        const speechDone = (perspectiveAuto.seenSpeech || narrating) && !remoteSpeech && !narrating;
+        if (speechDone) {
+          cancelLater(perspectiveAuto.pollId);
+          cancelLater(perspectiveAuto.capId);
+          perspectiveAuto.pollId = 0;
+          perspectiveAuto.capId = 0;
+          perspectiveAuto.graceId = later(() => advancePerspectiveAutoplay(gen), PERSPECTIVE_GRACE_MS);
+          return;
+        }
+        perspectiveAuto.pollId = later(poll, PERSPECTIVE_POLL_MS);
+      };
+      perspectiveAuto.pollId = later(poll, PERSPECTIVE_POLL_MS);
+      // 硬上限兜底：onended 丢失 / 语音被拦截时也不能卡住序列
+      const hardMs = perspectiveReadMs(spokenReply()) * 2.2 + 6000;
+      perspectiveAuto.capId = later(() => {
+        if (gen === perspectiveAuto.gen && perspectiveAuto.running) advancePerspectiveAutoplay(gen);
+      }, hardMs);
+    }
+
+    function advancePerspectiveAutoplay(gen) {
+      if (gen !== perspectiveAuto.gen || !perspectiveAuto.running) return;
+      clearPerspectiveAutoTimers();
+      if (!perspectiveStampCurrent()) { cancelPerspectiveAutoplay(); return; }
+      const idx = activePerspectives.findIndex(item => item.active);
+      const next = activePerspectives[idx + 1];
+      if (!next) { finishPerspectiveAutoplay(); return; }
+      // 复用现有切换：成功路径会 arm 下一段；失败 catch 里取消整条序列
+      switchPerspective(next.id);
+    }
+
+    // 用户主动操作立刻取消：手动点头像在按钮 handler 里直接调；这里补绑其余几类。
+    // 发追问 / 换图 / 换落点 / 停止 都会让 clock 换代（explore / chooseImage / stop 里 clock.point|image），
+    // 由 perspectiveStampCurrent() 在每个定时器回调里兜底取消，这里再补即时监听。
+    function installPerspectiveAutoCancels() {
+      if (perspectiveCancelHooksBound) return;
+      perspectiveCancelHooksBound = true;
+      const on = (node, type, handler) => {
+        if (node && typeof node.addEventListener === "function") node.addEventListener(type, handler);
+      };
+      on(el("question-form"), "submit", () => cancelPerspectiveAutoplay());
+      on(el("upload"), "change", () => cancelPerspectiveAutoplay());
+      on(el("camera"), "change", () => cancelPerspectiveAutoplay());
+      on(el("surface"), "click", () => cancelPerspectiveAutoplay());
+      on(el("stage"), "drop", () => cancelPerspectiveAutoplay());
+      on(el("try-coffee"), "click", () => cancelPerspectiveAutoplay());
+      on(el("try-ticket"), "click", () => cancelPerspectiveAutoplay());
+      for (const trigger of settingsTriggers()) on(trigger, "click", () => cancelPerspectiveAutoplay());
+      // 声音按钮的既有 handler 在 start() 里先注册，这里后注册：它先把 speakEnabled 翻转，
+      // 我们读到翻转后的值——只有「关声音」才取消；「开声音」不打断，等待逻辑会自动改走语音结束检测。
+      on(speechButton, "click", () => { if (!speakEnabled) cancelPerspectiveAutoplay(); });
+    }
+
+    // ── 答主头像套图（插画型，默认）────────────────────────────────────────────
+    // 顶层 /assets/expert-avatars/manifest.json 用 mode 字段切换：
+    //   mode === "illustration" → 读 illustrated/manifest.json，按答主名稳定哈希在 default 套
+    //                            的变体里选一张，按钮内放 <img> 铺满圆、隐藏首字 span，不叠字；
+    //   顶层 manifest 缺失 / mode 非 illustration / 插画 manifest 缺失或非法 / 单张 img 失败
+    //                            → 一律回退现有首字纯色圆（data-lens 底色），不报错、不弄没头像列。
+    // 两个 manifest 都异步、各只请求一次；同一轮多次渲染 / 切换重渲染复用同一 promise，不重复请求。
+    let expertModeManifest = null;
+    let expertModePromise = null;
+    let expertIllustratedManifest = null;
+    let expertIllustratedPromise = null;
+
+    // 同一答主名在任意轮次 / 重渲染都稳定选到同一变体（FNV-1a 32bit，纯函数、无随机）
+    function perspectiveHashIndex(text, mod) {
+      const s = String(text || "");
+      let h = 2166136261 >>> 0;
+      for (let i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return mod > 0 ? (h >>> 0) % mod : 0;
+    }
+
+    function expertAvatarActiveSet(manifest) {
+      if (!manifest || !Array.isArray(manifest.sets) || !manifest.sets.length) return null;
+      let set = manifest.sets.find(item => item && item.id === manifest.default);
+      if (!set) set = manifest.sets[0];
+      if (!set || !Array.isArray(set.variants) || !set.variants.length) return null;
+      return set;
+    }
+
+    // 插画变体 img 是相对 illustrated/ 目录的路径；绝对地址（http/根路径/data:）原样使用
+    function expertIllustratedSrc(img) {
+      const value = String(img || "").trim();
+      if (!value) return "";
+      if (/^(https?:)?\/\//i.test(value) || value.charAt(0) === "/" || value.startsWith("data:")) return value;
+      return "/assets/expert-avatars/illustrated/" + value.replace(/^\.\//, "");
+    }
+
+    // 按 data-id 从当前答主列表反查作者名（不往 DOM 写 data-* 契约外属性）；查不到再退回 id
+    function perspectiveAuthorFor(btn) {
+      const id = btn && btn.getAttribute ? btn.getAttribute("data-id") : "";
+      const item = (Array.isArray(activePerspectives) ? activePerspectives : [])
+        .find(row => row && String(row.id) === String(id));
+      return String((item && (item.author || item.id)) || id || "");
+    }
+
+    function expertAvatarImgs(btn) {
+      return typeof btn.querySelectorAll === "function"
+        ? Array.from(btn.querySelectorAll("img.perspective-avatar-img"))
+        : [];
+    }
+
+    // 把某枚按钮恢复成首字纯色圆：移除插画 img、重新显示首字 span
+    function resetPerspectiveAvatarToInitial(btn) {
+      if (!btn) return;
+      for (const img of expertAvatarImgs(btn)) {
+        if (img.parentNode) img.parentNode.removeChild(img);
+      }
+      const initial = btn.querySelector(".perspective-avatar-initial");
+      if (initial) {
+        initial.hidden = false;
+        initial.style.display = "";
+      }
+    }
+
+    // 给当前头像列应用插画；逐枚处理，单张失败只回退该枚，不影响其它头像
+    function applyIllustratedAvatars(box) {
+      const set = expertAvatarActiveSet(expertIllustratedManifest);
+      if (!set || !box || typeof box.querySelectorAll !== "function") return false;
+      const variants = set.variants;
+      const buttons = box.querySelectorAll("button.perspective-avatar");
+      for (const btn of buttons) {
+        const author = perspectiveAuthorFor(btn);
+        const variant = variants[perspectiveHashIndex(author, variants.length)];
+        const src = variant && variant.img ? expertIllustratedSrc(variant.img) : "";
+        if (!src) { resetPerspectiveAvatarToInitial(btn); continue; }
+        const existing = expertAvatarImgs(btn)[0];
+        if (existing && existing.getAttribute("src") === src) continue;
+        if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+        const img = document.createElement("img");
+        img.className = "perspective-avatar-img";
+        img.alt = "";
+        img.draggable = false;
+        // 容器/按钮尺寸由 CSS 线固定为 32px；这里内联保证插画 cover 铺满圆，不改 CSS 选择器与尺寸
+        img.style.position = "absolute";
+        img.style.inset = "0";
+        img.style.width = "100%";
+        img.style.height = "100%";
+        img.style.objectFit = "cover";
+        img.style.borderRadius = "50%";
+        img.style.display = "block";
+        // 图片加载失败：这一枚回退首字圆（onerror 不重试，避免循环）
+        img.addEventListener("error", () => resetPerspectiveAvatarToInitial(btn));
+        img.src = src;
+        const initial = btn.querySelector(".perspective-avatar-initial");
+        if (initial) {
+          initial.hidden = true;
+          initial.style.display = "none";
+        }
+        btn.append(img);
+      }
+      return true;
+    }
+
+    function loadExpertModeManifest() {
+      if (expertModePromise) return expertModePromise;
+      if (typeof fetch !== "function") return Promise.resolve(null);
+      try {
+        expertModePromise = fetch("/assets/expert-avatars/manifest.json", {cache: "no-store"})
+          .then(res => {
+            if (!res || !res.ok) throw new Error("expert avatar mode manifest unavailable");
+            return res.json();
+          })
+          .then(data => { expertModeManifest = data || null; return expertModeManifest; })
+          .catch(() => { expertModeManifest = null; return null; });
+      } catch {
+        // 某些测试沙箱的 fetch 桩可能同步抛错：按「无 manifest」静默回退，绝不冒泡
+        expertModePromise = Promise.resolve(null);
+        expertModeManifest = null;
+      }
+      return expertModePromise;
+    }
+
+    function loadExpertIllustratedManifest() {
+      if (expertIllustratedPromise) return expertIllustratedPromise;
+      if (typeof fetch !== "function") return Promise.resolve(null);
+      try {
+        expertIllustratedPromise = fetch("/assets/expert-avatars/illustrated/manifest.json", {cache: "no-store"})
+          .then(res => {
+            if (!res || !res.ok) throw new Error("illustrated avatar manifest unavailable");
+            return res.json();
+          })
+          .then(data => {
+            expertIllustratedManifest = expertAvatarActiveSet(data) ? data : null;
+            return expertIllustratedManifest;
+          })
+          .catch(() => { expertIllustratedManifest = null; return null; });
+      } catch {
+        expertIllustratedPromise = Promise.resolve(null);
+        expertIllustratedManifest = null;
+      }
+      return expertIllustratedPromise;
+    }
+
+    // 非阻塞入口：首帧纯色圆已由 renderPerspectives 同步建好；manifest 到了再异步切插画
+    function ensureExpertAvatars(box) {
+      if (!box) return;
+      if (expertModeManifest && expertModeManifest.mode === "illustration" && expertIllustratedManifest) {
+        applyIllustratedAvatars(box);
+        return;
+      }
+      loadExpertModeManifest().then(modeManifest => {
+        if (!modeManifest || modeManifest.mode !== "illustration") return; // 非插画模式：保持首字纯色圆
+        return loadExpertIllustratedManifest().then(() => applyIllustratedAvatars(box));
+      }).catch(() => { /* 任何失败都静默回退纯色圆 */ });
+    }
+
+    // ── 2026-12-14 标题条第一行：当前答主蓝色名字链接（与头像列 data-active 同源）────────────
+    // 当前高亮答主：只认 active=true 的那枚（与头像金环同一来源）；没有高亮就不显示名字。
+    function activePerspectiveItem() {
+      const list = Array.isArray(activePerspectives) ? activePerspectives : [];
+      return list.find(item => item && item.active) || null;
+    }
+
+    // 名字链接目标：后端目前只下发 author + 文章 url（无 author_url），用知乎用户搜索兜底；
+    // 以后若 perspective 带 author_url（知乎主页），优先用它，仍走 safeSourceUrl 白名单校验。
+    function perspectiveAuthorHomeUrl(item) {
+      if (!item) return "";
+      if (item.author_url) {
+        const safe = safeSourceUrl(item.author_url);
+        if (safe) return safe;
+      }
+      const author = String(item.author || "").trim();
+      return author ? "https://www.zhihu.com/search?type=people&q=" + encodeURIComponent(author) : "";
+    }
+
+    // 名字后的小外链图标（14–16px，currentColor 跟随蓝字）。
+    function buildPerspectiveAuthorIcon() {
+      const icon = document.createElement("span");
+      icon.className = "perspective-author-icon";
+      icon.setAttribute("aria-hidden", "true");
+      icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
+      return icon;
+    }
+
+    // 同步第一行名字标签：非空 author 才显示（蓝字 + 名字 + 图标 + 新标签主页链接）；
+    // 空 author 整枚隐藏、清空、不可点。切答主 / 自动播放的每次 renderPerspectives 都会刷新。
+    function syncPerspectiveAuthorLabel() {
+      const label = el("perspective-author-label");
+      if (!label || typeof label.setAttribute !== "function") return;
+      const item = activePerspectiveItem();
+      const author = item && item.author ? String(item.author).trim() : "";
+      if (!author) {
+        if (typeof label.replaceChildren === "function") label.replaceChildren();
+        else label.textContent = "";
+        label.removeAttribute("href");
+        label.removeAttribute("target");
+        label.removeAttribute("rel");
+        label.hidden = true;
+        return;
+      }
+      label.hidden = false;
+      label.setAttribute("href", perspectiveAuthorHomeUrl(item));
+      label.setAttribute("target", "_blank");
+      label.setAttribute("rel", "noopener noreferrer");
+      if (typeof label.replaceChildren === "function") label.replaceChildren();
+      else label.textContent = "";
+      const name = document.createElement("span");
+      name.className = "perspective-author-name";
+      name.textContent = author;
+      label.append(name);
+      label.append(buildPerspectiveAuthorIcon());
     }
 
     function renderPerspectives(items) {
       activePerspectives = Array.isArray(items) ? items : [];
+      // 2026-12-14 第一行答主名标签：放在 <2 位早返回之前，保证任何时序都与 data-active 同步。
+      syncPerspectiveAuthorLabel();
+      // 底部来源行（已收拢时）跟着当前答主重画：名字与原文链接都要换。
+      refreshChainSummaryRow();
       const wrap = el("perspectives-wrap");
-      const list = el("perspectives-list");
-      if (!wrap || !list) return;
-      let thumb = list.querySelector(".perspective-thumb");
-      if (!thumb) {
-        thumb = document.createElement("span");
-        thumb.className = "perspective-thumb";
-        thumb.setAttribute("aria-hidden", "true");
-        list.append(thumb);
+      // 契约容器 #perspective-avatars（DOM/CSS 线落地后由 HTML 提供）；
+      // 落地前的过渡期：在旧 #perspectives-wrap 里补一个同 id 容器，JS 可独立验证。
+      let box = el("perspective-avatars");
+      if (!box && wrap) {
+        box = document.createElement("div");
+        box.id = "perspective-avatars";
+        wrap.append(box);
       }
-      for (const card of list.querySelectorAll(".perspective-card")) card.remove();
+      if (!box) return;
+      // 旧标题 / 旧文字卡容器在过渡期一并藏掉（HTML 落地后这些节点本就不存在）
+      if (wrap) {
+        const head = wrap.querySelector(".perspectives-head");
+        if (head) head.hidden = true;
+        const oldList = el("perspectives-list");
+        if (oldList) oldList.hidden = true;
+      }
+      box.replaceChildren();
+      const sig = perspectiveSignature(activePerspectives);
+      // 只有「新一轮答案」（点选时钟换代且不在切换中）才启动自动播放；
+      // switchPerspective 自己的 pending / 成功 / 收尾重渲染签名不变，不会重启序列。
+      const isNewAnswer = !switchingPerspective && sig !== lastPerspectiveSig;
+      lastPerspectiveSig = sig;
       if (activePerspectives.length < 2) {
-        wrap.hidden = true;
+        if (wrap) wrap.hidden = true;
+        box.hidden = true;
+        if (isNewAnswer) cancelPerspectiveAutoplay();
         return;
       }
-      wrap.hidden = false;
+      if (wrap) wrap.hidden = false;
+      box.hidden = false;
+      installPerspectiveAutoCancels();
       for (const item of activePerspectives) {
-        const card = document.createElement("button");
-        card.type = "button";
-        card.className = "perspective-card";
-        card.setAttribute("data-lens", item.lens || "principle");
-        card.setAttribute("data-active", String(!!item.active));
-        card.setAttribute("data-pending", String(!!pendingPerspectiveId && item.id === pendingPerspectiveId));
-        card.disabled = switchingPerspective;
-        const top = document.createElement("span");
-        top.className = "perspective-top";
-        const lensEl = document.createElement("span");
-        lensEl.className = "perspective-lens";
-        const dot = document.createElement("i");
-        lensEl.append(dot, item.lens_label || "行家拆解");
-        top.append(lensEl);
-        // 视角名自己占一行、完整显示不换行；答主另起一行放在它下面，正文省略（鼠标停上去还能看到）
-        const authorEl = document.createElement("span");
-        authorEl.className = "perspective-author";
-        authorEl.textContent = item.author ? ("@" + item.author) : "";
-        card.append(top, authorEl);
-        card.title = item.title || item.excerpt || "";
-        card.addEventListener("click", () => {
+        const avatar = document.createElement("button");
+        avatar.type = "button";
+        avatar.className = "perspective-avatar";
+        avatar.setAttribute("data-id", String(item.id || ""));
+        avatar.setAttribute("data-lens", item.lens || "principle");
+        avatar.setAttribute("data-kind", item.kind || "science");
+        avatar.setAttribute("data-active", String(!!item.active));
+        avatar.setAttribute("data-pending", String(!!pendingPerspectiveId && item.id === pendingPerspectiveId));
+        avatar.disabled = switchingPerspective;
+        const initial = document.createElement("span");
+        initial.className = "perspective-avatar-initial";
+        initial.textContent = perspectiveInitial(item.author);
+        avatar.append(initial);
+        const label = perspectiveLabel(item);
+        avatar.title = label;
+        avatar.setAttribute("aria-label", label);
+        avatar.addEventListener("click", () => {
+          // 手动点头像：立刻取消自动播放，再走原有切换（当前位不重复切）
+          cancelPerspectiveAutoplay();
           if (!item.active && !switchingPerspective) switchPerspective(item.id);
         });
-        list.append(card);
+        box.append(avatar);
       }
-      syncPerspectiveThumb(list);
+      if (isNewAnswer) startPerspectiveAutoplay(activePerspectives);
+      // 套图异步接线：首帧先保持首字纯色圆，manifest 到了再切插画；失败静默回退（不阻塞、不报错）
+      ensureExpertAvatars(box);
     }
 
     async function switchPerspective(perspectiveId) {
@@ -4064,7 +5175,6 @@
         if (!clock.current(stamp)) return;
         const displayBody = cleanDisplayText(data.text || "", data);
         responseText = displayBody;
-        lastExploreMode = data.mode || lastExploreMode;
         const modeLabel = data.mode === "story" ? "知乎 · 亲历故事" : "知乎 · 知识发现";
         showNote(modeLabel, data.detail || currentLabel || "这个细节", displayBody);
         if (responseText.trim()) buildReply(responseText);
@@ -4080,9 +5190,14 @@
         triggerHop();
         play3d("happy");
         setWhisper(source?.author ? ("现在由 @" + source.author + " 的视角接着讲～") : "换了个新视角！", 2600);
-        if (speakEnabled && responseText) speak();
+        // 旧代码这里调用了不存在的 speak()：开声音时会抛 ReferenceError 并误弹失败 toast。
+        // 与主答案路径（present 末尾）一致，走 read(spokenReply())；随后挂自动播放的「等这一段读完」。
+        if (speakEnabled && responseText) read(spokenReply());
+        armPerspectiveAutoplay();
       } catch (error) {
         if (clock.current(stamp)) {
+          // 切换失败：toast 提示的同时取消自动播放，别在失败后继续自动切下一位
+          cancelPerspectiveAutoplay();
           // 把服务端真正的理由说出来（409 这一轮已经更新 / 404 没这个视角 / 422 这位答主没有可读依据），
           // 免得一律弹「再点一次」——点了还是同样的失败
           const reason = error && error.status && typeof error.message === "string" ? error.message.trim() : "";
@@ -4155,6 +5270,7 @@
           if (event && typeof event.stopPropagation === "function") event.stopPropagation();
           visitedHotspots.add(spot.id);
           renderHotspots();
+          chatUserAction("point", spot.label || spot.teaser || "这里");
           explore({x: spot.x, y: spot.y});
         });
         box.append(btn);
@@ -4254,20 +5370,59 @@
     // 跑马灯（刘看山卡下面那条选项、发现轨迹那条）：真按钮后面接一组克隆，轨道平移一半宽度正好接回起点；
     // 克隆不带 id、点了转给对应的真按钮，所以滚动中点到的任何一个都照常生效。
     let tickerSyncing = false;
+    // 量宽：known=false 表示此刻容器没有布局盒（.dock-above 还 display:none、岛没展开、
+    // 主页 .explore-root 作用域样式刚注入尚未布局、或内容还没排出来）。这种时候不能武断按「放不下」
+    // 处理——否则放得下的行也会被接一份克隆、data-fit=false 开始滚，偶现同一颗标签（如「找宝藏点」）两份。
+    function tickerMeasure(view, set) {
+      const width = view.clientWidth || 0;
+      const content = set.scrollWidth || 0;
+      if (width <= 0 || content <= 0) return {known: false, width, content};
+      return {known: true, width, content, fits: content <= width};
+    }
+    // 量不到时安排「下一帧再量」兜底：主路径是 ResizeObserver（容器从 display:none 恢复时会触发），
+    // 这里覆盖 RO 缺失 / 不触发的环境。每个 view 只保留一条待执行重试，最多约 12 帧，避免隐藏时无限空转；
+    // 之后的显形 / 增删仍由 ResizeObserver 与 MutationObserver 负责补量。
+    function tickerRetry(view, track, set, fit) {
+      const token = view.__tickerRetry || (view.__tickerRetry = {timer: 0, tries: 0});
+      if (token.timer) return;
+      token.tries += 1;
+      if (token.tries > 12) return;
+      token.timer = requestFrame(() => {
+        token.timer = 0;
+        if (tickerSyncing) { tickerRetry(view, track, set, fit); return; }
+        if (tickerMeasure(view, set).known) {
+          token.tries = 0;
+          syncTicker(view, track, set, fit);
+        } else {
+          tickerRetry(view, track, set, fit);
+        }
+      });
+    }
     function syncTicker(view, track, set, fit) {
       if (!view || !track || !set) return;
       tickerSyncing = true;
       try {
+        // 每次先清掉旧克隆：同一轨道至多保留一份克隆，杜绝叠加出两份「找宝藏点」
         for (const ghost of track.querySelectorAll('[data-ghost="true"]')) ghost.remove();
         const originals = [...set.querySelectorAll("button")];
         const shown = [...set.children].filter(node => !node.closest("[hidden]") && node.textContent.trim());
         view.classList.toggle("is-empty", !shown.length);
-        if (!shown.length) return;
-        // 铺得下就不滚：这一行放得下全部真按钮时不接克隆、不滚动，直接静态平铺（量不到宽度就先按要滚处理，等露出来再量）
+        if (!shown.length) {
+          // 没有可见项：撤掉上一轮的 data-fit，别让旧的 true/false 残留到下一次显示
+          view.removeAttribute("data-fit");
+          return;
+        }
+        // 铺得下就不滚：这一行放得下全部真按钮时不接克隆、不滚动、左端不淡出；
+        // 量不到宽度时不写死 true/false、也不接克隆，等 RO / 下一帧补量（见 tickerRetry）。
         if (fit) {
-          const fits = view.clientWidth > 0 && set.scrollWidth <= view.clientWidth;
-          view.setAttribute("data-fit", fits ? "true" : "false");
-          if (fits) return;
+          const m = tickerMeasure(view, set);
+          if (!m.known) {
+            view.removeAttribute("data-fit");
+            tickerRetry(view, track, set, fit);
+            return;
+          }
+          view.setAttribute("data-fit", m.fits ? "true" : "false");
+          if (m.fits) return;
         }
         const ghost = set.cloneNode(true);
         ghost.dataset.ghost = "true";
@@ -4302,15 +5457,19 @@
         });
         if (live) syncTicker(view, track, set, fit);
       }).observe(view, {childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "disabled", "data-active"]});
-      // 放得下 / 放不下会随宽度变（岛收起展开、屏幕转方向）：宽度真变了才重量一次，免得动画被反复重置
+      // 放得下 / 放不下会随宽度变（岛收起展开、屏幕转方向、右侧轨迹芯片增减）：
+      // 同时盯容器 view（可用宽度）和真集合 set（内容宽度），签名变了才重量，免得动画被反复重置。
       if (fit && typeof ResizeObserver === "function") {
-        let lastWidth = -1;
-        new ResizeObserver(() => {
-          const width = view.clientWidth;
-          if (width === lastWidth) return;
-          lastWidth = width;
+        let lastSig = "";
+        const remeasure = () => {
+          const sig = view.clientWidth + "x" + set.scrollWidth;
+          if (sig === lastSig) return;
+          lastSig = sig;
           syncTicker(view, track, set, fit);
-        }).observe(view);
+        };
+        const ro = new ResizeObserver(remeasure);
+        ro.observe(view);
+        ro.observe(set);
       }
     }
     (function watchTickers() {
@@ -4865,6 +6024,39 @@
     });
     const initialMemory = readStoredMemory();
     if (initialMemory) renderMemory(initialMemory);
+    if (typeof window.addEventListener === "function") {
+      window.addEventListener("pointatlas:memory-updated", ev => {
+        const detail = ev?.detail || {};
+        if (detail.reset) {
+          memoryEpoch += 1;
+          memoryWelcome = "";
+          renderMemory({ long_term: [], persona: {}, treasure_history: [], active_quest: null });
+          syncMemoryToServer({ reset: true });
+          return;
+        }
+        const latest = detail.memory || readStoredMemory();
+        if (latest) {
+          renderMemory(latest);
+          const payload = buildMemorySyncPayload(latest);
+          if (payload) {
+            sessionToken().then(token => post("/memory", { body: payload, token })).then(res => {
+              if (typeof res?.welcome === "string") memoryWelcome = res.welcome;
+            }).catch(() => {});
+          }
+        }
+      });
+      window.addEventListener("pointatlas:quest-changed", ev => {
+        const quest = ev?.detail?.quest || null;
+        const body = quest ? { active_quest: quest } : { clear_active_quest: true };
+        sessionToken().then(token => post("/memory", { body, token })).then(res => {
+          if (res?.memory) {
+            renderMemory(res.memory);
+            writeStoredMemory(res.memory, { silent: true });
+          }
+          if (typeof res?.welcome === "string") memoryWelcome = res.welcome;
+        }).catch(() => {});
+      });
+    }
     atlasItems = readAtlas();
     renderAtlas();
     loadHotInspirations();

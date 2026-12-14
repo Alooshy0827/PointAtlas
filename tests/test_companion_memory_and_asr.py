@@ -12,6 +12,7 @@ from PIL import Image
 from backend.agents.companion_memory import CompanionMemory
 from backend.agents.guide_dialogue import build_followups, build_guidance
 from backend.agents.source_match import match_source
+from backend.agents.treasure_map import TREASURES
 from backend.explore_asr import MAX_ASR_BYTES, detect_audio_mime, transcribe_bailian_asr
 from backend.explore_web import create_app
 
@@ -124,6 +125,140 @@ class CompanionMemoryTests(unittest.TestCase):
         self.assertEqual(len(build_followups("story", "车票", persona=story_mem.persona)), 1)
         guide_quiet = build_guidance(status="ok", mode="story", label="车票", persona=story_mem.persona)
         self.assertIn("慢慢", guide_quiet)
+
+    def test_recent_bias_adapts_after_old_scores_saturate_and_round_trips(self):
+        mem = CompanionMemory()
+        mem.load_client_state({"persona": {"science_score": 999}})
+        for _ in range(10):
+            mem.record_turn(detail="齿轮", question="为什么会转动？")
+        for _ in range(5):
+            mem.record_turn(detail="斗拱", question="它以前有什么故事？")
+        self.assertEqual(mem.persona.content_style, "story")
+        self.assertEqual(mem.persona.science_score, 999)
+        self.assertEqual(mem.persona.story_score, 10)
+        state = mem.to_public_dict()
+        self.assertEqual(state["interest_profile"]["top_interest"], "古建人文")
+        self.assertEqual(state["persona"]["recent_bias"], "story")
+        restored = CompanionMemory()
+        restored.load_client_state(state)
+        self.assertEqual(restored.persona.to_dict(), state["persona"])
+        restored.persona.apply_overrides(override_style="science")
+        self.assertEqual(restored.persona.content_style, "science")
+        self.assertEqual(restored.persona.recent_bias, "story")
+
+    def test_archive_keeps_concrete_questions_and_recalls_by_entity_or_domain(self):
+        mem = CompanionMemory()
+        for q in ("为什么？", "然后呢", "再多讲一点吧", "它有什么用？", "荷叶为什么不沾水？", "荷叶为什么不沾水"):
+            mem.record_turn(detail="荷叶", question=q, scene_terms=["池塘"])
+        photo = mem.archive_current_photo()
+        self.assertEqual(photo["curiosity_questions"], ["荷叶为什么不沾水"])
+        self.assertEqual(photo["domains"], ["plant-mechanisms"])
+        self.assertNotIn("然后", photo["summary"])
+        mem.record_turn(detail="圆形井盖", mode="science")
+        mem.archive_current_photo()
+        self.assertIn("荷叶", mem.recall_relevant("银杏叶")[0]["hint"])
+        self.assertIn("荷叶", mem.recall_relevant(question="荷叶上的水珠呢？")[0]["hint"])
+        self.assertIn("井盖", mem.recall_relevant(scene_terms=["井盖"])[0]["hint"])
+        self.assertFalse(mem.recall_relevant("铅笔", "为什么？"))
+        self.assertIn("荷叶", mem.build_photo_context("荷叶"))
+        mem.record_treasure_found(TREASURES[14])
+        self.assertEqual(mem.recall_relevant("蜘蛛网")[0]["kind"], "treasure")
+        self.assertIn("蜘蛛网", mem.welcome_for_new_photo())
+        for i in range(6):
+            mem.record_turn(detail="蜘蛛网", question="它怎么抓到虫子？" * 7,
+                            text=f"最新回答{i}" * 30, guide=f"最新反问{i}" * 12)
+        context = mem.build_photo_context("蜘蛛网")
+        self.assertLessEqual(len(context), 520)
+        self.assertIn("最新回答5", context[:240])
+        self.assertIn("最新反问5", context[:240])
+        self.assertIn("寻宝时找到过", context)
+        self.assertEqual(context.count("往日联想"), 1)
+
+    def test_same_pronoun_on_two_objects_produces_distinct_quests(self):
+        mem = CompanionMemory()
+        for detail in ("松果", "银杏叶"):
+            mem.record_turn(detail=detail, question="它是怎么长出来的？")
+        row = mem.archive_current_photo()
+        self.assertEqual(row["curiosity_questions"], ["松果是怎么长出来的？", "银杏叶是怎么长出来的？"])
+        self.assertEqual(row["questions"], ["它是怎么长出来的？"])
+
+    def test_bigrams_and_recency_break_recall_ties_without_question_noise(self):
+        mem = CompanionMemory()
+        for label in ("蓝色玻璃", "玻璃杯"):
+            mem.record_turn(detail=label, question="为什么？")
+            mem.archive_current_photo()
+        self.assertEqual(mem.recall_relevant("玻璃瓶", limit=2)[0]["items"], ["玻璃杯"])
+        self.assertEqual(mem.recall_relevant("蓝色玻璃")[0]["items"], ["蓝色玻璃"])
+
+    def test_memory_full_input_screening_on_each_path(self):
+        for tail in ("我叫小明", "电话：１２３４ ５６７８", "恐怖", "赌\u200b博"):
+            mem = CompanionMemory()
+            unsafe = "荷叶" * 90 + tail
+            valid = dict(TREASURES[0], aliases=[unsafe, "井盖"], zhihu_author=unsafe, thumb=unsafe)
+            invalid = dict(valid, target=unsafe)
+            mem.record_turn(detail=unsafe, question=unsafe, text=unsafe, guide=unsafe, scene_terms=[unsafe])
+            self.assertEqual(mem.photo_turns, [])
+            self.assertFalse(mem.record_treasure_found(invalid)["added"])
+            mem.load_client_state({
+                "long_term": [{"summary": "观察荷叶", "items": [unsafe], "scene": unsafe,
+                               "questions": [unsafe], "curiosity_questions": [unsafe]},
+                              {"summary": unsafe}],
+                "treasure_history": [invalid, valid, valid, dict(valid, id="13812345678")],
+                "active_quest": valid, "persona": {"found_ids": [unsafe, "13812345678", []]},
+            })
+            row, = mem.long_term
+            self.assertEqual([row[k] for k in ("items", "scene", "questions", "curiosity_questions")],
+                             [[], "", [], []])
+            self.assertEqual(mem.active_quest["aliases"], ["井盖"])
+            self.assertEqual(len(mem.treasure_history), 1)
+            self.assertEqual(mem.persona.found_ids, [valid["id"]])
+            self.assertNotIn("荷叶荷叶", json.dumps(mem.to_public_dict(), ensure_ascii=False))
+            self.assertFalse(mem.record_treasure_found({"id": [], "target": "荷叶"})["added"])
+
+    def test_first_find_only_even_after_eviction_and_reload(self):
+        mem = CompanionMemory()
+        for i in range(5):
+            mem.record_turn(detail="铅笔")
+        mem.set_active_quest(TREASURES[1])
+        self.assertIn("盲道地砖", mem.welcome_for_new_photo())
+        for idx, item in enumerate(TREASURES):
+            effect = mem.record_treasure_found(item)
+            self.assertTrue(effect["added"])
+            self.assertEqual(effect["style"], "science" if idx // 4 in (0, 2) else "story")
+            if idx == 0:
+                self.assertIsNotNone(mem.active_quest)
+        self.assertIsNone(mem.active_quest)
+        self.assertEqual(len(mem.treasure_history), 12)
+        self.assertEqual(mem.persona.treasures_found, 16)
+        self.assertEqual((mem.persona.science_score, mem.persona.story_score), (8, 8))
+        self.assertEqual((mem.persona.total_turns, mem.persona.tap_turns, mem.persona.followup_turns), (5, 5, 0))
+        self.assertEqual(mem.persona.prompt_pace, "quiet")
+        other = CompanionMemory()
+        other.load_client_state(mem.to_public_dict())
+        other.set_active_quest(TREASURES[0])
+        self.assertFalse(other.record_treasure_found(TREASURES[0])["added"])
+        self.assertIsNone(other.active_quest)
+        self.assertEqual(other.persona.science_score, 8)
+        self.assertIsNone(other.recommend_next_treasure(TREASURES))
+
+    def test_recommendation_uses_aliases_progress_style_and_level(self):
+        mem = CompanionMemory()
+        pick = mem.recommend_next_treasure
+        self.assertEqual(pick(TREASURES)["item"]["difficulty"], 1)
+        self.assertEqual(pick(TREASURES, atlas=[{"label": "导盲砖"}])["item"]["id"], TREASURES[1]["id"])
+        mem.persona.apply_overrides(override_style="story", override_pace="active")
+        self.assertEqual(pick(TREASURES)["item"]["route_id"], "old-eaves")
+        progress = {t["id"]: {} for t in TREASURES[:3]}
+        self.assertIn("宝箱", pick(TREASURES, progress)["reason"])
+        mem.record_turn(detail="叶片", question="莲叶为什么不沾水？")
+        mem.archive_current_photo()
+        rec = pick(TREASURES, progress)
+        self.assertEqual(rec["item"]["target"], "荷叶")
+        self.assertIn("莲叶", rec["reason"])
+        self.assertNotIn("知乎", rec["reason"])
+        self.assertEqual(rec, pick(TREASURES, progress))
+        mem.record_treasure_found(rec["item"])
+        self.assertNotEqual(pick(TREASURES)["item"], rec["item"])
 
     def test_match_source_respects_preferred_kind_without_breaking_grounding(self):
         items = [
@@ -293,6 +428,105 @@ class QwenAsrAndMemoryWebTests(unittest.IsolatedAsyncioTestCase):
         session = self.app.state.sessions.lookup(self.auth["Authorization"])
         self.assertIsNone(session.asr_task)
         self.assertFalse(self.app.state.remote_asr.locked())
+
+    async def test_quest_sync_tap_alias_no_auto_credit_and_idempotent_completion(self):
+        path = "/api/explore/memory"
+        quest = dict(TREASURES[0])
+        payload = {"active_quest": quest, "long_term": [
+            {"summary": "一起观察了井盖。", "items": ["井盖"], "questions": ["井盖为什么是圆的？"]}]}
+        state = (await self.client.post(path, headers=self.auth, json=payload)).json()
+        self.assertIn(quest["target"], state["welcome"])
+        self.assertNotIn("知乎", state["welcome"])
+        self.assertNotIn("treasure_effect", state)
+        self.assertEqual((await self.client.post(path, headers=self.auth,
+                                                 json={"interest_profile": {}})).status_code, 422)
+        await self.client.post("/api/explore/image", headers=self.auth, data={"version": "1"},
+                               files={"file": ("img.png", make_png(), "image/png")})
+        explanation = {"status": "fallback", "narration": "third_party_ai", "text": "先看看它的形状。",
+                       "kind": "science", "source": None}
+        details = [{"status": "recognized", "label": label, "object": ""} for label in ("圆形", "铸铁井盖")]
+        with patch("backend.explore_routes.inspect_detail", side_effect=details), patch(
+                "backend.explore_routes.explain_detail", return_value=explanation) as explain:
+            for n in (1, 2):
+                response = await self.client.post("/api/explore/point", headers=self.auth, json={
+                    "version": 1, "selection": n, "x": .2*n, "y": .5, "request_id": str(n), "interaction": "direct",
+                })
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(bool(response.json().get("quest_matched")), n == 2)
+            self.assertIn("往日联想", explain.await_args.args[0]["photo_context"])
+            self.assertEqual(explain.await_count, 2)
+        after = (await self.client.get(path, headers=self.auth)).json()["memory"]
+        self.assertEqual(after["treasure_history"], [])
+        for first in (True, False):
+            body = (await self.client.post(path, headers=self.auth, json={"treasure_event": quest})).json()
+            self.assertEqual(body["treasure_effect"]["added"], first)
+            self.assertIsNone(body["memory"]["active_quest"])
+            self.assertEqual(body["memory"]["persona"]["treasures_found"], 1)
+            self.assertEqual(body["memory"]["persona"]["science_score"], after["persona"]["science_score"] + 1)
+        self.assertEqual((await self.client.get(path, headers=self.auth)).json()["memory"], body["memory"])
+
+    async def test_first_tap_recall_stays_out_of_narration_and_search(self):
+        await self.client.post("/api/explore/memory", headers=self.auth, json={"treasure_history": [TREASURES[0]]})
+        await self.client.post("/api/explore/image", headers=self.auth, data={"version": "1"},
+                               files={"file": ("img.png", make_png(), "image/png")})
+        explanation = {"status": "fallback", "narration": "third_party_ai", "text": "先看看它的形状。",
+                       "kind": "science", "source": None, "query": "井盖"}
+        with patch("backend.explore_routes.inspect_detail", return_value={
+                "status": "recognized", "label": "井盖", "object": ""}), patch(
+                "backend.explore_routes.explain_detail", return_value=explanation) as explain:
+            for n, question in enumerate(("", "它为什么是圆的？"), 1):
+                response = await self.client.post("/api/explore/point", headers=self.auth, json={
+                    "version": 1, "selection": n, "x": .3, "y": .5, "request_id": str(n),
+                    "question": question, "interaction": "direct",
+                })
+                answer = response.json()
+                self.assertEqual(answer["text"], explanation["text"])
+                self.assertEqual(answer["query"], "井盖")
+                self.assertEqual(answer["sources"], [])
+                self.assertEqual("寻宝时找到过" in answer["guide"], n == 1)
+                self.assertNotIn("quest_matched", answer)
+                self.assertIn("往日联想", explain.await_args.args[0]["photo_context"])
+            self.assertEqual(explain.await_count, 2)
+
+    async def test_quest_history_restore_clear_reset_and_session_isolation(self):
+        path = "/api/explore/memory"
+        async def sync(**values):
+            return (await self.client.post(path, headers=self.auth, json=values)).json()["memory"]
+        state = await sync(active_quest=TREASURES[0], treasure_history=[TREASURES[1]] * 2)
+        self.assertEqual(len(state["treasure_history"]), 1)
+        self.assertEqual(state["persona"]["science_score"], 0)
+        self.assertIsNone((await sync(clear_active_quest=True))["active_quest"])
+        isolated = (await self.client.post("/api/explore/session")).json()["token"]
+        other = await self.client.get(path, headers={"Authorization": "Bearer " + isolated})
+        self.assertFalse(other.json()["memory"]["treasure_history"])
+        reset = await sync(reset=True, treasure_event=TREASURES[0])
+        self.assertIsNone(reset["active_quest"])
+        self.assertEqual(reset["treasure_history"], [])
+        self.assertEqual(reset["persona"]["found_ids"], [])
+        self.assertEqual(reset["interest_profile"]["interest_domains"], {})
+
+    async def test_full_extended_snapshot_round_trip_and_upload_bound(self):
+        mem = CompanionMemory()
+        for i in range(6):
+            for j in range(5):
+                mem.record_turn(detail=chr(0x4e00+i) + chr(0x4e00+j) + "星" * 22,
+                                question="为什么" + chr(0x4e00+j) + "叶" * 76, scene_terms=["公园" * 8])
+            mem.archive_current_photo()
+        for item in TREASURES[:12]:
+            mem.record_treasure_found(item)
+        mem.set_active_quest(TREASURES[12])
+        snapshot = mem.to_public_dict()
+        payload = {k: snapshot[k] for k in ("long_term", "persona", "active_quest", "treasure_history")}
+        payload["persona"]["found_ids"].extend(f"custom-{i}" for i in range(48))
+        self.assertGreater(len(json.dumps(payload, ensure_ascii=False).encode()), 16 * 1024)
+        path = "/api/explore/memory"
+        response = await self.client.post(path, headers=self.auth, json=payload)
+        self.assertEqual(response.status_code, 200)
+        restored = response.json()["memory"]
+        for key in ("long_term", "treasure_history", "active_quest"):
+            self.assertEqual(restored[key], snapshot[key])
+        oversized = await self.client.post(path, headers=self.auth, json={"persona": {"x": "a" * 100000}})
+        self.assertEqual(oversized.status_code, 413)
 
     async def test_memory_sync_tolerates_old_malformed_fields_and_full_utf8_payload(self):
         malformed = await self.client.post(

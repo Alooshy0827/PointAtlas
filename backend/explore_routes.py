@@ -110,6 +110,10 @@ class MemorySync(BaseModel):
     override_style: Literal["auto", "science", "story", "balanced"] | None = None
     override_pace: Literal["auto", "active", "gentle", "quiet"] | None = None
     reset: bool = False
+    treasure_history: list[dict] | None = None
+    active_quest: dict | None = None
+    clear_active_quest: bool = False
+    treasure_event: dict | None = None
 
 
 @dataclass
@@ -311,6 +315,7 @@ class Session:
     first_tellings: dict[tuple[str, str, str, str], dict] = field(default_factory=dict)
     memory: CompanionMemory = field(default_factory=CompanionMemory)
     memory_generation: int = 0
+    custom_sources: dict[tuple[str, str], str] = field(default_factory=dict, repr=False)
     workers: set[asyncio.Task] = field(default_factory=set, repr=False)
     local_slot: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(1), repr=False)
     scene_task: asyncio.Task | None = field(default=None, repr=False)
@@ -604,8 +609,9 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
             query_detail["live_capture"] = point.live_capture
             if point.emotion:
                 query_detail["emotion"] = point.emotion
-            if question:
-                photo_ctx = session.memory.build_photo_context(detail["label"])
+            if question or session.memory.long_term or session.memory.treasure_history:
+                photo_ctx = session.memory.build_photo_context(
+                    detail["label"], question, frame.native_cache.scene_terms or detail.get("scene_context", ""))
                 if photo_ctx:
                     query_detail["photo_context"] = photo_ctx
             explanation = await explain_detail(query_detail, question, on_progress=run.progress)
@@ -622,6 +628,7 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
             sources=[source] if matched else [], query=explanation.get("query", ""))
         if matched and explanation.get("zhihu_question"):
             result["zhihu_question"] = explanation["zhihu_question"]
+            result["zhihu_question_url"] = explanation.get("zhihu_question_url", "")
         if matched and explanation.get("perspectives"):
             active_id = explanation.get("active_perspective_id", "p0")
             result["perspectives"] = _public_perspectives(explanation["perspectives"], active_id)
@@ -681,6 +688,19 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
             live_capture=point.live_capture,
         )
     remember = run.memory_generation == session.memory_generation
+    if remember and status == "recognized" and not detail.get("private_text") and not question:
+        if session.memory.quest_matches(result["detail"]):
+            result["quest_matched"] = True
+        if (result["status"] == "ok" and not session.memory.photo_turns
+                and session.memory.persona.prompt_pace != "quiet"):
+            # Initial narrations are evidence-only. Put a brief greeting in the
+            # guide, never in the source, cached telling, or search query.
+            if result.get("quest_matched"):
+                guide = "和我们的寻宝目标对上了！" + guide
+            elif session.memory.treasure_history:
+                hits = session.memory.recall_relevant(result["detail"])
+                if hits and hits[0]["kind"] == "treasure" and hits[0]["matched_item"]:
+                    guide = f"我还记得寻宝时找到过的「{hits[0]['matched_item']}」。" + guide
     if result["status"] == "ok" and remember:
         session.memory.record_turn(
             detail=result["detail"], question=question, text=result["text"],
@@ -692,7 +712,7 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
         session.last_status = result["status"]
         session.last_question = (
             question if question and not contains_private_disclosure(question)
-            and check_text(question, stage="input").action == "pass" else ""
+            and check_text(question, stage="input", age=7).action == "pass" else ""
         )
     if guide:
         result["guide"] = guide
@@ -1040,19 +1060,38 @@ async def get_memory(session: Session = Depends(current_session)):
 
 @router.post("/memory")
 async def sync_memory(body: MemorySync, session: Session = Depends(current_session)):
+    effect = None
     if body.reset:
+        session.custom_sources.clear()
         session.memory_generation += 1
         session.memory.reset()
         session.first_tellings.clear()
         session.explanation = None
         session.last_status = session.last_question = ""
     else:
-        if body.long_term is not None or body.persona is not None:
-            session.memory.load_client_state({
-                **({"long_term": body.long_term} if body.long_term is not None else {}),
-                **({"persona": body.persona} if body.persona is not None else {}),
-            })
+        state = body.model_dump(include={"long_term", "persona", "treasure_history"}, exclude_none=True)
+        if state:
+            session.memory.load_client_state(state)
             if body.persona is not None:
+                session.first_tellings.clear()
+        if body.clear_active_quest:
+            session.memory.active_quest = None
+        elif body.active_quest is not None:
+            # A client-supplied author cannot establish attribution. Only trust a
+            # previously retrieved map entry with the same identity and target.
+            quest = body.active_quest
+            key = (quest.get("id"), quest.get("target"))
+            author = ""
+            if all(isinstance(value, str) for value in key):
+                author = session.custom_sources.get(key, "")
+                for item in (treasure_map._cache or {}).get("items", ()):
+                    if (item["id"], item["target"]) == key and item.get("zhihu_ready"):
+                        author = item.get("zhihu_author", "")
+                        break
+            session.memory.set_active_quest(quest, verified_author=author)
+        if body.treasure_event is not None:
+            effect = session.memory.record_treasure_found(body.treasure_event)
+            if effect["added"]:
                 session.first_tellings.clear()
         if body.override_style is not None or body.override_pace is not None:
             session.memory.persona.apply_overrides(
@@ -1060,10 +1099,10 @@ async def sync_memory(body: MemorySync, session: Session = Depends(current_sessi
                 override_pace=body.override_pace,
             )
             session.first_tellings.clear()
-    return {
-        "memory": session.memory.to_public_dict(),
-        "welcome": session.memory.welcome_for_new_photo(),
-    }
+    result = await get_memory(session)
+    if effect is not None:
+        result["treasure_effect"] = effect
+    return result
 
 
 @router.post("/stop")
@@ -1160,6 +1199,7 @@ async def switch_perspective(body: PerspectiveRequest, session: Session = Depend
     )
     if session.explanation.get("zhihu_question"):
         base["zhihu_question"] = session.explanation["zhihu_question"]
+        base["zhihu_question_url"] = session.explanation.get("zhihu_question_url", "")
     session.explanation = {
         **session.explanation,
         "kind": explanation["kind"],
@@ -1257,6 +1297,10 @@ async def discover_treasure(body: DiscoverTreasureRequest, session: Session = De
         item = await treasure_map.discover_custom_treasure(body.query, body.scene)
     except ValueError as exc:
         raise HTTPException(422, treasure_map.INPUT_HINT) from exc
+    if item.get("zhihu_ready") and item.get("zhihu_author"):
+        if len(session.custom_sources) >= 32:
+            session.custom_sources.pop(next(iter(session.custom_sources)))
+        session.custom_sources[item["id"], item["target"]] = item["zhihu_author"]
     return {"item": item, "bounty": item["bounty"]}
 
 

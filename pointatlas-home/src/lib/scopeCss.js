@@ -49,7 +49,7 @@ export function scopeCss(css, scope) {
     }
     const prelude = css.slice(i, open)
     const body = css.slice(open + 1, j - 1)
-    const head = prelude.trim()
+    const head = prelude.replace(/\/\*[\s\S]*?\*\//g, '').trim()
     if (ATOMIC_AT.test(head)) {
       out += `${prelude}{${body}}`
     } else if (NESTED_AT.test(head)) {

@@ -8,7 +8,7 @@ from ..explore_timing import timed
 from .content_safety import check_text
 from .object_detail import safe_instrument_pair, unsafe_lookup_text
 from .source_match import (
-    _context_terms, _detail_terms, _domain, _match_anchors, extract_zhihu_question, match_perspectives,
+    _context_terms, _detail_terms, _domain, _match_anchors, extract_zhihu_question_link, match_perspectives,
     match_source, plan_search, search_steps,
 )
 from .zhida_narrator import (
@@ -99,9 +99,10 @@ def _attach_perspectives(out, items, candidate, kind, source):
     if perspectives:
         out["perspectives"] = perspectives
     accepted = {p["url"] for p in perspectives}
-    title = extract_zhihu_question([i for i in items if i.get("Url") in accepted], source)
+    title, question_url = extract_zhihu_question_link([i for i in items if i.get("Url") in accepted], source)
     if title:
         out["zhihu_question"] = title
+        out["zhihu_question_url"] = question_url
 
 
 def _fallback_safe(detail, question, context, photo_context):
@@ -168,6 +169,7 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
                                         live_capture=live_capture)
             if previous.get("zhihu_question"):
                 out["zhihu_question"] = previous["zhihu_question"]
+                out["zhihu_question_url"] = previous.get("zhihu_question_url", "")
             if previous.get("perspectives"):
                 out["perspectives"] = previous["perspectives"]
             return out

@@ -1,0 +1,150 @@
+{
+  "mode": "illustration",
+  "default": "paper-ring",
+  "sets": [
+    {
+      "id": "paper-ring",
+      "name": "素纸墨圈",
+      "variants": [
+        {
+          "id": "a1",
+          "bg": "paper-ring/a1.svg",
+          "fg": "#1c1b19"
+        },
+        {
+          "id": "a2",
+          "bg": "paper-ring/a2.svg",
+          "fg": "#1c1b19"
+        },
+        {
+          "id": "a3",
+          "bg": "paper-ring/a3.svg",
+          "fg": "#1c1b19"
+        },
+        {
+          "id": "a4",
+          "bg": "paper-ring/a4.svg",
+          "fg": "#1c1b19"
+        },
+        {
+          "id": "a5",
+          "bg": "paper-ring/a5.svg",
+          "fg": "#1c1b19"
+        },
+        {
+          "id": "a6",
+          "bg": "paper-ring/a6.svg",
+          "fg": "#1c1b19"
+        }
+      ]
+    },
+    {
+      "id": "soft-solid",
+      "name": "柔色实底",
+      "variants": [
+        {
+          "id": "b1",
+          "bg": "soft-solid/b1.svg",
+          "fg": "#1c1b19"
+        },
+        {
+          "id": "b2",
+          "bg": "soft-solid/b2.svg",
+          "fg": "#1c1b19"
+        },
+        {
+          "id": "b3",
+          "bg": "soft-solid/b3.svg",
+          "fg": "#1c1b19"
+        },
+        {
+          "id": "b4",
+          "bg": "soft-solid/b4.svg",
+          "fg": "#1c1b19"
+        },
+        {
+          "id": "b5",
+          "bg": "soft-solid/b5.svg",
+          "fg": "#1c1b19"
+        },
+        {
+          "id": "b6",
+          "bg": "soft-solid/b6.svg",
+          "fg": "#fffdf7"
+        }
+      ]
+    },
+    {
+      "id": "theme-gradient",
+      "name": "主题渐变",
+      "variants": [
+        {
+          "id": "c1",
+          "bg": "theme-gradient/c1.svg",
+          "fg": "#1c1b19"
+        },
+        {
+          "id": "c2",
+          "bg": "theme-gradient/c2.svg",
+          "fg": "#1c1b19"
+        },
+        {
+          "id": "c3",
+          "bg": "theme-gradient/c3.svg",
+          "fg": "#1c1b19"
+        },
+        {
+          "id": "c4",
+          "bg": "theme-gradient/c4.svg",
+          "fg": "#1c1b19"
+        },
+        {
+          "id": "c5",
+          "bg": "theme-gradient/c5.svg",
+          "fg": "#1c1b19"
+        },
+        {
+          "id": "c6",
+          "bg": "theme-gradient/c6.svg",
+          "fg": "#1c1b19"
+        }
+      ]
+    },
+    {
+      "id": "fine-texture",
+      "name": "细纹纸底",
+      "variants": [
+        {
+          "id": "d1",
+          "bg": "fine-texture/d1.svg",
+          "fg": "#1c1b19"
+        },
+        {
+          "id": "d2",
+          "bg": "fine-texture/d2.svg",
+          "fg": "#1c1b19"
+        },
+        {
+          "id": "d3",
+          "bg": "fine-texture/d3.svg",
+          "fg": "#1c1b19"
+        },
+        {
+          "id": "d4",
+          "bg": "fine-texture/d4.svg",
+          "fg": "#1c1b19"
+        },
+        {
+          "id": "d5",
+          "bg": "fine-texture/d5.svg",
+          "fg": "#1c1b19"
+        },
+        {
+          "id": "d6",
+          "bg": "fine-texture/d6.svg",
+          "fg": "#1c1b19"
+        }
+      ]
+    }
+  ]
+}
