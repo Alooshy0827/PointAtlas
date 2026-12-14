@@ -27,7 +27,7 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.92),
     inset 0 -1px 0 rgba(255, 255, 255, 0.32),
     inset 0 0 0 1px rgba(255, 255, 255, 0.46);
-  --glass-shadow: 0 14px 34px rgba(20, 40, 80, 0.18);
+  --glass-shadow: 0 2px 6px rgba(24, 44, 84, 0.14), 0 12px 28px rgba(24, 44, 84, 0.14);
   --glass-sheen: radial-gradient(120% 70% at 22% 0%, rgba(255, 255, 255, 0.52), transparent 55%);
 
   /* 字 */
@@ -41,6 +41,7 @@
   --yellow-hi: #fddf80;
   --on-yellow: #2b2520;
   --blue: #3f6aa8;
+  --blue-deep: #356099;
   --blue-soft: #8fb0d8;
   --green: #5f8f72;
   --red: #c9735c;
@@ -48,9 +49,12 @@
   /* 描边与投影：投影带一点蓝，和底色融在一起 */
   --line: 1px solid rgba(30, 42, 56, 0.08);
   --line-strong: 1px solid rgba(30, 42, 56, 0.16);
-  --shadow: 0 10px 30px rgba(40, 70, 120, 0.14);
-  --shadow-sm: 0 4px 14px rgba(40, 70, 120, 0.12);
-  --shadow-lift: 0 14px 36px rgba(40, 70, 120, 0.22);
+  /* 每档都是两层：贴地的接触影（小偏移、小模糊、略深）+ 远处的漫射影（大偏移、大模糊、更淡）。
+     单层大模糊在蓝底上会糊成一团看不出归属的脏影，所以不这么写。 */
+  --shadow-xs: 0 1px 1px rgba(24, 44, 84, 0.16), 0 2px 4px rgba(24, 44, 84, 0.10);
+  --shadow-sm: 0 1px 2px rgba(24, 44, 84, 0.16), 0 4px 10px rgba(24, 44, 84, 0.10);
+  --shadow: 0 2px 4px rgba(24, 44, 84, 0.14), 0 10px 22px rgba(24, 44, 84, 0.12);
+  --shadow-lift: 0 4px 8px rgba(24, 44, 84, 0.16), 0 18px 36px rgba(24, 44, 84, 0.18);
 
   /* 形状 */
   --radius: 24px;
@@ -74,6 +78,8 @@
 
   --shell-max: 1080px;
   --dock-h: 88px;
+  /* 顶栏高度：与探索页 explore.css 里的同名变量保持一致（那边是独立页的 :root） */
+  --topbar-h: 52px;
 }
 
 /* 可读性兜底：系统开了「减少透明度」或「增强对比度」时，玻璃退回不透明纸卡 */

@@ -1,0 +1,384 @@
+{
+  "generated": "2026-12-14",
+  "pipeline": "pipeline/make_photo_stamps.py",
+  "stamps": [
+    {
+      "id": "space-big-dipper",
+      "name": "北斗七星",
+      "source_file": "space/space-big-dipper-1.jpg",
+      "source_sha256": "b9ddf6436221e0d28cd7684bed5836899ab7b46f91df947ded4f9416a8fc217e",
+      "title": "Ursa Major",
+      "author": "E. Slawik/NOIRLab/NSF/AURA/M. Zamani",
+      "credit": "",
+      "license": "CC BY 4.0",
+      "license_url": "https://noirlab.edu/public/copyright/",
+      "source_page_url": "https://noirlab.edu/public/images/ursa-major/",
+      "direct_url": "https://storage.noirlab.edu/media/archives/images/large/ursa-major.jpg",
+      "crop_box": [
+        1060,
+        1615,
+        4020,
+        4575
+      ],
+      "polarity": "negative",
+      "modifications": "只保留北斗七星 7 颗星（按星图角距匹配定位）"
+    },
+    {
+      "id": "space-saturn",
+      "name": "土星",
+      "source_file": "space/space-saturn-1.jpg",
+      "source_sha256": "c7861c116b5b4da2ab7bb4f33002c802e5a2e23acbe8af3be5f5ef6349f898de",
+      "title": "Latest Saturn Portrait",
+      "author": "NASA, ESA, A. Simon (Goddard Space Flight Center), and M.H. Wong (University of California, Berkeley)",
+      "credit": "",
+      "license": "CC BY 4.0",
+      "license_url": "https://esahubble.org/copyright/",
+      "source_page_url": "https://esahubble.org/images/heic1917a/",
+      "direct_url": "https://cdn.esahubble.org/archives/images/large/heic1917a.jpg",
+      "crop_box": [
+        427,
+        -42,
+        2077,
+        1608
+      ],
+      "polarity": "negative",
+      "modifications": "裁切框越界部分按边缘像素延展填充"
+    },
+    {
+      "id": "space-milky-way",
+      "name": "银河",
+      "source_file": "space/space-milky-way-1.jpg",
+      "source_sha256": "103dcf8d5de812d0f6ddf4062839fc6a8bd3c1473f56531aba87aae0703f5b74",
+      "title": "The Outstretched Milky Way",
+      "author": "CTIO/NOIRLab/NSF/AURA/B. Tafreshi",
+      "credit": "",
+      "license": "CC BY 4.0",
+      "license_url": "https://noirlab.edu/public/copyright/",
+      "source_page_url": "https://noirlab.edu/public/images/iotw2214a/",
+      "direct_url": "https://storage.noirlab.edu/media/archives/images/large/iotw2214a.jpg",
+      "crop_box": [
+        2042,
+        612,
+        4702,
+        3272
+      ],
+      "polarity": "negative",
+      "modifications": ""
+    },
+    {
+      "id": "nature-rainbow",
+      "name": "彩虹",
+      "source_file": "commons/nature-rainbow-1.jpg",
+      "source_sha256": "ecc2a434b6738f50f21e5cff45ac05343471602d47867c0eb4d34b4b18badae6",
+      "title": "File:Rainbow sky clouds.jpg",
+      "author": "Microrao",
+      "credit": "Own work",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "source_page_url": "https://commons.wikimedia.org/wiki/File%3ARainbow_sky_clouds.jpg",
+      "direct_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/36/Rainbow_sky_clouds.jpg/1280px-Rainbow_sky_clouds.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+      "crop_box": [
+        100,
+        60,
+        1000,
+        960
+      ],
+      "polarity": "negative",
+      "modifications": "主体掩膜 satlocal（阈值 0.03）"
+    },
+    {
+      "id": "nature-stalactite",
+      "name": "钟乳石",
+      "source_file": "commons/nature-stalactite-1.jpg",
+      "source_sha256": "e4f376404a967edc0ffe6ea918cd47a1f1f281492a3e72d78d8bb570cedf7104",
+      "title": "File:2015 Jaskinia Niedźwiedzia w Kletnie, szata naciekowa 26.jpg",
+      "author": "Jacek Halicki",
+      "credit": "Own work",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "source_page_url": "https://commons.wikimedia.org/wiki/File%3A2015_Jaskinia_Nied%C5%BAwiedzia_w_Kletnie%2C_szata_naciekowa_26.jpg",
+      "direct_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d8/2015_Jaskinia_Nied%C5%BAwiedzia_w_Kletnie%2C_szata_naciekowa_26.jpg/1280px-2015_Jaskinia_Nied%C5%BAwiedzia_w_Kletnie%2C_szata_naciekowa_26.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+      "crop_box": [
+        0,
+        0,
+        1280,
+        1280
+      ],
+      "polarity": "negative",
+      "modifications": ""
+    },
+    {
+      "id": "nature-volcano",
+      "name": "火山",
+      "source_file": "commons/nature-volcano-2.jpg",
+      "source_sha256": "1a0f9a51ebb29c0b4d0c6ef9459a709b782a9f0d5ca4aa1f6ffbbe9e3fb6d204",
+      "title": "File:001 Volcano eruption of Litli-Hrútur in Iceland in 2023 Photo by Giles Laurent.jpg",
+      "author": "Giles Laurent",
+      "credit": "Own work, from gileslaurent.com",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "source_page_url": "https://commons.wikimedia.org/wiki/File%3A001_Volcano_eruption_of_Litli-Hr%C3%BAtur_in_Iceland_in_2023_Photo_by_Giles_Laurent.jpg",
+      "direct_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/04/001_Volcano_eruption_of_Litli-Hr%C3%BAtur_in_Iceland_in_2023_Photo_by_Giles_Laurent.jpg/1280px-001_Volcano_eruption_of_Litli-Hr%C3%BAtur_in_Iceland_in_2023_Photo_by_Giles_Laurent.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+      "crop_box": [
+        400,
+        80,
+        880,
+        560
+      ],
+      "polarity": "positive",
+      "modifications": "浅色低彩背景落纸色（亮度>0.45、色度<45）；暗部与高色度取大者上墨（熔岩不被高亮度冲淡）"
+    },
+    {
+      "id": "plant-tree-rings",
+      "name": "年轮",
+      "source_file": "commons2/plant-tree-rings-b4.jpg",
+      "source_sha256": "17c05aa2139fa3711e27568c5ae280bdb04b031f5d05336aab675b572d79e585",
+      "title": "File:Beech growth rings.jpg",
+      "author": "SKas",
+      "credit": "Own work",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "source_page_url": "https://commons.wikimedia.org/wiki/File%3ABeech_growth_rings.jpg",
+      "direct_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c7/Beech_growth_rings.jpg/1280px-Beech_growth_rings.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+      "crop_box": [
+        175,
+        30,
+        1075,
+        930
+      ],
+      "polarity": "positive",
+      "modifications": ""
+    },
+    {
+      "id": "plant-pinecone",
+      "name": "松果",
+      "source_file": "commons/plant-pinecone-2.jpg",
+      "source_sha256": "e7141f2c58f284ed6534ce1eb4b577b88b4568770b18ddcbf7203d1d0ef3ba42",
+      "title": "File:Pinus coulteri MHNT Cone.jpg",
+      "author": "Didier Descouens",
+      "credit": "Own work",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "source_page_url": "https://commons.wikimedia.org/wiki/File%3APinus_coulteri_MHNT_Cone.jpg",
+      "direct_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1d/Pinus_coulteri_MHNT_Cone.jpg/1280px-Pinus_coulteri_MHNT_Cone.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+      "crop_box": [
+        -80,
+        117,
+        1320,
+        1517
+      ],
+      "polarity": "negative",
+      "modifications": "裁切框越界部分按边缘像素延展填充；主体掩膜 chroma（阈值 18）"
+    },
+    {
+      "id": "animal-whale",
+      "name": "鲸",
+      "source_file": "commons/animal-whale-1.jpg",
+      "source_sha256": "a4bbdfdf91b5993d42d41d250e7b2ed39ee4ab3287ffe9682b3b63ec1ad190bd",
+      "title": "File:Humpback whale (Megaptera novaeangliae) calf Moorea 2.jpg",
+      "author": "Charles J. Sharp",
+      "credit": "Own work, from Sharp Photography, sharpphotography.co.uk",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "source_page_url": "https://commons.wikimedia.org/wiki/File%3AHumpback_whale_%28Megaptera_novaeangliae%29_calf_Moorea_2.jpg",
+      "direct_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/03/Humpback_whale_%28Megaptera_novaeangliae%29_calf_Moorea_2.jpg/1280px-Humpback_whale_%28Megaptera_novaeangliae%29_calf_Moorea_2.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+      "crop_box": [
+        248,
+        0,
+        1101,
+        853
+      ],
+      "polarity": "positive",
+      "modifications": "主体掩膜 lowchroma（阈值 40）"
+    },
+    {
+      "id": "animal-cicada-shell",
+      "name": "蝉蜕",
+      "source_file": "commons/animal-cicada-shell-1.jpg",
+      "source_sha256": "ed1a57f653638e1340d0cec94f7a13a1535bb6e9e1da921084244f999192ceae",
+      "title": "File:Cicada exuvia.jpg",
+      "author": "Basile Morin",
+      "credit": "Own work",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "source_page_url": "https://commons.wikimedia.org/wiki/File%3ACicada_exuvia.jpg",
+      "direct_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d2/Cicada_exuvia.jpg/1280px-Cicada_exuvia.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+      "crop_box": [
+        144,
+        119,
+        600,
+        575
+      ],
+      "polarity": "positive",
+      "modifications": ""
+    },
+    {
+      "id": "build-sundial",
+      "name": "日晷",
+      "source_file": "commons/build-sundial-1.jpg",
+      "source_sha256": "48d8248d510b5f123f5163361115b0009133fe6d4c1e592408404be448870cae",
+      "title": "File:Sundial on the porch of St. Giles Church, Chesterton.jpg",
+      "author": "DeFacto",
+      "credit": "Own work",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "source_page_url": "https://commons.wikimedia.org/wiki/File%3ASundial_on_the_porch_of_St._Giles_Church%2C_Chesterton.jpg",
+      "direct_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/58/Sundial_on_the_porch_of_St._Giles_Church%2C_Chesterton.jpg/1280px-Sundial_on_the_porch_of_St._Giles_Church%2C_Chesterton.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+      "crop_box": [
+        290,
+        70,
+        1050,
+        830
+      ],
+      "polarity": "positive",
+      "modifications": ""
+    },
+    {
+      "id": "build-zhaozhou-bridge",
+      "name": "赵州桥",
+      "source_file": "commons/build-zhaozhou-bridge-3.jpg",
+      "source_sha256": "6eebca3367ebf6f6bc6ac946cd7d12951501c876a2ebc08c0bbaabec7bbc4014",
+      "title": "File:Anji (Zhaozhou) Bridge 2011.jpg",
+      "author": "crazlei",
+      "credit": "Flickr: 赵州桥",
+      "license": "CC BY 2.0",
+      "license_url": "https://creativecommons.org/licenses/by/2.0",
+      "source_page_url": "https://commons.wikimedia.org/wiki/File%3AAnji_%28Zhaozhou%29_Bridge_2011.jpg",
+      "direct_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/14/Anji_%28Zhaozhou%29_Bridge_2011.jpg/1280px-Anji_%28Zhaozhou%29_Bridge_2011.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+      "crop_box": [
+        390,
+        90,
+        1090,
+        790
+      ],
+      "polarity": "positive",
+      "modifications": ""
+    },
+    {
+      "id": "build-mortise-tenon",
+      "name": "榫卯",
+      "source_file": "commons2/build-mortise-tenon-b2.jpg",
+      "source_sha256": "823702d6db50f755fa485acc4c62c5fe234b553845db5900e2b8bb42013a7a87",
+      "title": "File:桃園警察局日式宿舍繼手.jpg",
+      "author": "氏子",
+      "credit": "Own work",
+      "license": "CC0",
+      "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+      "source_page_url": "https://commons.wikimedia.org/wiki/File%3A%E6%A1%83%E5%9C%92%E8%AD%A6%E5%AF%9F%E5%B1%80%E6%97%A5%E5%BC%8F%E5%AE%BF%E8%88%8D%E7%B9%BC%E6%89%8B.jpg",
+      "direct_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/03/%E6%A1%83%E5%9C%92%E8%AD%A6%E5%AF%9F%E5%B1%80%E6%97%A5%E5%BC%8F%E5%AE%BF%E8%88%8D%E7%B9%BC%E6%89%8B.jpg/1280px-%E6%A1%83%E5%9C%92%E8%AD%A6%E5%AF%9F%E5%B1%80%E6%97%A5%E5%BC%8F%E5%AE%BF%E8%88%8D%E7%B9%BC%E6%89%8B.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+      "crop_box": [
+        170,
+        105,
+        1220,
+        1155
+      ],
+      "polarity": "positive",
+      "modifications": "gamma 1.2"
+    },
+    {
+      "id": "build-horse-head-wall",
+      "name": "马头墙",
+      "source_file": "commons/build-horse-head-wall-2.jpg",
+      "source_sha256": "b054b1a5f54b70bd5f70f9b1fe19276c930c6b2aa559cfa2b3e9423d14922188",
+      "title": "File:中共浙东区委成立旧址的马头墙.jpg",
+      "author": "Mir7ror",
+      "credit": "Own work",
+      "license": "CC BY-SA 3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+      "source_page_url": "https://commons.wikimedia.org/wiki/File%3A%E4%B8%AD%E5%85%B1%E6%B5%99%E4%B8%9C%E5%8C%BA%E5%A7%94%E6%88%90%E7%AB%8B%E6%97%A7%E5%9D%80%E7%9A%84%E9%A9%AC%E5%A4%B4%E5%A2%99.jpg",
+      "direct_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2c/%E4%B8%AD%E5%85%B1%E6%B5%99%E4%B8%9C%E5%8C%BA%E5%A7%94%E6%88%90%E7%AB%8B%E6%97%A7%E5%9D%80%E7%9A%84%E9%A9%AC%E5%A4%B4%E5%A2%99.jpg/1280px-%E4%B8%AD%E5%85%B1%E6%B5%99%E4%B8%9C%E5%8C%BA%E5%A7%94%E6%88%90%E7%AB%8B%E6%97%A7%E5%9D%80%E7%9A%84%E9%A9%AC%E5%A4%B4%E5%A2%99.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+      "crop_box": [
+        10,
+        450,
+        510,
+        950
+      ],
+      "polarity": "positive",
+      "modifications": "主体掩膜 lowchroma（阈值 35）"
+    },
+    {
+      "id": "life-compass",
+      "name": "指南针",
+      "source_file": "commons/life-compass-3.jpg",
+      "source_sha256": "0e3a511e4c6780ef9175b37cdcf4f403aa0cae7e649f71a488455f35cda45b36",
+      "title": "File:Plastic-compass.jpg",
+      "author": "Evan-Amos",
+      "credit": "Own work",
+      "license": "Public domain",
+      "license_url": "",
+      "source_page_url": "https://commons.wikimedia.org/wiki/File%3APlastic-compass.jpg",
+      "direct_url": "https://upload.wikimedia.org/wikipedia/commons/5/59/Plastic-compass.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+      "crop_box": [
+        150,
+        45,
+        1050,
+        945
+      ],
+      "polarity": "positive",
+      "modifications": ""
+    },
+    {
+      "id": "life-postage-stamp",
+      "name": "邮票",
+      "source_file": "commons/life-postage-stamp-2.jpg",
+      "source_sha256": "e6adc1a51984c4b66d72342f3b29101114b65a37c9096a6b8d364a6ac5fa8038",
+      "title": "File:Turkish postage stamp, Selimiye Mosque, Scott No. J61, issued 1913.jpg",
+      "author": "Unknown author",
+      "credit": "Unknown sourceUnknown source",
+      "license": "Public domain",
+      "license_url": "",
+      "source_page_url": "https://commons.wikimedia.org/wiki/File%3ATurkish_postage_stamp%2C_Selimiye_Mosque%2C_Scott_No._J61%2C_issued_1913.jpg",
+      "direct_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2f/Turkish_postage_stamp%2C_Selimiye_Mosque%2C_Scott_No._J61%2C_issued_1913.jpg/1280px-Turkish_postage_stamp%2C_Selimiye_Mosque%2C_Scott_No._J61%2C_issued_1913.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+      "crop_box": [
+        0,
+        -207,
+        1280,
+        1072
+      ],
+      "polarity": "positive",
+      "modifications": "越界部分用边缘中位色填充"
+    },
+    {
+      "id": "life-thermometer",
+      "name": "温度计",
+      "source_file": "commons2/life-thermometer-b1.jpg",
+      "source_sha256": "1b03a1df452c151080e0dc4e348a5050c4a70c8686a06760e6c2ec38cc7c4069",
+      "title": "File:2023 Rtęciowy termometr lekarski.jpg",
+      "author": "Jacek Halicki",
+      "credit": "Own work",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "source_page_url": "https://commons.wikimedia.org/wiki/File%3A2023_Rt%C4%99ciowy_termometr_lekarski.jpg",
+      "direct_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/65/2023_Rt%C4%99ciowy_termometr_lekarski.jpg/1280px-2023_Rt%C4%99ciowy_termometr_lekarski.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+      "crop_box": [
+        100,
+        -160,
+        1190,
+        930
+      ],
+      "polarity": "positive",
+      "modifications": "越界部分用边缘中位色填充"
+    },
+    {
+      "id": "life-abacus",
+      "name": "算盘",
+      "source_file": "commons2/life-abacus-b3.jpg",
+      "source_sha256": "0d5c807dfffca2bc784124765640b127fcb32a53a09c98df2a72544215d47815",
+      "title": "File:Adding 123456789 to itself on abacus in left-to-right order - Step 18.jpg",
+      "author": "D Coetzee",
+      "credit": "https://www.flickr.com/photos/29507259@N02/6773895235/",
+      "license": "CC0",
+      "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+      "source_page_url": "https://commons.wikimedia.org/wiki/File%3AAdding_123456789_to_itself_on_abacus_in_left-to-right_order_-_Step_18.jpg",
+      "direct_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a6/Adding_123456789_to_itself_on_abacus_in_left-to-right_order_-_Step_18.jpg/1280px-Adding_123456789_to_itself_on_abacus_in_left-to-right_order_-_Step_18.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+      "crop_box": [
+        -185,
+        150,
+        1375,
+        1710
+      ],
+      "polarity": "positive",
+      "modifications": "裁切框越界部分按边缘像素延展填充；浅色低彩背景落纸色（亮度>0.33、色度<45）"
+    }
+  ]
+}

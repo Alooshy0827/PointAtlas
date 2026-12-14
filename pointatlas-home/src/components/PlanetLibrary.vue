@@ -1,11 +1,15 @@
 <script setup>
-// 星球视图：只渲染内容，外层浮层与标签由 CollectionOverlay 负责。
+// 星球视图：只渲染内容，外层页面与美术位由 PlanetsPage 负责。
 import { computed } from 'vue'
 import { state, openPlanet, openStampDetail, planetList } from '../store/home.js'
 import { STAGE_LABEL } from '../config.js'
+import { planetCrestSvg } from '../lib/engraving.js'
+import PlanetOrb from './PlanetOrb.vue'
+import StampArt from './StampArt.vue'
 
 const planets = computed(() => planetList())
 const active = computed(() => planets.value.find(p => p.id === state.activePlanet) || null)
+const activeCrest = computed(() => (active.value ? planetCrestSvg(active.value.id) : ''))
 </script>
 
 <template>
@@ -25,9 +29,7 @@ const active = computed(() => planets.value.find(p => p.id === state.activePlane
           :style="{ '--planet': p.color }"
           @click="openPlanet(p.id)"
         >
-          <span class="orb" aria-hidden="true">
-            <i :style="{ height: Math.round(p.ratio * 100) + '%' }"></i>
-          </span>
+          <PlanetOrb :id="p.id" :ratio="p.ratio" :lit="p.lit" :color="p.color" />
           <span class="planet-text">
             <b>{{ p.name }}</b>
             <small>{{ p.hint }}</small>
@@ -46,9 +48,12 @@ const active = computed(() => planets.value.find(p => p.id === state.activePlane
       <button type="button" class="back" aria-label="返回星球列表" @click="state.activePlanet = ''">
         ‹ 返回星球列表
       </button>
-      <p class="stats">
-        {{ active.hint }}
-        <template v-if="active.goal"> · 已收集 {{ active.count }} / {{ active.goal }}</template>
+      <p class="stats planet-stats">
+        <span class="planet-seal" aria-hidden="true" v-html="activeCrest"></span>
+        <span>
+          {{ active.hint }}
+          <template v-if="active.goal"> · 已收集 {{ active.count }} / {{ active.goal }}</template>
+        </span>
       </p>
       <div v-if="active.items.length" class="stamps">
         <button
@@ -60,11 +65,7 @@ const active = computed(() => planets.value.find(p => p.id === state.activePlane
           @click="openStampDetail(item)"
         >
           <span class="stamp-frame">
-            <span
-              class="thumb"
-              :style="item.thumb ? { backgroundImage: `url(${item.thumb})` } : null"
-              aria-hidden="true"
-            ></span>
+            <StampArt :label="item.label" :planet="active.id" :thumb="item.thumb" />
           </span>
           <b>{{ item.label }}</b>
           <small>{{ item.due ? '待回访' : STAGE_LABEL[item.stage] }}</small>

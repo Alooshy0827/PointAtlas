@@ -10,13 +10,15 @@ import * as api from '../lib/api.js'
 import { readAtlas, syncGrowth, atlasStats } from '../lib/atlas.js'
 import { readMemory, writeMemory, lastVisit, clearMemory } from '../lib/memory.js'
 import { readJSON, writeJSON, appendEvent } from '../lib/storage.js'
-import { KEYS, EXPLORE_URL, STAGE_LABEL } from '../config.js'
+import { KEYS, EXPLORE_URL, STAGES, STAGE_LABEL, REVIEW_INTERVALS } from '../config.js'
 import {
   pickChildTopics, openingFor, greetingFor, taskFor, fallbackExplain, DEMO_SAMPLES, isChildSafe
 } from '../data/seed.js'
 import {
   classify, localDefinitions, planetById, planetProgress
 } from '../data/planets.js'
+import { STAMP_LIBRARY, stampEntry } from '../data/stamp-library.js'
+import { FLOWER_LIBRARY } from '../data/flower-library.js'
 
 export const state = reactive({
   booted: false,
@@ -29,10 +31,13 @@ export const state = reactive({
   bubble: '',
   cards: [],
   overlay: '',
+  // 渲染用：关闭时先清它触发退出动画，面板内容由 settleOverlay() 在动画结束后清空
+  overlayShown: '',
   activeTopic: null,
+  // 探索 / 印章 / 星球是三个独立页面，顶栏切换条只负责换页
+  page: 'explore',
   // 印章库与星球库
   stampFilter: 'all',
-  collectionTab: 'stamps',
   activePlanet: '',
   activeStamp: null,
   planets: localDefinitions(),
@@ -208,8 +213,11 @@ export function closeTalk() {
 
 // ── 星球 ────────────────────────────────────────────────
 
-// 某枚印章属于哪个星球：优先用服务端分类，其次用本机缓存，最后本地规则兜底
+// 某枚印章属于哪个星球：内容库已登记的直接用库里的星球，
+// 否则依次用服务端分类、本机缓存、本地规则兜底
 export function planetOf(label) {
+  const entry = stampEntry(label)
+  if (entry?.planet) return planetById(entry.planet, state.planets)
   const hit = state.planetMap[label]
   return planetById(hit?.planet || classify(label), state.planets)
 }
@@ -222,7 +230,8 @@ export function planetList() {
 async function resolvePlanets() {
   const cached = readJSON(KEYS.planets, {}) || {}
   const labels = state.atlas.map(i => i.label)
-  const missing = labels.filter(label => !cached[label])
+  // 内容库里的印章归属是确定的，不必再问后端
+  const missing = labels.filter(label => !cached[label] && !stampEntry(label)?.planet)
 
   if (state.online) {
     try {
@@ -252,22 +261,135 @@ async function resolvePlanets() {
 
   const map = {}
   for (const label of labels) {
-    map[label] = cached[label] || { planet: classify(label), source: 'local' }
+    const entry = stampEntry(label)
+    map[label] = entry?.planet
+      ? { planet: entry.planet, source: 'library' }
+      : cached[label] || { planet: classify(label), source: 'local' }
   }
   state.planetMap = map
 }
 
 // ── 启动 ────────────────────────────────────────────────
 
-// 演示用示例数据：仅在地址带 ?seed=memory|review 时写入，且不覆盖已有真实数据。
+// 演示用示例数据：仅在地址带 ?seed=memory|review|gallery|flowers|all 时写入，且不覆盖已有真实数据。
 // 路演第一屏是冷启动，要演示「记忆开场」需要预置记忆。
 // 示例印章不含任何知乎答主姓名或链接，避免与「答主必须真实检索」的红线冲突。
-function applySeedFromUrl() {
-  const kind = new URLSearchParams(window.location.search).get('seed')
-  if (!kind) return false
-  if (readMemory()?.long_term?.length || readAtlas().length) return false
+// 把内容库条目铺成演示用的印章、成长与星球归属三份数据。
+// 前 4 枚刻意做旧，落到「待回访」；其余按阶段错开回访日。
+function seedFromLibrary(entries) {
+  const atlas = []
+  const growth = {}
+  const planetMap = {}
   const day = 86400000
   const now = Date.now()
+  entries.forEach((entry, i) => {
+    const stage = STAGES[i % STAGES.length]
+    const reviews = i % 4
+    const interval = REVIEW_INTERVALS[Math.min(reviews, REVIEW_INTERVALS.length - 1)]
+    const age = i < 4
+      ? interval + 8 + i
+      : Math.max(1, interval - 2 - (i % 3))
+    const ts = now - age * day
+    atlas.push({
+      label: entry.name,
+      author: '',
+      title: '',
+      url: '',
+      thumb: '',
+      quizPassed: stage === 'can_tell',
+      ts
+    })
+    growth[entry.name] = {
+      stage,
+      reviews,
+      r: reviews,
+      ts,
+      due_at: ts + interval * day,
+      quizPassed: stage === 'can_tell'
+    }
+    planetMap[entry.name] = { planet: entry.planet, source: 'library' }
+  })
+  writeJSON(KEYS.atlasV1, atlas)
+  writeJSON(KEYS.atlasV2, growth)
+  writeJSON(KEYS.planets, planetMap)
+}
+
+function applySeedFromUrl() {
+  const kind = new URLSearchParams(window.location.search).get('seed')
+  if (!kind) return ''
+  if (readMemory()?.long_term?.length || readAtlas().length) return ''
+  const day = 86400000
+  const now = Date.now()
+
+  // ?seed=gallery：注入 36 条内容库印章，用来看完整星球进度与全部雕刻图案。
+  // 分类直接写本机缓存，避免本地关键词把雪花、琥珀、指南针等归错星球。
+  if (kind === 'gallery') {
+    seedFromLibrary(STAMP_LIBRARY)
+    writeMemory({
+      long_term: [
+        {
+          scene: '傍晚的阳台',
+          items: ['北斗七星', '流星'],
+          questions: ['流星为什么会发光'],
+          summary: '一起看了北斗七星和流星，聊到流星是尘粒划过大气层发出的光。'
+        },
+        {
+          scene: '雨后的院子',
+          items: ['彩虹', '银杏叶'],
+          questions: ['彩虹为什么是弯的'],
+          summary: '在院子里找彩虹，还捡到一片扇形的银杏叶。'
+        },
+        {
+          scene: '书桌上',
+          items: ['算盘', '沙漏'],
+          questions: ['沙漏为什么能计时'],
+          summary: '摆弄了算盘和沙漏，讨论它们各自怎么计量。'
+        }
+      ],
+      persona: {}
+    })
+    return `已载入 ${STAMP_LIBRARY.length} 枚内容库印章。`
+  }
+
+  // ?seed=flowers：注入 72 条花信与专注花印章，用来看照片印章与图片来源面板。
+  if (kind === 'flowers') {
+    seedFromLibrary(FLOWER_LIBRARY)
+    writeMemory({
+      long_term: [{
+        scene: '春天的院子',
+        items: ['梅花', '山茶'],
+        questions: ['花信风是什么'],
+        summary: '在院子里看了梅花和山茶，聊到二十四番花信风。'
+      }],
+      persona: {}
+    })
+    return `已载入 ${FLOWER_LIBRARY.length} 枚花信与专注花印章。`
+  }
+
+  // ?seed=all：两套内容库全部收齐（36 枚主题印章 + 72 枚花），13 个星球全部点亮。
+  if (kind === 'all') {
+    const all = [...STAMP_LIBRARY, ...FLOWER_LIBRARY]
+    seedFromLibrary(all)
+    writeMemory({
+      long_term: [
+        {
+          scene: '傍晚的阳台',
+          items: ['北斗七星', '流星'],
+          questions: ['流星为什么会发光'],
+          summary: '一起看了北斗七星和流星，聊到流星是尘粒划过大气层发出的光。'
+        },
+        {
+          scene: '春天的院子',
+          items: ['梅花', '山茶'],
+          questions: ['花信风是什么'],
+          summary: '在院子里看了梅花和山茶，聊到二十四番花信风。'
+        }
+      ],
+      persona: {}
+    })
+    return `已载入 ${all.length} 枚内容库印章。`
+  }
+
   const atlas = [
     { label: '蝉蜕', author: '', title: '', url: '', thumb: '', quizPassed: false, ts: now - 1 * day },
     { label: '日晷', author: '', title: '', url: '', thumb: '', quizPassed: true, ts: now - 2 * day }
@@ -286,7 +408,7 @@ function applySeedFromUrl() {
     }],
     persona: {}
   })
-  return true
+  return '已载入演示用示例数据。'
 }
 
 export async function boot() {
@@ -297,7 +419,7 @@ export async function boot() {
   state.atlas = readAtlas()
   rebuild()
   state.booted = true
-  if (seeded) toast('已载入演示用示例数据。')
+  if (seeded) toast(seeded)
 
   // 后端联调：先注水本机记忆，再读热榜。失败时保持本机数据可用，不白屏。
   try {
@@ -320,23 +442,25 @@ export async function boot() {
   rebuild()
   appendEvent(KEYS.events, { type: 'boot', mode: state.mode, online: state.online })
 
-  // 演示用：地址带 ?overlay=topic|stamps|planets|detail|type|settings 时直接打开对应层
+  // 演示用：?page=stamps|planets 直接开对应页面；?overlay=detail|topic|settings 直接开对应层
   const params = new URLSearchParams(window.location.search)
-  const overlay = params.get('overlay')
-  if (overlay === 'stamps' || overlay === 'atlas' || overlay === 'collection') openCollection('stamps')
-  else if (overlay === 'planets') {
-    openPlanets()
+  const page = params.get('page')
+  if (page === 'stamps' || page === 'planets') {
+    openPage(page)
     const planet = params.get('planet')
-    if (planet) openPlanet(planet)
-  }
-  else if (overlay === 'detail') {
-    const entry = state.atlas.find(i => i.due) || state.atlas[0]
-    if (entry) openStampDetail(entry)
-  }
-  else if (overlay === 'settings') state.settings = true
-  else if (overlay === 'topic') {
-    const card = state.cards.find(c => c.type === 'zhihu')
-    if (card) openTopic(card)
+    if (page === 'planets' && planet) state.activePlanet = planet
+  } else {
+    const overlay = params.get('overlay')
+    if (overlay === 'detail') {
+      openPage('stamps')
+      const entry = state.atlas.find(i => i.due) || state.atlas[0]
+      if (entry) openStampDetail(entry)
+    }
+    else if (overlay === 'settings') state.settings = true
+    else if (overlay === 'topic') {
+      const card = state.cards.find(c => c.type === 'zhihu')
+      if (card) openTopic(card)
+    }
   }
 
   // 演示用：?stage=talk|cards 直接停在某个呼出阶段
@@ -350,6 +474,7 @@ export async function openTopic(card) {
   const topic = card?.topic
   if (!topic) return
   state.overlay = 'topic'
+  state.overlayShown = 'topic'
   state.activeTopic = topic
   state.explain = null
   state.explainError = ''
@@ -376,40 +501,41 @@ export async function openTopic(card) {
   }
 }
 
-// 印章与星球合并成一个「我的收藏」，用标签切换
-export function openCollection(tab = 'stamps') {
-  state.overlay = 'collection'
-  state.collectionTab = tab
+// 探索 / 印章 / 星球是三个独立页面：切换条只换页，每页的美术各自挂在自己的 .page[data-page] 上。
+// 探索页不卸载，留在新页面底下，切回来时镜头与讲稿状态都还在。
+export function openPage(page = 'explore') {
+  state.page = page
   state.activePlanet = ''
-  appendEvent(KEYS.events, { type: 'collection', tab })
-}
-
-export function openAtlas(filter = 'all') {
-  state.stampFilter = filter
-  openCollection('stamps')
-}
-
-export function openPlanets() {
-  openCollection('planets')
+  state.overlay = ''
+  state.overlayShown = ''
+  appendEvent(KEYS.events, { type: 'page', page })
 }
 
 export function openPlanet(id) {
+  // openPage 会清空 activePlanet，先换页再选星球，否则单星球视图会被立刻重置
+  openPage('planets')
   state.activePlanet = id
-  openCollection('planets')
 }
 
 export function openStampDetail(entry) {
   if (!entry?.label) return
   state.overlay = 'detail'
+  state.overlayShown = 'detail'
   state.activeStamp = entry
   appendEvent(KEYS.events, { type: 'stamp-detail', label: entry.label })
 }
 
+// 关闭：收起逻辑状态并触发退出动画；面板内容留到动画播完再清，
+// 否则面板会在半空中瞬间消失。
 export function closeOverlay() {
   state.overlay = ''
+  state.overlayShown = ''
+}
+
+export function settleOverlay() {
+  if (state.overlayShown) return
   state.activeTopic = null
   state.activeStamp = null
-  state.activePlanet = ''
   state.explain = null
   explainController?.abort()
 }
@@ -437,8 +563,8 @@ export function ask(text) {
 // ── 跳转探索页 ──────────────────────────────────────────
 
 export function goExplore({ topic = '', demo = '' } = {}) {
-  // 探索流程已经装在主页里，不再跳页：收起悬浮窗，让孩子直接点画面
-  state.overlay = ''
+  // 探索流程已经装在主页里，不再跳页：切回探索页，让孩子直接点画面
+  openPage('explore')
   state.homeStage = 'ar'
   try {
     window.sessionStorage.setItem('pointatlas.pendingTopic', JSON.stringify({ topic, demo, ts: Date.now() }))

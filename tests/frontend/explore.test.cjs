@@ -46,13 +46,48 @@ test("来源链接必须是知乎原站 HTTPS，文件大小与服务端上传�
   assert.ok(imageError({type: "image/svg+xml", size: 1024}));
 });
 
+// 替身要认得几种选择器：跑马灯（syncTicker）启动时就会遍历轨道与真按钮，
+// 圆桌卡重渲染时也要按类名清掉旧卡。原先这两个方法都不存在，整页脚本在启动那一拍就抛错，
+// 于是每一个会启动页面的用例都跟着红（上一轮加了跑马灯之后没重跑，46/61 是红的）。
+function matches(node, selector) {
+  if (!node || typeof node !== "object") return false;
+  const sel = String(selector || "").trim();
+  if (sel === "button") return node.tagName === "BUTTON";
+  if (sel.startsWith(".")) return String(node.className || "").split(/\s+/).includes(sel.slice(1));
+  if (sel === '[data-ghost="true"]') return node.getAttribute?.("data-ghost") === "true" || node.dataset?.ghost === "true";
+  if (sel === "[id]") return node.getAttribute?.("id") !== undefined;
+  if (sel === "[hidden]") return node.hidden === true;
+  return false;
+}
+
 function element() {
   const listeners = new Map();
   return {
     value: "", textContent: "", hidden: false, disabled: false, children: [],
     style: {setProperty() {}}, naturalWidth: 200, naturalHeight: 100,
+    dataset: {}, clientWidth: 0, scrollWidth: 0,
     append(child) { this.children.push(child); },
-    querySelector() { return this.children[0] ||= element(); },
+    querySelector(selector) {
+      // 命中就按选择器给；没命中时沿用原先的兜底（懒造一个子节点），免得改动既有用例依赖的行为
+      return this.children.find(child => matches(child, selector)) || (this.children[0] ||= element());
+    },
+    querySelectorAll(selector) { return this.children.filter(child => matches(child, selector)); },
+    closest(selector) { return matches(this, selector) ? this : null; },
+    cloneNode() {
+      const copy = element();
+      Object.assign(copy, {tagName: this.tagName, className: this.className, textContent: this.textContent, hidden: this.hidden});
+      copy.children = this.children.map(child => (typeof child.cloneNode === "function" ? child.cloneNode(true) : child));
+      return copy;
+    },
+    classList: (() => {
+      const set = new Set();
+      return {
+        toggle(name, force) { const on = force === undefined ? !set.has(name) : !!force; on ? set.add(name) : set.delete(name); return on; },
+        add(...names) { for (const n of names) set.add(n); },
+        remove(...names) { for (const n of names) set.delete(n); },
+        contains(name) { return set.has(name); }
+      };
+    })(),
     replaceChildren() { this.children = []; },
     setAttribute(name, value) { this[name] = value; },
     getAttribute(name) { return this[name]; },
@@ -66,6 +101,9 @@ function element() {
     getBoundingClientRect() { return {left: 0, top: 0, width: 200, height: 100}; }
   };
 }
+
+// 页面用 document.createElement 造出来的节点要带标签名，上面的 matches 才认得出 button
+const createElementStub = tag => Object.assign(element(), {tagName: String(tag || "").toUpperCase()});
 
 function deferred() {
   let resolve;
@@ -81,7 +119,7 @@ const photo = (name = "photo.png") => {
   return file;
 };
 
-async function openDemo({stream, customSpeech, Audio, AudioContext, createElement = element,
+async function openDemo({stream, customSpeech, Audio, AudioContext, createElement = createElementStub,
                          globals = {}, upload = true, visualViewport, avatarFrame = false} = {}) {
   const elements = new Map();
   const browser = element();
@@ -122,13 +160,17 @@ async function openDemo({stream, customSpeech, Audio, AudioContext, createElemen
     return pending.promise;
   };
   const document = {getElementById: get, createElement,
+    querySelectorAll: () => [],
     querySelector: selector => (selector === ".sheet-card" ? get("sheet-card")
       : selector === ".nudge-avatar" ? frame : null)};
   vm.runInNewContext(fs.readFileSync(scriptPath, "utf8"), {
     document,
     window: {...browser, Audio, AudioContext, visualViewport, innerHeight: visualViewport ? 800 : undefined,
       speechSynthesis: speech, SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } }},
-    ResizeObserver: class { observe() {} }, fetch, FormData, Blob, URL, AbortController, TypeError,
+    ResizeObserver: class { observe() {} },
+    // 跑马灯的 watchTicker 用 MutationObserver 盯着真按钮的变化；页面里还有几处也在用。
+    MutationObserver: class { observe() {} disconnect() {} },
+    fetch, FormData, Blob, URL, AbortController, TypeError,
     ...(stream ? {TextDecoder, ReadableStream} : {}), ...globals
   });
   await flush();
@@ -252,7 +294,8 @@ test("丢包重试复用请求标识，停止后旧结果不再生效", async ()
   points[1].resolve({status: "ok", text: "迟到的回答。"});
   await flush();
   assert.equal(get("reply-label").textContent, "已停止");
-  assert.equal(get("source-box").hidden, true);
+  assert.equal(get("source-credit").textContent, "");
+  assert.equal(get("source-box").classList.contains("has-credit"), false);
   get("question").value = "杯子";
   get("question-form").fire("submit");
   await flush();
@@ -319,8 +362,8 @@ test("无匹配后可以改名，断线重试保留改名意图，追问恢复�
   points[0].resolve({status: "no_match", detail: "头盔", text: "还没有合适的文章。", query: "头盔"});
   await flush();
   assert.equal(get("source-credit").textContent, "");
-  // 只翻到检索词、没有知乎原文时不再占一张便签。
-  assert.equal(get("source-box").hidden, true);
+  // 只翻到检索词、没有知乎原文时不标记 has-credit（胶囊保留用于改名称与文件名）。
+  assert.equal(get("source-box").classList.contains("has-credit"), false);
   get("name-detail").fire("click");
   assert.equal(get("ask")["aria-label"], "按这个名称探索");
   get("question").value = "胸章";
@@ -368,19 +411,18 @@ test("刘看山姿态随状态切换，并记录可回访的探索足迹与区�
   await flush();
   assert.equal(get("guide")["data-mood"], "story");
   assert.equal(get("avatar")["data-pose"], "/assets/kanshan-line-front.png");
-  assert.equal(get("region-box").hidden, false);
-  assert.equal(get("region-tag").textContent, "北京站");
-  assert.equal(get("trail-list").children.length, 1);
-  assert.equal(get("trail-list").children[0].textContent, "北京站");
+  assert.equal(get("reply-heading").textContent, "北京站");
+  assert.equal(get("trail-set").children.length, 1);
+  assert.equal(get("trail-set").children[0].textContent, "北京站");
   clickPoint(170, 60);
   await flush();
   points[1].resolve({status: "unclear", detail: "", text: "这里还没看清。"});
   await flush();
   assert.equal(get("guide")["data-mood"], "curious");
   assert.equal(get("avatar")["data-pose"], "/assets/kanshan-line-side.png");
-  assert.equal(get("region-box").hidden, true);
+  assert.equal(get("region-halo").hidden, true);
   // Click the recorded footprint chip to jump back to "北京站"
-  get("trail-list").children[0].fire("click");
+  get("trail-set").children[0].fire("click");
   await flush();
   assert.equal(points[2].body.x, 0.25);
   assert.equal(points[2].body.y, 0.45);
@@ -432,13 +474,11 @@ test("SSE 每一阶段即时呈现，跨字节解码，直到 result 才记入�
   const split = frame.indexOf("胡") + 1;
   call.bytes(frame.subarray(0, split));
   await flush();
-  assert.equal(get("region-box").hidden, true);
+  assert.notEqual(get("reply-label").textContent, "已认出细节");
   call.bytes(frame.subarray(split));
   await flush();
-  assert.equal(get("region-box").hidden, false);
-  assert.equal(get("region-box").style.left, "40px");
-  assert.equal(get("region-tag").textContent, "胡须");
   assert.equal(get("reply-label").textContent, "已认出细节");
+  assert.equal(get("reply-heading").textContent, "胡须");
   assert.match(get("reply").textContent, /正在去知乎/);
   assert.match(get("kanshan-whisper").textContent, /胡须/);
   call.emit("searching", {query: "猫 胡须"});
@@ -532,14 +572,14 @@ test("切点和换图使晚到的 SSE 进度、结果与 401 全部失效", asyn
   calls[0].emit("recognized", {detail: "迟到旧细节"});
   calls[0].emit("result", {...calls[0].body, ...finding("旧细节")});
   await flush();
-  assert.equal(get("region-tag").textContent, "新细节");
+  assert.equal(get("reply-heading").textContent, "新细节");
   assert.equal(get("photo-pins").children.length, 0);
   choose("next.png");
   calls[1].emit("error", {status: 401, detail: "过期"});
   await flush();
   assert.deepEqual(uploads, [1, 2]);
   assert.equal(get("reply-label").textContent, "准备好了");
-  assert.equal(get("region-box").hidden, true);
+  assert.equal(get("region-halo").hidden, true);
   assert.equal(get("retry").hidden, true);
 });
 
@@ -621,8 +661,8 @@ test("图钉依据实际图像含留白定位，缩放后重排，点击可回�
   assert.equal(pins.children.length, 2);
   assert.equal(pins.children[0]["data-mode"], "science");
   assert.equal(pins.children[0]["data-active"], "true");
-  assert.deepEqual(get("trail-list").children.map(chip => chip.textContent), ["杯沿", "杯碟"]);
-  get("trail-list").children[1].fire("click");
+  assert.deepEqual(get("trail-set").children.map(chip => chip.textContent), ["杯沿", "杯碟"]);
+  get("trail-set").children[1].fire("click");
   await flush();
   assert.equal(points[3].body.x, 0.75);
   assert.equal(points[3].body.y, 0.75);
@@ -644,11 +684,11 @@ test("仅成功发现显示保存按钮，最多保留六条，换图清空编�
     assert.equal(get("save-note").disabled, false);
   }
   assert.deepEqual(get("photo-pins").children.map(pin => pin.textContent), ["1", "2", "3", "4", "5", "6"]);
-  assert.deepEqual(get("trail-list").children.map(chip => chip.textContent), ["细节7", "细节6", "细节5", "细节4", "细节3", "细节2"]);
+  assert.deepEqual(get("trail-set").children.map(chip => chip.textContent), ["细节7", "细节6", "细节5", "细节4", "细节3", "细节2"]);
   choose("next.png");
   assert.equal(get("save-note").disabled, true);
   assert.equal(get("photo-pins").children.length, 0);
-  assert.equal(get("trail-list").children.length, 0);
+  assert.equal(get("trail-set").children.length, 0);
 });
 
 test("手动改名取代原点的旧图钉，换点后仍用孩子纠正的名字回访", async () => {
@@ -1058,8 +1098,8 @@ test("摄像头被拒时显示空状态并给出提示", async () => {
   assert.equal(get("surface").disabled, true);
 });
 
-test("岛面一级只剩讲述与图标：控制条是图标按钮，提示行只在需要动手时出现，圈选处被岛挡住时画面自动上移", async () => {
-  const {get, points, clickPoint, choose} = await openDemo();
+test("岛面一级只剩讲述与图标：控制条是图标按钮，提示行只在需要动手时出现，照片只占面板以上那一截", async () => {
+  const {get, points, clickPoint} = await openDemo();
   // 控制条是图标按钮：靠 aria-label / title 说明，不在按钮里写文字。
   assert.equal(get("btn-flip")["aria-label"], "拍实物");
   assert.equal(get("btn-flip").title, "拍实物");
@@ -1067,24 +1107,23 @@ test("岛面一级只剩讲述与图标：控制条是图标按钮，提示行�
   assert.equal(get("read-aloud").disabled, true);
   // 平时不显示提示行，也不需要它。
   assert.equal(get("note").hidden, true);
-  assert.equal(get("photo").style.top, "0px");
-  assert.equal(get("photo").style.transform, "translateY(0px)");
+  // 面板顶边在 y=60（舞台 200×100、图 200×100）：照片区就是它上面那一截，照片完整显示在里面。
+  get("island").getBoundingClientRect = () => ({left: 0, top: 60, width: 200, height: 40});
   clickPoint(60, 40);
   await flush();
   assert.equal(get("island")["data-state"], "busy");
   assert.equal(get("note").hidden, true);
-  // 测试桩里岛顶在 0、点在 y=0.4（底边 0.44）：画面上移 68px，让点选处露在岛上方 24px 之外。
-  // 上移量走 transform（top 只留未上移时的位置）：整张大图不用逐帧重排重绘。
-  assert.equal(get("photo").style.top, "0px");
-  assert.equal(get("photo").style.transform, "translateY(-68px)");
-  // 结果回来后圈选框更低（底边 0.3+0.2=0.5）：继续上移到 74px，但画面底边不会移到岛顶之上。
+  // 照片完整落在面板上方：上沿留 12px 相框边，底边连同 26px 的相纸下巴仍在面板顶边之上。
+  const top = parseFloat(get("photo").style.top);
+  const height = parseFloat(get("photo").style.height);
+  assert.equal(top, 12);
+  assert.ok(top + height + 26 <= 60 - 12, "照片不能压到面板上");
+  // 不再整体上移去躲面板：答案回来、圈选框更低时，照片原地不动。
+  assert.equal(get("photo").style.transform, "");
   points[0].resolve({...finding("杯沿"), region: [0.2, 0.3, 0.25, 0.2]});
   await flush();
-  assert.equal(get("photo").style.transform, "translateY(-74px)");
-  // 换图后没有圈选处，画面回位。
-  choose("next.png");
-  await flush();
-  assert.equal(get("photo").style.transform, "translateY(0px)");
+  assert.equal(get("photo").style.top, "12px");
+  assert.equal(get("photo").style.transform, "");
 });
 
 test("没有 WebGL 时刘看山保留线稿：3D 模块不加载，情绪与动作仍走线稿姿态", async () => {
@@ -1540,7 +1579,8 @@ test("证据链按真实进度逐拍出现，每拍至少 1 秒，收拢成一�
   await flush();
   const last = get("chain").children.at(-1);
   assert.equal(last.className, "chain-sum");
-  assert.match(last.textContent, /认出「胡须」\s*→\s*检索 2 次\s*→\s*谈胡须/);
+  // 收拢后只留「来源」这一句：检索次数（真的去查过的证据）+ 知乎答主；原文标题交给标题条那枚胶囊
+  assert.match(last.textContent, /^来源 · 检索 2 次 → 知乎 · 作者甲$/);
   assert.equal(get("chain")["data-state"], "done");
   clock.advance(400);                                        // 收拢动画走完，正文才显形
   await flush();
@@ -1624,16 +1664,20 @@ test("决赛增强：显性展示知乎同款提问、多答主视角圆桌、�
     sources: [{url: "https://www.zhihu.com/question/1001/answer/2001", title: "什么是中国屋脊兽？", author: "艺旅文化", evidence: "屋脊兽最早是用来罩住固定瓦片的大铁钉"}]
   });
   await flush();
-  assert.equal(get("zhihu-question").hidden, false);
-  assert.match(get("zhihu-question").textContent, /为什么故宫屋檐上要排一排屋脊兽？/);
+  // 前置两颗永远排在这一行最前
+  assert.equal(get("quiz-trigger").hidden, false);
+  assert.equal(get("radar-btn").hidden, false);
+  // 其余的每轮随机留一颗：知乎同款好奇 / 去知乎发问 / 追问选项里恰好一颗可见
+  const rest = [get("zhihu-question"), get("ask-zhihu-trigger"), ...get("options").children];
+  assert.equal(rest.filter(node => !node.hidden).length, 1);
+  assert.match(get("zhihu-question").children.map(node => node.textContent).join(""), /为什么故宫屋檐上要排一排屋脊兽？/);
   assert.equal(get("perspectives-wrap").hidden, false);
-  assert.equal(get("perspectives-list").children.length, 2);
-  assert.equal(get("perspectives-list").children[0]["data-active"], "true");
-  assert.equal(get("quiz-bar").hidden, false);
+  const perspectiveCards = get("perspectives-list").children.filter(node => node.className === "perspective-card");
+  assert.equal(perspectiveCards.length, 2);
+  assert.equal(perspectiveCards[0]["data-active"], "true");
   assert.equal(get("atlas-grid").children.length, 1);
   assert.match(get("atlas-stats").textContent, /1 枚印章 · 1 位知乎答主/);
   assert.equal(get("share-zhihu").disabled, false);
-  assert.equal(get("radar-btn").hidden, false);
 
   // 点击「去知乎发问」展开手绘提问预览卡，并自动填充提问文案
   get("ask-zhihu-trigger").fire("click");

@@ -22,7 +22,14 @@ class PlanetsAndHomeRouteTests(unittest.TestCase):
         data = resp.json()
         self.assertIn("planets", data)
         ids = [p["id"] for p in data["planets"]]
-        self.assertEqual(ids, ["animal", "plant", "space", "build", "nature", "life", "unknown"])
+        self.assertEqual(
+            ids,
+            [
+                "animal", "plant", "space", "build", "nature", "life",
+                "huaxin", "qingre", "liqi", "huoxue", "zhixue", "zhike", "anshen",
+                "unknown",
+            ],
+        )
         for p in data["planets"]:
             self.assertNotIn("terms", p)
             self.assertIn("name", p)

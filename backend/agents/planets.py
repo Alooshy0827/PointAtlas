@@ -91,6 +91,65 @@ PLANETS: tuple[dict, ...] = (
             "晷", "秤", "算盘", "钥匙", "纽扣", "拉链", "电池", "磁铁",
         ),
     },
+    # 花时记美术包接入的七颗星球：24 花信 + 六大功效分组。
+    # 归属由前端内容库（pointatlas-home/src/data/flower-library.js）决定，
+    # 这里不设关键词表，分类规则与搜索链路都不会把它们判进来。
+    {
+        "id": "huaxin",
+        "name": "花信星球",
+        "hint": "二十四番花信风",
+        "color": "#d98aa5",
+        "goal": 24,
+        "terms": (),
+    },
+    {
+        "id": "qingre",
+        "name": "清热星球",
+        "hint": "清热类的花",
+        "color": "#4f9d8b",
+        "goal": 8,
+        "terms": (),
+    },
+    {
+        "id": "liqi",
+        "name": "理气星球",
+        "hint": "理气类的花",
+        "color": "#8fa0d9",
+        "goal": 8,
+        "terms": (),
+    },
+    {
+        "id": "huoxue",
+        "name": "活血星球",
+        "hint": "活血类的花",
+        "color": "#c9667a",
+        "goal": 8,
+        "terms": (),
+    },
+    {
+        "id": "zhixue",
+        "name": "止血星球",
+        "hint": "止血类的花",
+        "color": "#9a8f6b",
+        "goal": 8,
+        "terms": (),
+    },
+    {
+        "id": "zhike",
+        "name": "止咳星球",
+        "hint": "止咳平喘类的花",
+        "color": "#6fa3c7",
+        "goal": 8,
+        "terms": (),
+    },
+    {
+        "id": "anshen",
+        "name": "安神星球",
+        "hint": "养心安神类的花",
+        "color": "#9b86c9",
+        "goal": 8,
+        "terms": (),
+    },
 )
 
 UNKNOWN = {

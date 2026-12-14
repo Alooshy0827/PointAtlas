@@ -3,9 +3,14 @@ import { computed } from 'vue'
 import { state, closeOverlay, visitStamp, planetOf } from '../store/home.js'
 import { STAGES, STAGE_LABEL } from '../config.js'
 import { formatAgo, formatDay, daysUntil } from '../lib/format.js'
+import { stampFact } from '../data/stamp-library.js'
+import { stampCredit } from '../data/flower-library.js'
+import StampArt from './StampArt.vue'
 
 const item = computed(() => state.activeStamp)
 const planet = computed(() => (item.value ? planetOf(item.value.label) : null))
+const fact = computed(() => (item.value ? stampFact(item.value.label) : ''))
+const credit = computed(() => (item.value ? stampCredit(item.value.label) : null))
 const stageIndex = computed(() => (item.value ? STAGES.indexOf(item.value.stage) : 0))
 const nextReview = computed(() => {
   if (!item.value) return ''
@@ -25,11 +30,7 @@ const nextReview = computed(() => {
 
       <div class="h-sheet-body">
         <div class="stamp-hero">
-          <span
-            class="thumb"
-            :style="item.thumb ? { backgroundImage: `url(${item.thumb})` } : null"
-            aria-hidden="true"
-          ></span>
+          <StampArt :label="item.label" :planet="planet?.id || ''" :thumb="item.thumb" />
           <div class="stamp-hero-text">
             <span v-if="planet" class="tag">{{ planet.name }}</span>
             <p class="stage-line">
@@ -56,6 +57,26 @@ const nextReview = computed(() => {
             已回访 {{ item.reviews }} 次
             <template v-if="item.due_at"> · 下次回访：{{ formatDay(item.due_at) }}</template>
           </p>
+        </section>
+
+        <section v-if="fact" class="panel fact-panel">
+          <p class="panel-label">常识小注</p>
+          <p class="fact-line">{{ fact }}</p>
+        </section>
+
+        <section v-if="credit" class="panel">
+          <p class="panel-label">图片来源</p>
+          <div class="source">
+            <span class="byline">
+              {{ credit.species }}
+              <template v-if="credit.author"> · {{ credit.author }}</template>
+            </span>
+            <p class="excerpt">
+              许可：<a :href="credit.licenseUrl" target="_blank" rel="noopener noreferrer">{{ credit.license }}</a>
+              · <a :href="credit.url" target="_blank" rel="noopener noreferrer">查看原图出处</a>
+            </p>
+            <p v-if="credit.note" class="excerpt muted">{{ credit.note }}</p>
+          </div>
         </section>
 
         <section class="panel">

@@ -1,0 +1,3530 @@
+[
+  {
+    "id": "animal-cicada-shell",
+    "name": "蝉蜕",
+    "theme": "animal",
+    "hue": 34,
+    "sat": 0.45,
+    "mode": "black",
+    "kind": "drawn",
+    "ai_generated": false,
+    "file": "assets/stamps/animal-cicada-shell.png",
+    "sha256": "bd2b59b4bf481e68c3e125cac9e67e65c0c07b3996af1999b5922dcc4c24503c",
+    "palette": [
+      [
+        251,
+        248,
+        241
+      ],
+      [
+        230,
+        212,
+        188
+      ],
+      [
+        213,
+        165,
+        104
+      ],
+      [
+        162,
+        106,
+        31
+      ],
+      [
+        250,
+        248,
+        240
+      ],
+      [
+        221,
+        232,
+        186
+      ],
+      [
+        188,
+        219,
+        98
+      ],
+      [
+        133,
+        170,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.8567,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        -30,
+        -30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 15.5
+      }
+    },
+    "pipeline": "PIL 程序化绘制 896×896 纯黑底源图 → 居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/drawn/animal-cicada-shell.png",
+    "source_sha256": "743915c8d2c292c9346aca749f9418405a47b5715b9338185905ec2a12200755",
+    "generator": "程序化绘制（PIL）",
+    "brief": "studio photograph of a single empty cicada exoskeleton, translucent amber shell with complete legs and split back, whole specimen centered, isolated on a plain pure white seamless background, bright even lighting, no twig, no shadow, no text, no props, subject fills about 65 percent of the frame",
+    "source": {
+      "title": "蝉蜕",
+      "description": "PIL 绘制蝉蜕：头、胸、锥形腹部与三对分节足，背部裂线与体节以纸色镂空，纯黑底。"
+    }
+  },
+  {
+    "id": "animal-bee",
+    "name": "蜜蜂",
+    "theme": "animal",
+    "hue": 30,
+    "sat": 0.45,
+    "mode": "cutout",
+    "kind": "ai",
+    "ai_generated": true,
+    "file": "assets/stamps/animal-bee.png",
+    "sha256": "a6dcd7f74d7b26744e38e7d94906743893af4048d56d19a33b09ef1740664b02",
+    "palette": [
+      [
+        251,
+        247,
+        241
+      ],
+      [
+        230,
+        209,
+        188
+      ],
+      [
+        213,
+        158,
+        104
+      ],
+      [
+        162,
+        97,
+        31
+      ],
+      [
+        250,
+        248,
+        240
+      ],
+      [
+        221,
+        232,
+        186
+      ],
+      [
+        188,
+        219,
+        98
+      ],
+      [
+        133,
+        170,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.8174,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        -30,
+        -30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 43.2
+      }
+    },
+    "pipeline": "rembg isnet-general-use 抠图 → 主体亮度归一化（γ=0.9）→ 纯黑底居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/crops/animal-bee.png",
+    "source_sha256": "25abbbf7910faf56672729b7c6f16df905931ec13713e47d61bf513fa6a9eda1",
+    "generator": "Pollinations image API · model sana",
+    "prompt": "studio photograph of a single honeybee seen from above, full body with wings spread, wide framing with generous empty space, the bee occupies about 62 percent of the frame, isolated on a plain warm white seamless background, soft even lighting, no cast shadow, no branch, no perch, no text, no props",
+    "seed": 7413,
+    "model": "sana",
+    "request_url": null,
+    "fetched_at": null,
+    "raw_source_note": "试产阶段直接请求生成，未保存请求 URL；seed/模型取自原图 EXIF。",
+    "source_note": "AI 文生图，白底/黑底物件照；非真实照片，不涉及第三方作者与许可。"
+  },
+  {
+    "id": "animal-penguin",
+    "name": "企鹅",
+    "theme": "animal",
+    "hue": 26,
+    "sat": 0.45,
+    "mode": "cutout",
+    "kind": "ai",
+    "ai_generated": true,
+    "file": "assets/stamps/animal-penguin.png",
+    "sha256": "854838c3cb28d759eb496b77e425a0ea97c2f55a10d2d19a1df02c844b8b51ed",
+    "palette": [
+      [
+        251,
+        247,
+        241
+      ],
+      [
+        230,
+        206,
+        188
+      ],
+      [
+        213,
+        151,
+        104
+      ],
+      [
+        162,
+        88,
+        31
+      ],
+      [
+        250,
+        248,
+        240
+      ],
+      [
+        221,
+        232,
+        186
+      ],
+      [
+        188,
+        219,
+        98
+      ],
+      [
+        133,
+        170,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.8307,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        -30,
+        -30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 88.8
+      }
+    },
+    "pipeline": "rembg isnet-general-use 抠图 → 主体亮度归一化（γ=1.105）→ 纯黑底居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/crops/animal-penguin.png",
+    "source_sha256": "b89634c80236039835403f69c0d860a066b6acfd51892e004667e12174622888",
+    "generator": "Pollinations image API · model turbo",
+    "prompt": "studio photograph of a single emperor penguin standing upright, full body, front view, isolated on a plain pure white seamless background, bright even lighting, no shadow, no ice, no text, subject fills about 68 percent of the frame",
+    "seed": 98054,
+    "model": "turbo",
+    "request_url": "https://image.pollinations.ai/prompt/studio%20photograph%20of%20a%20single%20emperor%20penguin%20standing%20upright%2C%20full%20body%2C%20front%20view%2C%20isolated%20on%20a%20plain%20pure%20white%20seamless%20background%2C%20bright%20even%20lighting%2C%20no%20shadow%2C%20no%20ice%2C%20no%20text%2C%20subject%20fills%20about%2068%20percent%20of%20the%20frame?width=896&height=1024&seed=98054&model=turbo&nologo=true&enhance=false",
+    "fetched_at": "2026-12-13T14:20:07Z",
+    "raw_source_note": null,
+    "source_note": "AI 文生图，白底/黑底物件照；非真实照片，不涉及第三方作者与许可。"
+  },
+  {
+    "id": "animal-goose",
+    "name": "大雁",
+    "theme": "animal",
+    "hue": 30,
+    "sat": 0.45,
+    "mode": "cutout",
+    "kind": "ai",
+    "ai_generated": true,
+    "file": "assets/stamps/animal-goose.png",
+    "sha256": "2c69193ed5d0704faf7ce5f5200c53276823b051732466ccbe2c0b60f1c0fa45",
+    "palette": [
+      [
+        251,
+        247,
+        241
+      ],
+      [
+        230,
+        209,
+        188
+      ],
+      [
+        213,
+        158,
+        104
+      ],
+      [
+        162,
+        97,
+        31
+      ],
+      [
+        250,
+        248,
+        240
+      ],
+      [
+        221,
+        232,
+        186
+      ],
+      [
+        188,
+        219,
+        98
+      ],
+      [
+        133,
+        170,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.9181,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        -30,
+        -30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 44.9
+      }
+    },
+    "pipeline": "rembg isnet-general-use 抠图 → 主体亮度归一化（γ=0.45）→ 纯黑底居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/crops/animal-goose.png",
+    "source_sha256": "99c2c293727a8d48c77498cbe63092da51b9fde5ca24781a0be473c56f7ff77b",
+    "generator": "Pollinations image API · model turbo",
+    "prompt": "photograph of a single Canada goose flying with wings fully spread, long black neck, white cheek patch, whole bird centered on a plain pure white background, no landscape, no shadow, no text",
+    "seed": 870001,
+    "model": "turbo",
+    "request_url": "https://image.pollinations.ai/prompt/photograph%20of%20a%20single%20Canada%20goose%20flying%20with%20wings%20fully%20spread%2C%20long%20black%20neck%2C%20white%20cheek%20patch%2C%20whole%20bird%20centered%20on%20a%20plain%20pure%20white%20background%2C%20no%20landscape%2C%20no%20shadow%2C%20no%20text?width=896&height=1024&seed=870001&model=turbo&nologo=true&enhance=false",
+    "fetched_at": "2026-12-13T14:35:36Z",
+    "raw_source_note": null,
+    "source_note": "AI 文生图，白底/黑底物件照；非真实照片，不涉及第三方作者与许可。"
+  },
+  {
+    "id": "animal-spider",
+    "name": "蜘蛛",
+    "theme": "animal",
+    "hue": 24,
+    "sat": 0.45,
+    "mode": "cutout",
+    "kind": "ai",
+    "ai_generated": true,
+    "file": "assets/stamps/animal-spider.png",
+    "sha256": "b432737c84426e503fe56166790a9cb7f5bd8986f181dbbf7a21a00afe7fdae9",
+    "palette": [
+      [
+        251,
+        247,
+        241
+      ],
+      [
+        230,
+        205,
+        188
+      ],
+      [
+        213,
+        147,
+        104
+      ],
+      [
+        162,
+        84,
+        31
+      ],
+      [
+        251,
+        248,
+        240
+      ],
+      [
+        228,
+        232,
+        186
+      ],
+      [
+        209,
+        219,
+        98
+      ],
+      [
+        157,
+        170,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.8965,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        30,
+        30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 27.1
+      }
+    },
+    "pipeline": "rembg isnet-general-use 抠图 → 主体亮度归一化（γ=0.605）→ 纯黑底居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/crops/animal-spider.png",
+    "source_sha256": "ec3ab348a1fbc5b724b559dba78ed1ff2986d9ebcb64fea66a36b8cefc678518",
+    "generator": "Pollinations image API · model turbo",
+    "prompt": "macro photograph of a single garden spider seen from above, eight legs spread symmetrically, whole body centered, isolated on a plain pure white seamless background, bright even lighting, no web, no shadow, no text, subject fills about 65 percent of the frame",
+    "seed": 272556,
+    "model": "turbo",
+    "request_url": "https://image.pollinations.ai/prompt/macro%20photograph%20of%20a%20single%20garden%20spider%20seen%20from%20above%2C%20eight%20legs%20spread%20symmetrically%2C%20whole%20body%20centered%2C%20isolated%20on%20a%20plain%20pure%20white%20seamless%20background%2C%20bright%20even%20lighting%2C%20no%20web%2C%20no%20shadow%2C%20no%20text%2C%20subject%20fills%20about%2065%20percent%20of%20the%20frame?width=896&height=1024&seed=272556&model=turbo&nologo=true&enhance=false",
+    "fetched_at": "2026-12-13T14:21:10Z",
+    "raw_source_note": null,
+    "source_note": "AI 文生图，白底/黑底物件照；非真实照片，不涉及第三方作者与许可。"
+  },
+  {
+    "id": "animal-whale",
+    "name": "鲸",
+    "theme": "animal",
+    "hue": 35,
+    "sat": 0.45,
+    "mode": "black",
+    "kind": "drawn",
+    "ai_generated": false,
+    "file": "assets/stamps/animal-whale.png",
+    "sha256": "240145d98cd406c0c335291a1a55538ed72fe00267e5c09bcd79c4a7eb536369",
+    "palette": [
+      [
+        251,
+        248,
+        241
+      ],
+      [
+        230,
+        213,
+        188
+      ],
+      [
+        213,
+        167,
+        104
+      ],
+      [
+        162,
+        108,
+        31
+      ],
+      [
+        250,
+        248,
+        240
+      ],
+      [
+        221,
+        232,
+        186
+      ],
+      [
+        188,
+        219,
+        98
+      ],
+      [
+        133,
+        170,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.8168,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        30,
+        30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 34.3
+      }
+    },
+    "pipeline": "PIL 程序化绘制 896×896 纯黑底源图 → 居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/drawn/animal-whale.png",
+    "source_sha256": "48cf2fa193b15e23879fe3aea0bd5773a7037b75f8c75a3529d02ae5d6e79a2f",
+    "generator": "程序化绘制（PIL）",
+    "brief": "photograph of a single humpback whale, full body side view, whole animal centered, isolated on a plain pure white seamless background, bright even lighting, no water, no shadow, no text, subject fills about 70 percent of the frame",
+    "source": {
+      "title": "鲸",
+      "description": "PIL 绘制抹香鲸侧影：方头、窄下颌、尾鳍、胸鳍、背峰与喷水，纯黑底。"
+    }
+  },
+  {
+    "id": "plant-ginkgo",
+    "name": "银杏叶",
+    "theme": "plant",
+    "hue": 70,
+    "sat": 0.4,
+    "mode": "cutout",
+    "kind": "ai",
+    "ai_generated": true,
+    "file": "assets/stamps/plant-ginkgo.png",
+    "sha256": "147176e13ada1ecae309bf9fbdfa16b4a56b08373147b4657a8d48b86830f08b",
+    "palette": [
+      [
+        250,
+        248,
+        241
+      ],
+      [
+        221,
+        227,
+        191
+      ],
+      [
+        190,
+        207,
+        110
+      ],
+      [
+        136,
+        155,
+        39
+      ],
+      [
+        251,
+        246,
+        240
+      ],
+      [
+        232,
+        190,
+        186
+      ],
+      [
+        219,
+        108,
+        98
+      ],
+      [
+        170,
+        36,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.7223,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        -30,
+        -30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 132.2
+      }
+    },
+    "pipeline": "rembg isnet-general-use 抠图 → 主体亮度归一化（γ=1.209）→ 纯黑底居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/crops/plant-ginkgo.png",
+    "source_sha256": "470482ba756c389ddf9c63da6d6215d100aa2ccee6194208ad829fdd6edbe153",
+    "generator": "Pollinations image API · model turbo",
+    "prompt": "macro photograph of a single ginkgo biloba leaf, unmistakable fan shape with a shallow notch at the broad top, golden yellow, fine dichotomous veins, short stem, whole leaf centered on a plain pure white background, no shadow, no other leaves, no text",
+    "seed": 810777,
+    "model": "turbo",
+    "request_url": "https://image.pollinations.ai/prompt/macro%20photograph%20of%20a%20single%20ginkgo%20biloba%20leaf%2C%20unmistakable%20fan%20shape%20with%20a%20shallow%20notch%20at%20the%20broad%20top%2C%20golden%20yellow%2C%20fine%20dichotomous%20veins%2C%20short%20stem%2C%20whole%20leaf%20centered%20on%20a%20plain%20pure%20white%20background%2C%20no%20shadow%2C%20no%20other%20leaves%2C%20no%20text?width=896&height=1024&seed=810777&model=turbo&nologo=true&enhance=false",
+    "fetched_at": "2026-12-13T15:24:44Z",
+    "raw_source_note": null,
+    "source_note": "AI 文生图，白底/黑底物件照；非真实照片，不涉及第三方作者与许可。"
+  },
+  {
+    "id": "plant-dandelion",
+    "name": "蒲公英",
+    "theme": "plant",
+    "hue": 85,
+    "sat": 0.4,
+    "mode": "black",
+    "kind": "drawn",
+    "ai_generated": false,
+    "file": "assets/stamps/plant-dandelion.png",
+    "sha256": "cff4f955493c2c0b8e281bceb5449a9d15efb71512a20bebd44e894be5b58576",
+    "palette": [
+      [
+        250,
+        248,
+        241
+      ],
+      [
+        212,
+        227,
+        191
+      ],
+      [
+        166,
+        207,
+        110
+      ],
+      [
+        107,
+        155,
+        39
+      ],
+      [
+        251,
+        246,
+        240
+      ],
+      [
+        232,
+        190,
+        186
+      ],
+      [
+        219,
+        108,
+        98
+      ],
+      [
+        170,
+        36,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.8844,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        -30,
+        -30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 21.7
+      }
+    },
+    "pipeline": "PIL 程序化绘制 896×896 纯黑底源图 → 居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/drawn/plant-dandelion.png",
+    "source_sha256": "b6b12321aa762520e530a7a3c874d51a3403a0667922c7c80db6f31b06804647",
+    "generator": "程序化绘制（PIL）",
+    "brief": "macro photograph of a single dandelion seed head, complete white sphere with a few flying seeds, centered, isolated on a plain pure white seamless background, bright even lighting, no shadow, no text, subject fills about 65 percent of the frame",
+    "source": {
+      "title": "蒲公英",
+      "description": "PIL 绘制蒲公英冠毛球：28 组放射细毛、中心花托、三颗飘散种子与茎，纯黑底。"
+    }
+  },
+  {
+    "id": "plant-lotus-leaf",
+    "name": "荷叶",
+    "theme": "plant",
+    "hue": 100,
+    "sat": 0.4,
+    "mode": "cutout",
+    "kind": "ai",
+    "ai_generated": true,
+    "file": "assets/stamps/plant-lotus-leaf.png",
+    "sha256": "4ff7737d15b66fef4bff610379ada1d50f7d92e0f29992ac4694f6e9960899fc",
+    "palette": [
+      [
+        249,
+        248,
+        241
+      ],
+      [
+        203,
+        227,
+        191
+      ],
+      [
+        142,
+        207,
+        110
+      ],
+      [
+        78,
+        155,
+        39
+      ],
+      [
+        248,
+        248,
+        242
+      ],
+      [
+        186,
+        232,
+        205
+      ],
+      [
+        98,
+        219,
+        148
+      ],
+      [
+        24,
+        170,
+        85
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.5401,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        -30,
+        -30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 166.9
+      }
+    },
+    "pipeline": "rembg isnet-general-use 抠图 → 主体亮度归一化（γ=0.763）→ 纯黑底居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/crops/plant-lotus-leaf.png",
+    "source_sha256": "5ce768139da0c093e743007f0b2766a562d6cef561e3d3df467160afc1bfa75c",
+    "generator": "Pollinations image API · model turbo",
+    "prompt": "top view photograph of one single round green lotus leaf, radial veins from the center, shallow central dimple, no flower, no bud, no water drops, whole leaf centered on a plain pure white background, no shadow, no text",
+    "seed": 830001,
+    "model": "turbo",
+    "request_url": "https://image.pollinations.ai/prompt/top%20view%20photograph%20of%20one%20single%20round%20green%20lotus%20leaf%2C%20radial%20veins%20from%20the%20center%2C%20shallow%20central%20dimple%2C%20no%20flower%2C%20no%20bud%2C%20no%20water%20drops%2C%20whole%20leaf%20centered%20on%20a%20plain%20pure%20white%20background%2C%20no%20shadow%2C%20no%20text?width=896&height=1024&seed=830001&model=turbo&nologo=true&enhance=false",
+    "fetched_at": "2026-12-13T14:30:43Z",
+    "raw_source_note": null,
+    "source_note": "AI 文生图，白底/黑底物件照；非真实照片，不涉及第三方作者与许可。"
+  },
+  {
+    "id": "plant-tree-rings",
+    "name": "年轮",
+    "theme": "plant",
+    "hue": 78,
+    "sat": 0.4,
+    "mode": "cutout",
+    "kind": "ai",
+    "ai_generated": true,
+    "file": "assets/stamps/plant-tree-rings.png",
+    "sha256": "5f9a443ae885281ddf648e677aa22eedb72c837de63efcbdf90b58acc188b15c",
+    "palette": [
+      [
+        250,
+        248,
+        241
+      ],
+      [
+        216,
+        227,
+        191
+      ],
+      [
+        177,
+        207,
+        110
+      ],
+      [
+        120,
+        155,
+        39
+      ],
+      [
+        251,
+        248,
+        240
+      ],
+      [
+        232,
+        213,
+        186
+      ],
+      [
+        219,
+        168,
+        98
+      ],
+      [
+        170,
+        109,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.7162,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        -30,
+        -30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 67.8
+      }
+    },
+    "pipeline": "rembg isnet-general-use 抠图 → 主体亮度归一化（γ=0.878）→ 纯黑底居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/crops/plant-tree-rings.png",
+    "source_sha256": "15134dc73c19e3eba7dbed1512f8426c1741ccd6e6ff76467e8627049b4d1911",
+    "generator": "Pollinations image API · model turbo",
+    "prompt": "photograph of a single tree trunk cross section showing concentric annual rings, whole round slice centered, isolated on a plain pure white seamless background, bright even lighting, no bark debris, no shadow, no text, subject fills about 68 percent of the frame",
+    "seed": 414608,
+    "model": "turbo",
+    "request_url": "https://image.pollinations.ai/prompt/photograph%20of%20a%20single%20tree%20trunk%20cross%20section%20showing%20concentric%20annual%20rings%2C%20whole%20round%20slice%20centered%2C%20isolated%20on%20a%20plain%20pure%20white%20seamless%20background%2C%20bright%20even%20lighting%2C%20no%20bark%20debris%2C%20no%20shadow%2C%20no%20text%2C%20subject%20fills%20about%2068%20percent%20of%20the%20frame?width=896&height=1024&seed=414608&model=turbo&nologo=true&enhance=false",
+    "fetched_at": "2026-12-13T14:24:42Z",
+    "raw_source_note": null,
+    "source_note": "AI 文生图，白底/黑底物件照；非真实照片，不涉及第三方作者与许可。"
+  },
+  {
+    "id": "plant-pinecone",
+    "name": "松果",
+    "theme": "plant",
+    "hue": 82,
+    "sat": 0.4,
+    "mode": "black",
+    "kind": "drawn",
+    "ai_generated": false,
+    "file": "assets/stamps/plant-pinecone.png",
+    "sha256": "13cef13e2037f8b07cfd0e1e0a1b0bed901b37c2d9c459d4da62079c4f2fff6a",
+    "palette": [
+      [
+        250,
+        248,
+        241
+      ],
+      [
+        214,
+        227,
+        191
+      ],
+      [
+        171,
+        207,
+        110
+      ],
+      [
+        112,
+        155,
+        39
+      ],
+      [
+        251,
+        246,
+        240
+      ],
+      [
+        232,
+        190,
+        186
+      ],
+      [
+        219,
+        108,
+        98
+      ],
+      [
+        170,
+        36,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.7671,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        30,
+        30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 44.7
+      }
+    },
+    "pipeline": "PIL 程序化绘制 896×896 纯黑底源图 → 居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/drawn/plant-pinecone.png",
+    "source_sha256": "6d42e57986bc947a1b03283737118695fb2251974a4e9247563c2d18feaeb8ad",
+    "generator": "程序化绘制（PIL）",
+    "brief": "studio photograph of a single pine cone standing upright, whole cone centered, isolated on a plain pure white seamless background, bright even lighting, no shadow, no branch, no text, subject fills about 65 percent of the frame",
+    "source": {
+      "title": "松果",
+      "description": "PIL 绘制直立松果：椭圆果体、六层鳞片、顶部尖与短柄，纯黑底。"
+    }
+  },
+  {
+    "id": "plant-bamboo",
+    "name": "竹子",
+    "theme": "plant",
+    "hue": 95,
+    "sat": 0.4,
+    "mode": "cutout",
+    "kind": "ai",
+    "ai_generated": true,
+    "file": "assets/stamps/plant-bamboo.png",
+    "sha256": "448a1789bd6ee12ac9afc5fc02385982d736658bf724af8b4cb83d4ca2ee4641",
+    "palette": [
+      [
+        249,
+        248,
+        241
+      ],
+      [
+        206,
+        227,
+        191
+      ],
+      [
+        150,
+        207,
+        110
+      ],
+      [
+        87,
+        155,
+        39
+      ],
+      [
+        251,
+        246,
+        240
+      ],
+      [
+        232,
+        190,
+        186
+      ],
+      [
+        219,
+        108,
+        98
+      ],
+      [
+        170,
+        36,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.8838,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        30,
+        30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 39.4
+      }
+    },
+    "pipeline": "rembg isnet-general-use 抠图 → 主体亮度归一化（γ=0.6）→ 纯黑底居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/crops/plant-bamboo.png",
+    "source_sha256": "5a4f390d999b75c3bbae3963e4ed4462cbade3c4b8db74d70f51975250f04b2a",
+    "generator": "Pollinations image API · model turbo",
+    "prompt": "studio photograph of one tall green bamboo stalk with clear ring-shaped nodes and a few narrow leaves near the top, whole stalk vertical and centered, isolated on a plain pure white seamless background, even light, no shadow, no text, subject fills about 70 percent of the frame",
+    "seed": 890001,
+    "model": "turbo",
+    "request_url": "https://image.pollinations.ai/prompt/studio%20photograph%20of%20one%20tall%20green%20bamboo%20stalk%20with%20clear%20ring-shaped%20nodes%20and%20a%20few%20narrow%20leaves%20near%20the%20top%2C%20whole%20stalk%20vertical%20and%20centered%2C%20isolated%20on%20a%20plain%20pure%20white%20seamless%20background%2C%20even%20light%2C%20no%20shadow%2C%20no%20text%2C%20subject%20fills%20about%2070%20percent%20of%20the%20frame?width=896&height=1024&seed=890001&model=turbo&nologo=true&enhance=false",
+    "fetched_at": "2026-12-13T15:13:25Z",
+    "raw_source_note": null,
+    "source_note": "AI 文生图，白底/黑底物件照；非真实照片，不涉及第三方作者与许可。"
+  },
+  {
+    "id": "space-big-dipper",
+    "name": "北斗七星",
+    "theme": "space",
+    "hue": 220,
+    "sat": 0.35,
+    "mode": "black",
+    "kind": "drawn",
+    "ai_generated": false,
+    "file": "assets/stamps/space-big-dipper.png",
+    "sha256": "a59145760abb8d89614e0fb0b200e4f316713c59b2672bdb8f1d2c5311a53e31",
+    "palette": [
+      [
+        248,
+        247,
+        242
+      ],
+      [
+        193,
+        204,
+        225
+      ],
+      [
+        116,
+        144,
+        200
+      ],
+      [
+        46,
+        80,
+        148
+      ],
+      [
+        251,
+        246,
+        240
+      ],
+      [
+        232,
+        190,
+        186
+      ],
+      [
+        219,
+        108,
+        98
+      ],
+      [
+        170,
+        36,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.9641,
+    "screen": {
+      "peak_angle_deg": 69.44,
+      "period_px": 29.96,
+      "peak_bin": [
+        -3,
+        -8
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 10.9
+      }
+    },
+    "pipeline": "PIL 程序化绘制 896×896 纯黑底源图 → 居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/drawn/space-big-dipper.png",
+    "source_sha256": "b391b7ca4d8cd63a82434798d48d6bfb68421feea36007cd0d6bc1cbb61caf5b",
+    "generator": "程序化绘制（PIL）",
+    "brief": "astronomy image of the Big Dipper constellation, seven bright white stars connected by thin glowing lines, centered, isolated on a pure black night sky, high contrast, no labels, no text, no other stars, subject fills about 65 percent of the frame",
+    "source": {
+      "title": "北斗七星",
+      "description": "PIL 绘制北斗七星：按天枢、天璇、天玑、天权、玉衡、开阳、摇光的相对位置布点，以细线连接斗勺与斗柄，纯黑底。"
+    }
+  },
+  {
+    "id": "space-solar-eclipse",
+    "name": "日食",
+    "theme": "space",
+    "hue": 230,
+    "sat": 0.35,
+    "mode": "black",
+    "kind": "real_photo",
+    "ai_generated": false,
+    "file": "assets/stamps/space-solar-eclipse.png",
+    "sha256": "e301c527add121cdf8455073b9b9a896bd65caafdd91b48f0c391ce95f1b22cd",
+    "palette": [
+      [
+        248,
+        247,
+        242
+      ],
+      [
+        193,
+        198,
+        225
+      ],
+      [
+        116,
+        130,
+        200
+      ],
+      [
+        46,
+        63,
+        148
+      ],
+      [
+        251,
+        246,
+        242
+      ],
+      [
+        232,
+        186,
+        205
+      ],
+      [
+        219,
+        98,
+        148
+      ],
+      [
+        170,
+        24,
+        85
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.8986,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        -30,
+        -30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 44.4
+      }
+    },
+    "pipeline": "NASA 原图中心方裁、压黑天空 → 居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/crops/space-solar-eclipse.png",
+    "source_sha256": "f94a1815f3b27326e2d9617bacfbe27e1ba55324ba3478fb74b099c5c196c60a",
+    "generator": "NASA public-domain image",
+    "brief": "astronomy photograph of a total solar eclipse, bright white corona ring surrounding a black moon, centered, isolated on a pure black sky, high contrast, no stars, no text, no lens flare, subject fills about 62 percent of the frame",
+    "source": {
+      "title": "2017 Total Solar Eclipse",
+      "author": "NASA / Aubrey Gemignani",
+      "license": "Public Domain (NASA media usage guidelines)",
+      "license_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+      "source_page": "https://images.nasa.gov/details/NHQ201708210100",
+      "original_url": "https://images-assets.nasa.gov/image/NHQ201708210100/NHQ201708210100~medium.jpg",
+      "modifications": "中心方裁日冕、压黑天空并映射为纸色，再经四级色阶与 45°/6px 斜线网屏；颜色改为太空主题单色 ramp。"
+    }
+  },
+  {
+    "id": "space-moon-phase",
+    "name": "月相",
+    "theme": "space",
+    "hue": 220,
+    "sat": 0.35,
+    "mode": "nasa",
+    "kind": "real_photo",
+    "ai_generated": false,
+    "file": "assets/stamps/space-moon-phase.png",
+    "sha256": "5c929cc940730ca38a5e01473162a8cb7c67522cf4adece9bca93ed332452ff9",
+    "palette": [
+      [
+        248,
+        247,
+        242
+      ],
+      [
+        193,
+        204,
+        225
+      ],
+      [
+        116,
+        144,
+        200
+      ],
+      [
+        46,
+        80,
+        148
+      ],
+      [
+        251,
+        246,
+        240
+      ],
+      [
+        232,
+        190,
+        186
+      ],
+      [
+        219,
+        108,
+        98
+      ],
+      [
+        170,
+        36,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.8253,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        30,
+        30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 61.8
+      }
+    },
+    "pipeline": "NASA 原图提取月盘、抬升地照 → 居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/raw/space-moon-phase_nasa.jpg",
+    "source_sha256": "772e275b736abd459b89d86eaa5934b75fe1cbd4743fa1496835e371203ac6b4",
+    "generator": "NASA public-domain image",
+    "brief": "NASA SVS waxing crescent moon frame, full lunar disk with earthshine, centered on black",
+    "source": {
+      "title": "Moon Phase and Libration 2028 · Waxing Crescent",
+      "author": "NASA's Scientific Visualization Studio / Ernie Wright",
+      "license": "Public Domain (NASA media usage guidelines)",
+      "license_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+      "source_page": "https://svs.gsfc.nasa.gov/5187/",
+      "original_url": "https://svs.gsfc.nasa.gov/vis/a000000/a005000/a005048/phase_waxing_crescent.2028_print.jpg",
+      "modifications": "提取完整月盘、抬升地照亮度（×1.25 后 γ=0.55）、缩放至画布 75% 并置于纯黑底，再经四级色阶与 45°/6px 斜线网屏；仅保留明暗结构，颜色改为太空主题单色 ramp。"
+    }
+  },
+  {
+    "id": "space-meteor",
+    "name": "流星",
+    "theme": "space",
+    "hue": 215,
+    "sat": 0.35,
+    "mode": "black",
+    "kind": "drawn",
+    "ai_generated": false,
+    "file": "assets/stamps/space-meteor.png",
+    "sha256": "d62d82529cae6220c160d8a172ed0ed5d96bbe3e4ba7a81535f7a14f402f0097",
+    "palette": [
+      [
+        248,
+        247,
+        242
+      ],
+      [
+        193,
+        206,
+        225
+      ],
+      [
+        116,
+        151,
+        200
+      ],
+      [
+        46,
+        88,
+        148
+      ],
+      [
+        251,
+        246,
+        240
+      ],
+      [
+        232,
+        190,
+        186
+      ],
+      [
+        219,
+        108,
+        98
+      ],
+      [
+        170,
+        36,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.9673,
+    "screen": {
+      "peak_angle_deg": 35.54,
+      "period_px": 29.76,
+      "peak_bin": [
+        -7,
+        -5
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 13.0
+      }
+    },
+    "pipeline": "PIL 程序化绘制 896×896 纯黑底源图 → 居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/drawn/space-meteor.png",
+    "source_sha256": "0b1c0bf2b99e512eea1ea965a7c95acbadd9b89628573da3e181bfb2f2babd3b",
+    "generator": "程序化绘制（PIL）",
+    "brief": "astronomy photograph of a single bright meteor fireball with a long glowing tail, centered, isolated on a pure black night sky, high contrast, no text, no landscape, subject fills about 65 percent of the frame",
+    "source": {
+      "title": "流星",
+      "description": "PIL 绘制流星：锥形亮迹、圆形亮头、3 颗溅射点与 6 颗暗星，纯黑底。"
+    }
+  },
+  {
+    "id": "space-saturn",
+    "name": "土星",
+    "theme": "space",
+    "hue": 225,
+    "sat": 0.35,
+    "mode": "black",
+    "kind": "drawn",
+    "ai_generated": false,
+    "file": "assets/stamps/space-saturn.png",
+    "sha256": "863599e8f305227776b66beca49a50ef974a231282950cb6a5cb4cf672e2b7c5",
+    "palette": [
+      [
+        248,
+        247,
+        242
+      ],
+      [
+        193,
+        201,
+        225
+      ],
+      [
+        116,
+        137,
+        200
+      ],
+      [
+        46,
+        71,
+        148
+      ],
+      [
+        251,
+        246,
+        240
+      ],
+      [
+        232,
+        190,
+        186
+      ],
+      [
+        219,
+        108,
+        98
+      ],
+      [
+        170,
+        36,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.8762,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        30,
+        30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 23.7
+      }
+    },
+    "pipeline": "PIL 程序化绘制 896×896 纯黑底源图 → 居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/drawn/space-saturn.png",
+    "source_sha256": "34b07686718fe2d920bd7f13d6509e804b6e790a09b84060d3726ec35c7d982c",
+    "generator": "程序化绘制（PIL）",
+    "brief": "astronomy photograph of the planet Saturn with its rings, full planet centered, isolated on a pure black sky, crisp rings, high contrast, no text, no stars, subject fills about 65 percent of the frame",
+    "source": {
+      "title": "土星",
+      "description": "PIL 绘制土星：行星圆面与前后两段环带、环缝，纯黑底。"
+    }
+  },
+  {
+    "id": "space-milky-way",
+    "name": "银河",
+    "theme": "space",
+    "hue": 230,
+    "sat": 0.35,
+    "mode": "black",
+    "kind": "drawn",
+    "ai_generated": false,
+    "file": "assets/stamps/space-milky-way.png",
+    "sha256": "fe222dd2ce25c0e5ed8d58c042e32be64de325c41d9937993c94128b5af863ff",
+    "palette": [
+      [
+        248,
+        247,
+        242
+      ],
+      [
+        193,
+        198,
+        225
+      ],
+      [
+        116,
+        130,
+        200
+      ],
+      [
+        46,
+        63,
+        148
+      ],
+      [
+        251,
+        246,
+        240
+      ],
+      [
+        232,
+        190,
+        186
+      ],
+      [
+        219,
+        108,
+        98
+      ],
+      [
+        170,
+        36,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.8364,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        -30,
+        -30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 51.8
+      }
+    },
+    "pipeline": "PIL 程序化绘制 896×896 纯黑底源图 → 居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/drawn/space-milky-way.png",
+    "source_sha256": "b8853a572cd4caf41b43c5c30c7243cfb9fedcaea50fa9b95448d66470b733d6",
+    "generator": "程序化绘制（PIL）",
+    "brief": "astronomy photograph of the Milky Way galaxy band, dense star clouds and dark dust lanes, centered, isolated on a pure black night sky, high contrast, no landscape, no text, subject fills about 70 percent of the frame",
+    "source": {
+      "title": "银河",
+      "description": "PIL 绘制银河带：沿曲线排布的三层光带、暗尘埃缝、420 颗随机星点（seed 20261213）与 18 颗十字亮星，纯黑底。"
+    }
+  },
+  {
+    "id": "build-mortise-tenon",
+    "name": "榫卯",
+    "theme": "build",
+    "hue": 18,
+    "sat": 0.42,
+    "mode": "black",
+    "kind": "drawn",
+    "ai_generated": false,
+    "file": "assets/stamps/build-mortise-tenon.png",
+    "sha256": "1884025cd3b0872e6ffe19781f18ef0c7818aaad109d8e75919a7fb1bad6df02",
+    "palette": [
+      [
+        251,
+        247,
+        241
+      ],
+      [
+        228,
+        201,
+        190
+      ],
+      [
+        209,
+        138,
+        107
+      ],
+      [
+        158,
+        72,
+        36
+      ],
+      [
+        251,
+        248,
+        240
+      ],
+      [
+        228,
+        232,
+        186
+      ],
+      [
+        209,
+        219,
+        98
+      ],
+      [
+        157,
+        170,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.8491,
+    "screen": {
+      "peak_angle_deg": 90.0,
+      "period_px": 32.0,
+      "peak_bin": [
+        0,
+        -8
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 36.0
+      }
+    },
+    "pipeline": "PIL 程序化绘制 896×896 纯黑底源图 → 居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/drawn/build-mortise-tenon.png",
+    "source_sha256": "2590d0ed3061699d1d14bb66593a370fa77426087193a8ff5d5a62851f7f36c7",
+    "generator": "程序化绘制（PIL）",
+    "brief": "studio photograph of a wooden mortise and tenon joint, two interlocking pieces of aged wood, centered, isolated on a plain pure white seamless background, bright even lighting, no shadow, no tools, no text, subject fills about 65 percent of the frame",
+    "source": {
+      "title": "榫卯",
+      "description": "PIL 绘制两根带透视厚度的木构件，左端卯口与右端榫头相对，纯黑底。"
+    }
+  },
+  {
+    "id": "build-dougong",
+    "name": "斗拱",
+    "theme": "build",
+    "hue": 20,
+    "sat": 0.42,
+    "mode": "black",
+    "kind": "drawn",
+    "ai_generated": false,
+    "file": "assets/stamps/build-dougong.png",
+    "sha256": "696b4259bda723bb5a248711945ff69164871ee7eb805a9c53d1c3e090dc3116",
+    "palette": [
+      [
+        251,
+        247,
+        241
+      ],
+      [
+        228,
+        203,
+        190
+      ],
+      [
+        209,
+        141,
+        107
+      ],
+      [
+        158,
+        77,
+        36
+      ],
+      [
+        251,
+        248,
+        240
+      ],
+      [
+        228,
+        232,
+        186
+      ],
+      [
+        209,
+        219,
+        98
+      ],
+      [
+        157,
+        170,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.7885,
+    "screen": {
+      "peak_angle_deg": 90.0,
+      "period_px": 32.0,
+      "peak_bin": [
+        0,
+        -8
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 46.7
+      }
+    },
+    "pipeline": "PIL 程序化绘制 896×896 纯黑底源图 → 居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/drawn/build-dougong.png",
+    "source_sha256": "0d5d7d57b7faa6f277a1832db1c654dcd40f86d1c75a33664f883f5ce7a5e141",
+    "generator": "程序化绘制（PIL）",
+    "brief": "photograph of a traditional Chinese dougong wooden bracket cluster, layered beams and blocks, centered, isolated on a plain pure white seamless background, bright even lighting, no shadow, no building, no text, subject fills about 65 percent of the frame",
+    "source": {
+      "title": "斗拱",
+      "description": "PIL 绘制斗拱：檐枋、中心柱叠、三层横臂与斗块、斜撑，纯黑底。"
+    }
+  },
+  {
+    "id": "build-sundial",
+    "name": "日晷",
+    "theme": "build",
+    "hue": 15,
+    "sat": 0.42,
+    "mode": "black",
+    "kind": "drawn",
+    "ai_generated": false,
+    "file": "assets/stamps/build-sundial.png",
+    "sha256": "092e4fa1108566d9d86d5a1ad96f8c9e33a790a3330eb76f2ab3bd2fdc9d86f6",
+    "palette": [
+      [
+        251,
+        247,
+        241
+      ],
+      [
+        228,
+        199,
+        190
+      ],
+      [
+        209,
+        133,
+        107
+      ],
+      [
+        158,
+        66,
+        36
+      ],
+      [
+        251,
+        248,
+        240
+      ],
+      [
+        232,
+        228,
+        186
+      ],
+      [
+        219,
+        209,
+        98
+      ],
+      [
+        170,
+        157,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.9158,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        -30,
+        -30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 9.9
+      }
+    },
+    "pipeline": "PIL 程序化绘制 896×896 纯黑底源图 → 居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/drawn/build-sundial.png",
+    "source_sha256": "8208687e03090a9f9df9532bfc151bec11b5db8dd55d275c87f7607723ca3508",
+    "generator": "程序化绘制（PIL）",
+    "brief": "photograph of an ancient stone sundial with a triangular gnomon, top view, whole dial centered, isolated on a plain pure white seamless background, bright even lighting, no shadow, no text, subject fills about 65 percent of the frame",
+    "source": {
+      "title": "日晷",
+      "description": "PIL 绘制日晷：圆形晷盘、12 时辰刻度、三角形晷针与投影，纯黑底。"
+    }
+  },
+  {
+    "id": "build-zhaozhou-bridge",
+    "name": "赵州桥",
+    "theme": "build",
+    "hue": 18,
+    "sat": 0.42,
+    "mode": "black",
+    "kind": "drawn",
+    "ai_generated": false,
+    "file": "assets/stamps/build-zhaozhou-bridge.png",
+    "sha256": "1a41a44c0968b635cd01d711017745ffa0a6cf68a742b718b5baa4d8acdc45de",
+    "palette": [
+      [
+        251,
+        247,
+        241
+      ],
+      [
+        228,
+        201,
+        190
+      ],
+      [
+        209,
+        138,
+        107
+      ],
+      [
+        158,
+        72,
+        36
+      ],
+      [
+        251,
+        248,
+        240
+      ],
+      [
+        228,
+        232,
+        186
+      ],
+      [
+        209,
+        219,
+        98
+      ],
+      [
+        157,
+        170,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.784,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        -30,
+        -30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 31.4
+      }
+    },
+    "pipeline": "PIL 程序化绘制 896×896 纯黑底源图 → 居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/drawn/build-zhaozhou-bridge.png",
+    "source_sha256": "c7394800c3f991464fe6ee0915acbc33af5d298d9bb5396b80053d241fa90305",
+    "generator": "程序化绘制（PIL）",
+    "brief": "photograph of an ancient Chinese stone arch bridge with a single wide span and small spandrel arches, side view, whole bridge centered, isolated on a plain pure white seamless background, bright even lighting, no water, no shadow, no text, subject fills about 70 percent of the frame",
+    "source": {
+      "title": "赵州桥",
+      "description": "PIL 绘制赵州桥侧视：单孔主拱、肩部小拱、桥面与石缝线，纯黑底。"
+    }
+  },
+  {
+    "id": "build-ridge-beast",
+    "name": "屋脊兽",
+    "theme": "build",
+    "hue": 12,
+    "sat": 0.42,
+    "mode": "black",
+    "kind": "drawn",
+    "ai_generated": false,
+    "file": "assets/stamps/build-ridge-beast.png",
+    "sha256": "f4b08365851e54b2559dba48a1e682e7a17753c29c9d934bc51fd2c3dd9e455f",
+    "palette": [
+      [
+        251,
+        247,
+        241
+      ],
+      [
+        228,
+        198,
+        190
+      ],
+      [
+        209,
+        128,
+        107
+      ],
+      [
+        158,
+        60,
+        36
+      ],
+      [
+        251,
+        248,
+        240
+      ],
+      [
+        232,
+        228,
+        186
+      ],
+      [
+        219,
+        209,
+        98
+      ],
+      [
+        170,
+        157,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.8158,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        -30,
+        -30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 28.3
+      }
+    },
+    "pipeline": "PIL 程序化绘制 896×896 纯黑底源图 → 居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/drawn/build-ridge-beast.png",
+    "source_sha256": "a5f6ebf02d0b1eb43cde60522224d97bc86266330b41fde31b23511ac529f1f8",
+    "generator": "程序化绘制（PIL）",
+    "brief": "studio photograph of a single Chinese ceramic roof ridge beast, glazed sculpture, full figure centered, isolated on a plain pure white seamless background, bright even lighting, no roof, no shadow, no text, subject fills about 65 percent of the frame",
+    "source": {
+      "title": "屋脊兽",
+      "description": "PIL 绘制屋脊兽侧影：蹲坐神兽、鬃毛、卷尾与脊瓦底座，眼与口以纸色镂空，纯黑底。"
+    }
+  },
+  {
+    "id": "build-horse-head-wall",
+    "name": "马头墙",
+    "theme": "build",
+    "hue": 22,
+    "sat": 0.42,
+    "mode": "black",
+    "kind": "drawn",
+    "ai_generated": false,
+    "file": "assets/stamps/build-horse-head-wall.png",
+    "sha256": "a38008d72340de4616c3ba198817d8239e005f53909d8311f58bb67cae850413",
+    "palette": [
+      [
+        251,
+        247,
+        241
+      ],
+      [
+        228,
+        204,
+        190
+      ],
+      [
+        209,
+        145,
+        107
+      ],
+      [
+        158,
+        81,
+        36
+      ],
+      [
+        251,
+        248,
+        240
+      ],
+      [
+        228,
+        232,
+        186
+      ],
+      [
+        209,
+        219,
+        98
+      ],
+      [
+        157,
+        170,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.7621,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        -30,
+        -30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 48.8
+      }
+    },
+    "pipeline": "PIL 程序化绘制 896×896 纯黑底源图 → 居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/drawn/build-horse-head-wall.png",
+    "source_sha256": "22b4c655b3c9d4040ea9692e2487f000d8a4f41808648966238731a64679f341",
+    "generator": "程序化绘制（PIL）",
+    "brief": "photograph of a Huizhou horse head wall, white plaster wall with stepped black tile gables, side view, whole structure centered, isolated on a plain pure white seamless background, bright even lighting, no sky, no shadow, no text, subject fills about 68 percent of the frame",
+    "source": {
+      "title": "马头墙",
+      "description": "PIL 绘制徽派马头墙：三级阶梯山墙、瓦檐压顶、门窗镂空，纯黑底。"
+    }
+  },
+  {
+    "id": "nature-rainbow",
+    "name": "彩虹",
+    "theme": "nature",
+    "hue": 190,
+    "sat": 0.38,
+    "mode": "black",
+    "kind": "drawn",
+    "ai_generated": false,
+    "file": "assets/stamps/nature-rainbow.png",
+    "sha256": "0bebd6d4ac1d881ee74cec3a3c03fbaec218191d79827d9a0d91d2acb79597c3",
+    "palette": [
+      [
+        248,
+        248,
+        243
+      ],
+      [
+        192,
+        221,
+        227
+      ],
+      [
+        112,
+        189,
+        204
+      ],
+      [
+        42,
+        134,
+        152
+      ],
+      [
+        251,
+        246,
+        240
+      ],
+      [
+        232,
+        190,
+        186
+      ],
+      [
+        219,
+        108,
+        98
+      ],
+      [
+        170,
+        36,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.887,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        -30,
+        -30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 41.3
+      }
+    },
+    "pipeline": "PIL 程序化绘制 896×896 纯黑底源图 → 居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/drawn/nature-rainbow.png",
+    "source_sha256": "5a354294fbeca2b4050e9999fbb3923a5b864e8a3f5538312ae3e792c1b58bbd",
+    "generator": "程序化绘制（PIL）",
+    "brief": "photograph of a single vivid rainbow arc, complete semicircle with both ends visible, centered, isolated on a pure black sky, bright saturated bands, no landscape, no text, subject fills about 65 percent of the frame",
+    "source": {
+      "title": "彩虹",
+      "description": "PIL 绘制四层同心半圆弧虹带，外亮内暗，纯黑底。"
+    }
+  },
+  {
+    "id": "nature-stalactite",
+    "name": "钟乳石",
+    "theme": "nature",
+    "hue": 195,
+    "sat": 0.38,
+    "mode": "black",
+    "kind": "drawn",
+    "ai_generated": false,
+    "file": "assets/stamps/nature-stalactite.png",
+    "sha256": "83629cb4e4e1116ab437018bf9dc2159a4fece36644c2b22599da55472465d4e",
+    "palette": [
+      [
+        248,
+        248,
+        243
+      ],
+      [
+        192,
+        218,
+        227
+      ],
+      [
+        112,
+        181,
+        204
+      ],
+      [
+        42,
+        125,
+        152
+      ],
+      [
+        251,
+        246,
+        240
+      ],
+      [
+        232,
+        190,
+        186
+      ],
+      [
+        219,
+        108,
+        98
+      ],
+      [
+        170,
+        36,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.7946,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        30,
+        30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 47.6
+      }
+    },
+    "pipeline": "PIL 程序化绘制 896×896 纯黑底源图 → 居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/drawn/nature-stalactite.png",
+    "source_sha256": "39e164205cf25b032abaa3d7052e3d57a23d8c9c7a5c6dcc8016b918ddfcc048",
+    "generator": "程序化绘制（PIL）",
+    "brief": "photograph of a single stalactite formation hanging from a cave ceiling, tapering stone column, centered, isolated on a plain pure white seamless background, bright even lighting, no cave walls, no shadow, no text, subject fills about 68 percent of the frame",
+    "source": {
+      "title": "钟乳石",
+      "description": "PIL 绘制四根长短不一的锥形钟乳石与洞顶横梁，纯黑底。"
+    }
+  },
+  {
+    "id": "nature-volcano",
+    "name": "火山",
+    "theme": "nature",
+    "hue": 185,
+    "sat": 0.38,
+    "mode": "black",
+    "kind": "drawn",
+    "ai_generated": false,
+    "file": "assets/stamps/nature-volcano.png",
+    "sha256": "62590df5921973ce3ba9f2c82d01899b148bce07edc10547a10587b4edc2a8fa",
+    "palette": [
+      [
+        248,
+        248,
+        243
+      ],
+      [
+        192,
+        224,
+        227
+      ],
+      [
+        112,
+        196,
+        204
+      ],
+      [
+        42,
+        143,
+        152
+      ],
+      [
+        251,
+        246,
+        240
+      ],
+      [
+        232,
+        190,
+        186
+      ],
+      [
+        219,
+        108,
+        98
+      ],
+      [
+        170,
+        36,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.7285,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        30,
+        30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 65.1
+      }
+    },
+    "pipeline": "PIL 程序化绘制 896×896 纯黑底源图 → 居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/drawn/nature-volcano.png",
+    "source_sha256": "c6259f662509cbf73f8cab88a7bbf7887e10c321cc8a04d8e742f6fcddb1c2fa",
+    "generator": "程序化绘制（PIL）",
+    "brief": "photograph of a single volcano cone with a glowing erupting summit and ash plume, full mountain centered, isolated on a plain pure white seamless background, bright even lighting, no landscape, no shadow, no text, subject fills about 68 percent of the frame",
+    "source": {
+      "title": "火山",
+      "description": "PIL 绘制火山锥、火山口亮边、烟柱与山坡沟壑，纯黑底。"
+    }
+  },
+  {
+    "id": "nature-tide",
+    "name": "潮汐",
+    "theme": "nature",
+    "hue": 190,
+    "sat": 0.38,
+    "mode": "cutout",
+    "kind": "ai",
+    "ai_generated": true,
+    "file": "assets/stamps/nature-tide.png",
+    "sha256": "495679a21c1a4f45855f344ce51468a1e4b98088419217c5124d5e60b45d21f6",
+    "palette": [
+      [
+        248,
+        248,
+        243
+      ],
+      [
+        192,
+        221,
+        227
+      ],
+      [
+        112,
+        189,
+        204
+      ],
+      [
+        42,
+        134,
+        152
+      ],
+      [
+        251,
+        246,
+        240
+      ],
+      [
+        232,
+        190,
+        186
+      ],
+      [
+        219,
+        108,
+        98
+      ],
+      [
+        170,
+        36,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.6801,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        -30,
+        -30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 112.9
+      }
+    },
+    "pipeline": "rembg isnet-general-use 抠图 → 主体亮度归一化（γ=0.467）→ 纯黑底居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/crops/nature-tide.png",
+    "source_sha256": "2246c926fdc06826ef42b5d9a68fed357da976873495f3322bbf2f148d6eb3a3",
+    "generator": "Pollinations image API · model turbo",
+    "prompt": "photograph of a single large breaking ocean wave with a curling crest, whole wave centered, isolated on a plain pure white seamless background, bright even lighting, no beach, no shadow, no text, subject fills about 70 percent of the frame",
+    "seed": 44845,
+    "model": "turbo",
+    "request_url": "https://image.pollinations.ai/prompt/photograph%20of%20a%20single%20large%20breaking%20ocean%20wave%20with%20a%20curling%20crest%2C%20whole%20wave%20centered%2C%20isolated%20on%20a%20plain%20pure%20white%20seamless%20background%2C%20bright%20even%20lighting%2C%20no%20beach%2C%20no%20shadow%2C%20no%20text%2C%20subject%20fills%20about%2070%20percent%20of%20the%20frame?width=896&height=1024&seed=44845&model=turbo&nologo=true&enhance=false",
+    "fetched_at": "2026-12-13T15:02:59Z",
+    "raw_source_note": null,
+    "source_note": "AI 文生图，白底/黑底物件照；非真实照片，不涉及第三方作者与许可。"
+  },
+  {
+    "id": "nature-snowflake",
+    "name": "雪花",
+    "theme": "nature",
+    "hue": 200,
+    "sat": 0.38,
+    "mode": "black",
+    "kind": "ai",
+    "ai_generated": true,
+    "file": "assets/stamps/nature-snowflake.png",
+    "sha256": "7ed6282e9ebe21f293c01c7b56232d6a655c4584337902ef117aebd5af00e288",
+    "palette": [
+      [
+        248,
+        248,
+        243
+      ],
+      [
+        192,
+        215,
+        227
+      ],
+      [
+        112,
+        173,
+        204
+      ],
+      [
+        42,
+        115,
+        152
+      ],
+      [
+        251,
+        246,
+        240
+      ],
+      [
+        232,
+        190,
+        186
+      ],
+      [
+        219,
+        108,
+        98
+      ],
+      [
+        170,
+        36,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.8624,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        30,
+        30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 28.7
+      }
+    },
+    "pipeline": "按亮部裁切 → 纯黑底居中占画布 75%（γ=1.0）→ 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/crops/nature-snowflake.png",
+    "source_sha256": "4478807e3119c69a8acc269588c665c7eb3860a9653f96958e778133dcf70cde",
+    "generator": "Pollinations image API · model turbo",
+    "prompt": "macro photograph of a single perfect snowflake crystal, six fold symmetry, whole crystal centered, isolated on a pure black background, bright white ice, high contrast, no text, subject fills about 62 percent of the frame",
+    "seed": 234086,
+    "model": "turbo",
+    "request_url": "https://image.pollinations.ai/prompt/macro%20photograph%20of%20a%20single%20perfect%20snowflake%20crystal%2C%20six%20fold%20symmetry%2C%20whole%20crystal%20centered%2C%20isolated%20on%20a%20pure%20black%20background%2C%20bright%20white%20ice%2C%20high%20contrast%2C%20no%20text%2C%20subject%20fills%20about%2062%20percent%20of%20the%20frame?width=896&height=1024&seed=234086&model=turbo&nologo=true&enhance=false",
+    "fetched_at": "2026-12-13T15:03:55Z",
+    "raw_source_note": null,
+    "source_note": "AI 文生图，白底/黑底物件照；非真实照片，不涉及第三方作者与许可。"
+  },
+  {
+    "id": "nature-amber",
+    "name": "琥珀",
+    "theme": "nature",
+    "hue": 180,
+    "sat": 0.38,
+    "mode": "cutout",
+    "kind": "ai",
+    "ai_generated": true,
+    "file": "assets/stamps/nature-amber.png",
+    "sha256": "5bacac848d0570730e208fc8bd389148017b8eda8dff51093c5fa8d01f93ab5a",
+    "palette": [
+      [
+        248,
+        248,
+        243
+      ],
+      [
+        192,
+        227,
+        227
+      ],
+      [
+        112,
+        204,
+        204
+      ],
+      [
+        42,
+        152,
+        152
+      ],
+      [
+        251,
+        248,
+        240
+      ],
+      [
+        232,
+        213,
+        186
+      ],
+      [
+        219,
+        168,
+        98
+      ],
+      [
+        170,
+        109,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.5786,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        -30,
+        -30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 215.7
+      }
+    },
+    "pipeline": "rembg isnet-general-use 抠图 → 主体亮度归一化（γ=0.636）→ 纯黑底居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/crops/nature-amber.png",
+    "source_sha256": "a84ec02fc4b38147080de3645ce26170eaae18c52f315f133c582a4e2330ff30",
+    "generator": "Pollinations image API · model turbo",
+    "prompt": "studio photograph of a single polished amber stone with an insect inclusion, translucent golden resin, whole stone centered, isolated on a plain pure white seamless background, bright even lighting, no shadow, no text, subject fills about 65 percent of the frame",
+    "seed": 569103,
+    "model": "turbo",
+    "request_url": "https://image.pollinations.ai/prompt/studio%20photograph%20of%20a%20single%20polished%20amber%20stone%20with%20an%20insect%20inclusion%2C%20translucent%20golden%20resin%2C%20whole%20stone%20centered%2C%20isolated%20on%20a%20plain%20pure%20white%20seamless%20background%2C%20bright%20even%20lighting%2C%20no%20shadow%2C%20no%20text%2C%20subject%20fills%20about%2065%20percent%20of%20the%20frame?width=896&height=1024&seed=569103&model=turbo&nologo=true&enhance=false",
+    "fetched_at": "2026-12-13T15:04:50Z",
+    "raw_source_note": null,
+    "source_note": "AI 文生图，白底/黑底物件照；非真实照片，不涉及第三方作者与许可。"
+  },
+  {
+    "id": "life-postage-stamp",
+    "name": "邮票",
+    "theme": "life",
+    "hue": 350,
+    "sat": 0.5,
+    "mode": "black",
+    "kind": "drawn",
+    "ai_generated": false,
+    "file": "assets/stamps/life-postage-stamp.png",
+    "sha256": "b402012eca514004bcfd214bf6f5597d0d9838c08e1003dd5502dad7be526f96",
+    "palette": [
+      [
+        251,
+        246,
+        241
+      ],
+      [
+        232,
+        186,
+        194
+      ],
+      [
+        219,
+        98,
+        118
+      ],
+      [
+        170,
+        24,
+        48
+      ],
+      [
+        251,
+        248,
+        240
+      ],
+      [
+        232,
+        213,
+        186
+      ],
+      [
+        219,
+        168,
+        98
+      ],
+      [
+        170,
+        109,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.5856,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        -30,
+        -30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 63.2
+      }
+    },
+    "pipeline": "PIL 程序化绘制 896×896 纯黑底源图 → 居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/drawn/life-postage-stamp.png",
+    "source_sha256": "478da857469900037d7ed0561df9c568245f803c39a9e3026121dd80c031e9d6",
+    "generator": "程序化绘制（PIL）",
+    "brief": "studio photograph of a single vintage postage stamp with perforated edges, blank engraved face without text or numerals, whole stamp centered, isolated on a plain pure white seamless background, bright even lighting, no shadow, no envelope, no text, subject fills about 65 percent of the frame",
+    "source": {
+      "title": "邮票",
+      "description": "PIL 绘制邮票：齿孔边框、内框线、太阳与双山线刻图案，纯黑底。"
+    }
+  },
+  {
+    "id": "life-abacus",
+    "name": "算盘",
+    "theme": "life",
+    "hue": 345,
+    "sat": 0.5,
+    "mode": "black",
+    "kind": "drawn",
+    "ai_generated": false,
+    "file": "assets/stamps/life-abacus.png",
+    "sha256": "ed3fb481dc8543634d312b76a9bb5eeae2b944a2c236273e12940c73865ec2e9",
+    "palette": [
+      [
+        251,
+        246,
+        241
+      ],
+      [
+        232,
+        186,
+        198
+      ],
+      [
+        219,
+        98,
+        128
+      ],
+      [
+        170,
+        24,
+        61
+      ],
+      [
+        251,
+        247,
+        240
+      ],
+      [
+        232,
+        205,
+        186
+      ],
+      [
+        219,
+        148,
+        98
+      ],
+      [
+        170,
+        85,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.8886,
+    "screen": {
+      "peak_angle_deg": 90.0,
+      "period_px": 21.33,
+      "peak_bin": [
+        0,
+        -12
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 37.2
+      }
+    },
+    "pipeline": "PIL 程序化绘制 896×896 纯黑底源图 → 居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/drawn/life-abacus.png",
+    "source_sha256": "bb087933016ad60e52d323a11fdda9508bfd5a161a9859f3d7255e793fcad9ab",
+    "generator": "程序化绘制（PIL）",
+    "brief": "studio photograph of a traditional Chinese wooden abacus, front view, whole frame centered, isolated on a plain pure white seamless background, bright even lighting, no shadow, no text, subject fills about 68 percent of the frame",
+    "source": {
+      "title": "算盘",
+      "description": "PIL 绘制算盘：外框、横梁、7 档算珠（上 2 下 4），纯黑底。"
+    }
+  },
+  {
+    "id": "life-compass",
+    "name": "指南针",
+    "theme": "life",
+    "hue": 355,
+    "sat": 0.5,
+    "mode": "black",
+    "kind": "drawn",
+    "ai_generated": false,
+    "file": "assets/stamps/life-compass.png",
+    "sha256": "08fabb8527845b8da06eacf72fc1ab04bd9758d98633bb56c0597bc4df8a8540",
+    "palette": [
+      [
+        251,
+        246,
+        241
+      ],
+      [
+        232,
+        186,
+        190
+      ],
+      [
+        219,
+        98,
+        108
+      ],
+      [
+        170,
+        24,
+        36
+      ],
+      [
+        251,
+        248,
+        240
+      ],
+      [
+        232,
+        213,
+        186
+      ],
+      [
+        219,
+        168,
+        98
+      ],
+      [
+        170,
+        109,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.9128,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        -30,
+        -30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 11.8
+      }
+    },
+    "pipeline": "PIL 程序化绘制 896×896 纯黑底源图 → 居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/drawn/life-compass.png",
+    "source_sha256": "e4c0c75eb9ba4fb223a29cd87d7448011e311c55ace1601e924d144f506b8de7",
+    "generator": "程序化绘制（PIL）",
+    "brief": "studio photograph of an antique magnetic compass, top view, round brass case and needle, whole compass centered, isolated on a plain pure white seamless background, bright even lighting, no shadow, no text, subject fills about 65 percent of the frame",
+    "source": {
+      "title": "指南针",
+      "description": "PIL 绘制指南针：双环表盘、8 向刻度、双色指针与中心轴，纯黑底。"
+    }
+  },
+  {
+    "id": "life-key",
+    "name": "钥匙",
+    "theme": "life",
+    "hue": 350,
+    "sat": 0.5,
+    "mode": "cutout",
+    "kind": "ai",
+    "ai_generated": true,
+    "file": "assets/stamps/life-key.png",
+    "sha256": "e0f8f5d3e01de8154b687184f9d165b1f29eb8108a5b86e689287f6b13474561",
+    "palette": [
+      [
+        251,
+        246,
+        241
+      ],
+      [
+        232,
+        186,
+        194
+      ],
+      [
+        219,
+        98,
+        118
+      ],
+      [
+        170,
+        24,
+        48
+      ],
+      [
+        251,
+        248,
+        240
+      ],
+      [
+        232,
+        213,
+        186
+      ],
+      [
+        219,
+        168,
+        98
+      ],
+      [
+        170,
+        109,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.9097,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        30,
+        30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 47.0
+      }
+    },
+    "pipeline": "rembg isnet-general-use 抠图 → 主体亮度归一化（γ=0.461）→ 纯黑底居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/crops/life-key.png",
+    "source_sha256": "4317d5ec20e8a6fcc3c5adcc3604327839118a490cc9ed308bb0545c7ab2c1fd",
+    "generator": "Pollinations image API · model turbo",
+    "prompt": "studio photograph of a single antique brass key, ornate bow and bit, whole key centered diagonally, isolated on a plain pure white seamless background, bright even lighting, no shadow, no keyhole, no text, subject fills about 68 percent of the frame",
+    "seed": 378058,
+    "model": "turbo",
+    "request_url": "https://image.pollinations.ai/prompt/studio%20photograph%20of%20a%20single%20antique%20brass%20key%2C%20ornate%20bow%20and%20bit%2C%20whole%20key%20centered%20diagonally%2C%20isolated%20on%20a%20plain%20pure%20white%20seamless%20background%2C%20bright%20even%20lighting%2C%20no%20shadow%2C%20no%20keyhole%2C%20no%20text%2C%20subject%20fills%20about%2068%20percent%20of%20the%20frame?width=896&height=1024&seed=378058&model=turbo&nologo=true&enhance=false",
+    "fetched_at": "2026-12-13T15:09:27Z",
+    "raw_source_note": null,
+    "source_note": "AI 文生图，白底/黑底物件照；非真实照片，不涉及第三方作者与许可。"
+  },
+  {
+    "id": "life-hourglass",
+    "name": "沙漏",
+    "theme": "life",
+    "hue": 350,
+    "sat": 0.5,
+    "mode": "cutout",
+    "kind": "ai",
+    "ai_generated": true,
+    "file": "assets/stamps/life-hourglass.png",
+    "sha256": "fb2c9dca6652ec1bb69ed4fc7673e0ecbd8b05bba6f4045fbb2ffd76e001c863",
+    "palette": [
+      [
+        251,
+        246,
+        241
+      ],
+      [
+        232,
+        186,
+        194
+      ],
+      [
+        219,
+        98,
+        118
+      ],
+      [
+        170,
+        24,
+        48
+      ],
+      [
+        251,
+        248,
+        240
+      ],
+      [
+        232,
+        213,
+        186
+      ],
+      [
+        219,
+        168,
+        98
+      ],
+      [
+        170,
+        109,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.8438,
+    "screen": {
+      "peak_angle_deg": 45.0,
+      "period_px": 6.03,
+      "peak_bin": [
+        30,
+        30
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 75.2
+      }
+    },
+    "pipeline": "rembg isnet-general-use 抠图 → 主体亮度归一化（γ=0.893）→ 纯黑底居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/crops/life-hourglass.png",
+    "source_sha256": "f6f1f504c541316a70d7d7ab17fe6e479578a3cbaff0b9993d355199d9708f39",
+    "generator": "Pollinations image API · model sana",
+    "prompt": "product photograph of a classic hourglass with two clear glass bulbs joined by a narrow waist, round wooden caps top and bottom, white sand inside, centered, full object in frame with generous margins, on a plain warm white background, soft studio light, no shadow, no text",
+    "seed": 7433,
+    "model": "sana",
+    "request_url": null,
+    "fetched_at": null,
+    "raw_source_note": "试产阶段直接请求生成，未保存请求 URL；seed/模型取自原图 EXIF。",
+    "source_note": "AI 文生图，白底/黑底物件照；非真实照片，不涉及第三方作者与许可。"
+  },
+  {
+    "id": "life-thermometer",
+    "name": "温度计",
+    "theme": "life",
+    "hue": 355,
+    "sat": 0.5,
+    "mode": "black",
+    "kind": "drawn",
+    "ai_generated": false,
+    "file": "assets/stamps/life-thermometer.png",
+    "sha256": "335ea4d270a503ee48ace42b9385904cdada00ace67384853bcbce26a8712f2c",
+    "palette": [
+      [
+        251,
+        246,
+        241
+      ],
+      [
+        232,
+        186,
+        190
+      ],
+      [
+        219,
+        98,
+        108
+      ],
+      [
+        170,
+        24,
+        36
+      ],
+      [
+        251,
+        248,
+        240
+      ],
+      [
+        232,
+        213,
+        186
+      ],
+      [
+        219,
+        168,
+        98
+      ],
+      [
+        170,
+        109,
+        24
+      ],
+      [
+        252,
+        248,
+        238
+      ],
+      [
+        222,
+        212,
+        194
+      ],
+      [
+        168,
+        153,
+        128
+      ],
+      [
+        58,
+        51,
+        44
+      ]
+    ],
+    "paper_share": 0.9458,
+    "screen": {
+      "peak_angle_deg": 0.0,
+      "period_px": 32.0,
+      "peak_bin": [
+        -8,
+        0
+      ],
+      "expected": {
+        "angle_deg": 45.0,
+        "period_px": 6.03,
+        "ratio": 20.2
+      }
+    },
+    "pipeline": "PIL 程序化绘制 896×896 纯黑底源图 → 居中占画布 75% → 方裁 → 96×96 BICUBIC → 256×256 BICUBIC → HSL 四级（阈值 0.38/0.56/0.75、径向压暗）→ 最亮级与 #FCF8EE 按 45:55 混合 → 45°/6px 斜线网屏 → 12 色 P 模式 PNG",
+    "source_file": "sources/drawn/life-thermometer.png",
+    "source_sha256": "c46bfb2e94b81059f86652a0abb0cda6c5a7b659a772edaabcb756ac5a14e0a1",
+    "generator": "程序化绘制（PIL）",
+    "brief": "studio photograph of an antique glass thermometer with a wooden case and printed scale, full instrument centered, isolated on a plain pure white seamless background, bright even lighting, no shadow, no text, subject fills about 68 percent of the frame",
+    "source": {
+      "title": "温度计",
+      "description": "PIL 绘制温度计：管身、球泡、12 道纸色刻度与挂环，纯黑底。"
+    }
+  }
+]

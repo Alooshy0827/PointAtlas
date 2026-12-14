@@ -2,6 +2,7 @@
 // 消息栈：贴在刘看山右上方。
 // 栈顶是新消息，后进来的压在上面；超过上限的旧消息从底部掉出去。
 // 探索页自己的看山气泡也收进这里，避免两处各说各话。
+// 「今天有什么 / 找宝藏点」不放这里：它们并进「刘看山」卡下面那条跑马灯一起滚着播（见 mountBarOptions）。
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { state, openCards, dismissMessage, toast } from '../store/home.js'
 
@@ -9,9 +10,11 @@ const pos = ref(null)
 const whisper = ref('')
 const whisperOpen = ref(false)
 const settingsOpen = ref(false)
-const exploring = ref(false)
 let timer = 0
 let observer = null
+let moveObserver = null
+let moveRaf = 0
+let barOptions = null
 
 // P0 修复：3D 画布（168×168）可见时按画布换算头部右上角，避免锚在 92×92 的 .pip 腰部
 function anchor() {
@@ -72,16 +75,66 @@ function watchSettings() {
   observer.observe(panel, { attributes: true, attributeFilter: ['hidden'] })
 }
 
+// 拖动、跑动时看山每帧都在改 .pip 的 transform：盯着这个属性跟着挪。
+// 350ms 的轮询只够兜底（气泡文字、讲稿展开这些状态），跟不上拖动。
+function watchMascot() {
+  if (moveObserver) return
+  const pip = document.querySelector('.explore-root .pip')
+  if (!pip) return
+  moveObserver = new MutationObserver(() => {
+    if (moveRaf) return
+    moveRaf = requestAnimationFrame(() => { moveRaf = 0; place() })
+  })
+  moveObserver.observe(pip, { attributes: true, attributeFilter: ['style'] })
+}
+
+// 交互项并进「刘看山」卡下面那条跑马灯：和知乎同款好奇、考考我一起滚着播，
+// 鼠标移上去停住就能点。探索页的跑马灯靠 hidden 属性判断显隐，所以这里也用 hidden。
+function mountBarOptions() {
+  if (barOptions) return
+  const set = document.querySelector('.explore-root .nudge-set:not([data-ghost="true"])')
+  if (!set) return
+  set.querySelector('.bar-options')?.remove()
+  barOptions = document.createElement('div')
+  barOptions.className = 'bar-options'
+  barOptions.setAttribute('role', 'group')
+  barOptions.setAttribute('aria-label', '接下来可以做什么')
+  barOptions.hidden = true
+  for (const [text, run] of [['今天有什么', openCards], ['找宝藏点', scanTreasure]]) {
+    const chip = document.createElement('button')
+    chip.type = 'button'
+    chip.className = 'h-chip'
+    chip.textContent = text
+    chip.addEventListener('click', run)
+    barOptions.append(chip)
+  }
+  set.append(barOptions)
+}
+
+function syncBarOptions() {
+  if (!barOptions) mountBarOptions()
+  if (!barOptions) return
+  const island = document.getElementById('island')
+  const guide = document.getElementById('guide')
+  const avatar = document.getElementById('avatar')
+  const shown = ['sheet', 'bubble'].includes(island?.getAttribute('data-state') || '')
+    && guide?.getAttribute('data-busy') === 'false'
+    && avatar?.getAttribute('data-speaking') === 'false'
+    && avatar?.getAttribute('data-home') === 'true'
+    && !settingsOpen.value
+    && state.page === 'explore'
+    && state.homeStage !== 'cards'
+  barOptions.hidden = !shown
+}
+
 function sync() {
   if (!observer) watchSettings()
+  if (!moveObserver) watchMascot()
   const el = document.getElementById('kanshan-whisper')
   const pip = document.querySelector('.explore-root .pip')
-  const island = document.getElementById('island')
-  const islandState = island ? island.getAttribute('data-state') || '' : ''
   whisper.value = el ? (el.textContent || '').trim() : ''
   whisperOpen.value = !!pip && pip.getAttribute('data-whisper-open') === 'true'
-  // 正在识别或讲稿卡展开时，收起「今天有什么 / 找宝藏点」待机按钮，避免压在主体与讲稿上
-  exploring.value = islandState === 'busy' || islandState === 'sheet'
+  syncBarOptions()
   place()
 }
 
@@ -95,6 +148,10 @@ onMounted(() => {
 onBeforeUnmount(() => {
   clearInterval(timer)
   observer?.disconnect()
+  moveObserver?.disconnect()
+  cancelAnimationFrame(moveRaf)
+  barOptions?.remove()
+  barOptions = null
   window.removeEventListener('resize', place)
 })
 
@@ -108,7 +165,7 @@ function scanTreasure() {
 
 <template>
   <div
-    v-if="pos && !settingsOpen && !state.overlay && state.homeStage !== 'cards'"
+    v-if="pos && !settingsOpen && state.page === 'explore' && state.homeStage !== 'cards'"
     class="msg-stack"
     :style="pos"
   >
@@ -119,8 +176,5 @@ function scanTreasure() {
     </div>
 
     <p v-if="whisperOpen && whisper" class="msg-whisper">{{ whisper }}</p>
-
-    <button v-if="!exploring" type="button" class="h-chip" @click="openCards">今天有什么</button>
-    <button v-if="!exploring" type="button" class="h-chip" @click="scanTreasure">找宝藏点</button>
   </div>
 </template>

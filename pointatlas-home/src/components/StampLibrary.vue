@@ -1,8 +1,9 @@
 <script setup>
-// 印章视图：只渲染内容，外层浮层与标签由 CollectionOverlay 负责。
+// 印章视图：只渲染内容，外层页面与美术位由 StampsPage 负责。
 import { computed } from 'vue'
 import { state, openStampDetail, stats, planetOf } from '../store/home.js'
 import { STAGE_LABEL } from '../config.js'
+import StampArt from './StampArt.vue'
 
 const FILTERS = [
   { id: 'all', label: '全部' },
@@ -28,6 +29,10 @@ function countOf(id) {
 
 function planetName(item) {
   return planetOf(item.label).name
+}
+
+function planetId(item) {
+  return planetOf(item.label).id
 }
 </script>
 
@@ -61,11 +66,7 @@ function planetName(item) {
         @click="openStampDetail(item)"
       >
         <span class="stamp-frame">
-          <span
-            class="thumb"
-            :style="item.thumb ? { backgroundImage: `url(${item.thumb})` } : null"
-            aria-hidden="true"
-          ></span>
+          <StampArt :label="item.label" :planet="planetId(item)" :thumb="item.thumb" />
         </span>
         <b>{{ item.label }}</b>
         <small>{{ item.due ? '待回访' : STAGE_LABEL[item.stage] }}</small>

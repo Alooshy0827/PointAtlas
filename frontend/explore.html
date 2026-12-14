@@ -10,16 +10,52 @@
   <link rel="stylesheet" href="/assets/object-highlight.css">
 </head>
 <body>
+<!-- 顶栏：整条白 bar（通栏、白底、下缘一条细线），左边三个页面入口，右边设置。
+     放在 #call 外面——主页 /home/ 只把 #call 注入自己那份，那边的顶栏由 TopBar.vue 渲染，
+     这里这一条不会在主页里出现第二遍。
+     图标语言与主页那条一致：细线描边，选中整枚实心；这里没有状态机，页面入口直接是链接。
+     设置仍叫 btn-settings：explore.js 按这个 id 绑事件，底栏那一颗已经搬到这里。 -->
+<nav class="solo-topbar" aria-label="页面切换与设置">
+  <div class="solo-tabs">
+    <a href="/" aria-current="page" aria-label="探索" title="探索">
+      <svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true">
+        <path class="ico-body" d="M12 4.6c4.3 0 7.8 2.9 7.8 6.4s-3.5 6.4-7.8 6.4c-.8 0-1.5-.1-2.2-.3l-3.6 1.9.7-3.2C5.2 14.9 4.2 13.1 4.2 11c0-3.5 3.5-6.4 7.8-6.4z"/>
+      </svg>
+    </a>
+    <a href="/home/?page=stamps" aria-label="印章" title="印章">
+      <svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true">
+        <path class="ico-body" d="M12 3.4 19.6 7.6v8.8L12 20.6 4.4 16.4V7.6z"/>
+        <path class="ico-cut" d="M4.4 7.6 12 11.8l7.6-4.2M12 11.8v8.8"/>
+      </svg>
+    </a>
+    <a href="/home/?page=planets" aria-label="星球" title="星球">
+      <svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true">
+        <circle class="ico-body" cx="12" cy="12" r="8.4"/>
+        <path class="ico-cut" d="M15.4 8.6 13.3 13.3 8.6 15.4l2.1-4.7z"/>
+      </svg>
+    </a>
+  </div>
+  <button type="button" class="solo-settings" id="btn-settings" data-settings-trigger
+          aria-pressed="false" aria-expanded="false" aria-label="设置" title="设置：声音、手记与养成记忆">
+    <svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true">
+      <path class="ico-body" d="M10.69 4.92L10.68 2.59A9.5 9.5 0 0 1 13.32 2.59L13.31 4.92A7.2 7.2 0 0 1 16.08 6.07L17.72 4.41A9.5 9.5 0 0 1 19.59 6.28L17.93 7.92A7.2 7.2 0 0 1 19.08 10.69L21.41 10.68A9.5 9.5 0 0 1 21.41 13.32L19.08 13.31A7.2 7.2 0 0 1 17.93 16.08L19.59 17.72A9.5 9.5 0 0 1 17.72 19.59L16.08 17.93A7.2 7.2 0 0 1 13.31 19.08L13.32 21.41A9.5 9.5 0 0 1 10.68 21.41L10.69 19.08A7.2 7.2 0 0 1 7.92 17.93L6.28 19.59A9.5 9.5 0 0 1 4.41 17.72L6.07 16.08A7.2 7.2 0 0 1 4.92 13.31L2.59 13.32A9.5 9.5 0 0 1 2.59 10.68L4.92 10.69A7.2 7.2 0 0 1 6.07 7.92L4.41 6.28A9.5 9.5 0 0 1 6.28 4.41L7.92 6.07A7.2 7.2 0 0 1 10.69 4.92Z"/>
+      <circle class="ico-hole" cx="12" cy="12" r="3.1"/>
+    </svg>
+  </button>
+</nav>
 <div class="call" id="call" data-mode="still" data-frozen="false" data-explored="false">
 
   <!-- 背景层：实时摄像头 / 冻结帧 / 你选的图，铺满全屏 -->
   <main class="stage" id="stage" data-mood="ready" data-busy="false" data-zoomed="false">
+    <!-- 剪映式背景填充：画面外的那圈空白，用同一帧放大模糊铺满，不留纸色底 -->
+    <video class="media-backdrop" id="cam-backdrop" playsinline muted aria-hidden="true"></video>
+    <img class="media-backdrop" id="subject-backdrop" alt="" aria-hidden="true">
     <div class="photo" id="photo" data-show="still">
       <video class="media" id="cam" playsinline muted aria-hidden="true"></video>
       <img class="media" id="subject" alt="你选来探索的图片" draggable="false">
       <button type="button" class="point-surface" id="surface" aria-label="点一下画面里让你好奇的地方"></button>
-      <span class="region-box" id="region-box" hidden><span class="region-tag" id="region-tag" hidden></span></span>
       <span class="marker" id="marker" hidden></span>
+      <span class="region-halo" id="region-halo" hidden aria-hidden="true"></span>
       <div class="photo-pins" id="photo-pins" hidden></div>
       <div class="photo-hotspots" id="photo-hotspots" hidden aria-label="整图好奇宝藏点"></div>
     <!-- 雷达扫描：扫整张图时盖在图片实际显示区域上的一道暖黄光带（只动 transform，不重排） -->
@@ -82,16 +118,26 @@
               <img src="/assets/kanshan-line-front.png" alt="" draggable="false">
             </span>
             <div class="nudge-body">
-              <span class="nudge-kicker" aria-hidden="true">看山想问</span>
+              <span class="nudge-kicker" aria-hidden="true">刘看山</span>
               <p class="guide-nudge" id="guide-nudge" hidden></p>
             </div>
-            <!-- 右侧一列：考考我 + 追问按钮。原来它们夹在正文里，正文一长就被顶没了 -->
+            <!-- 下面这一长条：前两颗固定排最前（考考我 / 找宝藏点），其余的每轮随机挑一颗出来；
+                 一行放得下就静态平铺，放不下才整行左右滚（JS 的 syncTicker 按宽度决定） -->
             <div class="nudge-side">
-              <div class="quiz-bar" id="quiz-bar" hidden>
-                <button type="button" class="pill small quiz-trigger" id="quiz-trigger">考考我 · 猜猜看</button>
-                <button type="button" class="pill small zhihu-ask-trigger" id="ask-zhihu-trigger">去知乎发问</button>
+              <div class="nudge-track">
+                <div class="nudge-set">
+                  <!-- 前置两位：永远排在这一行的最前面 -->
+                  <button type="button" class="pill small quiz-trigger" id="quiz-trigger" hidden>考考我 · 猜猜看</button>
+                  <button type="button" class="radar-btn" id="radar-btn" hidden title="让刘看山扫描整张照片找出多个好奇宝藏点">
+                    <svg class="radar-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5"/></svg>
+                    <span class="radar-label" id="radar-label">找宝藏点</span>
+                  </button>
+                  <!-- 其余的（知乎同款好奇 / 去知乎发问 / 追问选项）：每轮由 JS 随机挑一颗显示 -->
+                  <p class="zhihu-q-banner" id="zhihu-question" hidden></p>
+                  <button type="button" class="pill small zhihu-ask-trigger" id="ask-zhihu-trigger" hidden>去知乎发问</button>
+                  <div class="options" id="options"></div>
+                </div>
               </div>
-              <div class="options" id="options"></div>
             </div>
           </div>
           <!-- 正文 + 标题条合成同一张纸卡：标题条钉在卡顶（这一页是什么），正文在下面滚动 -->
@@ -106,7 +152,32 @@
               <span class="peek-text" id="peek-text"></span>
               <span class="peek-more" id="peek-more" aria-hidden="true">展开</span>
             </button>
-            <button type="button" class="rename-link" id="name-detail" hidden>改名称</button>
+            <!-- 「改名称」搬进下面的来源弹层了：标题条上只留来源胶囊和「收起」 -->
+            <!-- 图片名、这一页的来源标签和出处并成标题条右边这一枚胶囊，胶囊里滚着播；
+                 没有出处时只剩图片名，胶囊不展开 -->
+            <details class="source-box" id="source-box" hidden>
+              <summary>
+                <span class="source-view" id="source-view">
+                  <span class="source-track" id="source-track">
+                    <span class="source-set" id="source-set">
+                      <span class="source-file" id="file-name"></span>
+                      <span class="source-mode" id="source-mode"></span>
+                      <span class="source-pill" id="source-credit"></span>
+                    </span>
+                  </span>
+                </span>
+                <svg class="source-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </summary>
+            </details>
+          </div>
+          <!-- 原文信息摊在标题条下面（不在正文滚动区里，免得被滚动裁掉），点胶囊才往下展开 -->
+          <div class="source-pop">
+            <p class="source-heading" id="source-heading"></p>
+            <div class="sources" id="sources"></div>
+            <!-- 这一页的动作也收在这张弹层里：原来「改名称」在标题条上占一格 -->
+            <div class="source-actions">
+              <button type="button" class="pill small" id="name-detail" hidden>改名称</button>
+            </div>
           </div>
           <div class="sheet" id="sheet">
             <div class="guide-text" id="guide-text">
@@ -116,11 +187,9 @@
                 <button type="button" class="chip stop" id="stop" hidden>停止</button>
               </p>
               <h2 class="reply-heading" id="reply-heading">你发现了什么？</h2>
-              <!-- 来源证据链：看图 → 认出 → 检索（可能多轮）→ 找到原文 → 读原文；收拢成一行后正文才显形 -->
-              <button type="button" class="chain-more" id="chain-more" hidden></button>
-              <ol class="chain" id="chain" data-state="idle" hidden aria-label="这次是怎么查到的"></ol>
-              <p class="zhihu-q-banner" id="zhihu-question" hidden></p>
               <p class="reply" id="reply"></p>
+              <!-- 追问时，下面那些「上一轮的东西」（圆桌 / 之前的问答 / 来源小票 / 发现轨迹）先折成这一行，点一下再全展开 -->
+              <button type="button" class="history-toggle" id="history-toggle" hidden aria-expanded="false"></button>
               <div class="perspectives-wrap" id="perspectives-wrap" hidden aria-label="知乎多答主视角圆桌">
                 <span class="perspectives-head"><i>知</i> 知乎圆桌 · 切换不同答主视角</span>
                 <div class="perspectives-list" id="perspectives-list"></div>
@@ -147,24 +216,21 @@
             </div>
 
           </div>
-          <!-- 卡片最下面一层（不随正文滚动）：发现轨迹 + 这张图是什么 + 出处小票，越次要越靠右靠下 -->
+          <!-- 卡片最下面一层（不随正文滚动）：证据链 + 发现轨迹；图片名与出处已并进标题条右边那枚胶囊 -->
           <div class="sheet-bottom">
+            <!-- 来源证据链：看图 → 认出 → 检索（可能多轮）→ 找到原文 → 读原文；收拢成一行后正文才显形 -->
+            <button type="button" class="chain-more" id="chain-more" hidden></button>
+            <ol class="chain" id="chain" data-state="idle" hidden aria-label="这次是怎么查到的"></ol>
             <div class="trail-bar" id="trail-bar" data-empty="none" hidden>
               <p class="trail-caption" id="trail-caption"></p>
-              <div class="trail-list" id="trail-list"></div>
+              <!-- 发现轨迹也是一条跑马灯：滚着播，鼠标移上去停住就能点回某一处发现 -->
+              <div class="trail-list" id="trail-list">
+                <div class="trail-track" id="trail-track">
+                  <div class="trail-set" id="trail-set"></div>
+                </div>
+              </div>
             </div>
-            <p class="meta"><span id="file-name"></span><span id="formats">支持拖拽 · JPG / PNG / WebP</span></p>
-            <details class="source-box" id="source-box" hidden>
-              <summary>
-                <span class="source-pill" id="source-credit"></span>
-                <svg class="source-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-              </summary>
-            </details>
-          </div>
-          <!-- 原文信息摊在卡片这一层（不在正文滚动区里，免得被滚动裁掉），点小票才往下展开 -->
-          <div class="source-pop">
-            <p class="source-heading" id="source-heading"></p>
-            <div class="sources" id="sources"></div>
+            <p class="meta" id="meta-line"><span id="formats">支持拖拽 · JPG / PNG / WebP</span></p>
           </div>
           </div>
         </section>
@@ -303,26 +369,18 @@
             <rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/>
             <path d="M6.5 9.5h.01M10 9.5h.01M13.5 9.5h.01M17 9.5h.01M7 14.5h10"/>
           </svg>
-          <span>打字</span>
         </button>
       </div>
       <button type="button" class="icon-btn live" id="resume-live" hidden aria-label="回到实时" title="回到实时画面继续拍">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M19.5 4.5v4.2h-4.2"/></svg>
-        <span class="ico-label">实时</span>
       </button>
       <button type="button" class="icon-btn" id="btn-flip" aria-label="翻转镜头" title="翻转镜头">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5h3.3L8.8 6h6.4l1.5 2.5H20v10.5H4z"/><path d="M9.6 12.4a2.6 2.6 0 0 1 4.5-1.2"/><path d="M14.4 14.6a2.6 2.6 0 0 1-4.5 1.2"/></svg>
-        <span class="ico-label" id="btn-flip-label">翻转</span>
       </button>
       <button type="button" class="icon-btn" id="btn-album" aria-label="相册" title="从相册选一张图">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="8.6" cy="10" r="1.4"/><path d="M4.5 17.5l4.6-4.6 3.4 3.4 2.8-2.8 4.2 4.2"/></svg>
-        <span class="ico-label">相册</span>
       </button>
-      <button type="button" class="icon-btn" id="btn-settings" aria-pressed="false" aria-expanded="false"
-              aria-label="设置" title="设置：声音、手记与养成记忆">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v2.2M12 18.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M3.5 12h2.2M18.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/></svg>
-        <span class="ico-label">设置</span>
-      </button>
+      <!-- 设置搬进顶栏了（见 body 开头那段 .solo-topbar）：这一排只剩「翻转镜头 / 相册」 -->
       </nav>
     </div>
 
@@ -337,10 +395,6 @@
     <span id="zhihu-pill-label">知乎登录</span>
   </button>
   <button type="button" class="full-view" id="full-view" hidden>看整张图</button>
-  <button type="button" class="radar-btn" id="radar-btn" hidden title="让刘看山扫描整张照片找出多个好奇宝藏点">
-    <svg class="radar-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5"/></svg>
-    <span id="radar-label">找宝藏点</span>
-  </button>
 
   <input type="file" id="upload" accept="image/jpeg,image/png,image/webp" hidden>
   <input type="file" id="camera" accept="image/jpeg,image/png,image/webp" capture="environment" hidden>

@@ -316,14 +316,16 @@
     const emptyEl = el("empty");
     const surface = el("surface");
     const marker = el("marker");
-    const regionBox = el("region-box");
-    const regionTag = el("region-tag");
+    const halo = el("region-halo");
     const pins = el("photo-pins");
     const saveNote = el("save-note");
     const qaThread = el("qa-thread");
     const stage = el("stage");
     const photo = el("photo");
     const cam = el("cam");
+    // 背景填充用的同一路画面：放大模糊后铺在画面外的那圈空白里
+    const camBackdrop = el("cam-backdrop");
+    const subjectBackdrop = el("subject-backdrop");
     const guide = el("guide");
     const drawerHandle = el("drawer-handle");
     const avatar = el("avatar");
@@ -353,6 +355,18 @@
     const memoryPanel = el("memory-panel");
     const memorySubIsland = el("memory-island");
     const settingsBtn = el("btn-settings");
+    // 设置入口搬进顶栏了：独立探索页是顶栏里那一颗（id=btn-settings），主页 /home/ 是 TopBar.vue 那一颗——
+    // 后者不在 #call 里，主页注入时带不过来，只带 data-settings-trigger。
+    // 两处都收进来统一绑，主页那边 el("btn-settings") 取不到也不会抛错。
+    const settingsTriggers = () => {
+      const found = [];
+      if (typeof document.querySelectorAll === "function") {
+        const list = document.querySelectorAll("[data-settings-trigger]");
+        for (let i = 0; list && i < list.length; i++) found.push(list[i]);
+      }
+      if (settingsBtn && found.indexOf(settingsBtn) === -1) found.push(settingsBtn);
+      return found;
+    };
     const speechApi = window.SpeechRecognition || window.webkitSpeechRecognition || null;
     // 计时器在受限环境里可能不存在，统一走这两个入口。
     const later = (fn, ms) => typeof setTimeout === "function" ? setTimeout(fn, ms) : 0;
@@ -388,6 +402,8 @@
     let point = null;
     let keyboardPoint = null;
     let currentRegion = null;
+    let haloAnim = null;
+    let morphed = false;
     let frameBase = null;   // 画面未上移时在舞台里的位置
     let appliedPan = 0;     // 当前上移了多少像素
     let panDelta = 0;       // 这一轮布局里上移量变了多少（给刘看山跟着挪位用）
@@ -426,6 +442,7 @@
     let activeQuiz = null;
     let loadingQuiz = false;
     let lastZhihuQuestion = "";
+    let lastZhihuQuestionUrl = "";
     let lastSourceAuthor = "";
     let lastChildQuestion = "";
     let memoryWelcome = "";
@@ -456,6 +473,7 @@
     let islandState = "intro";
     let heroSeen = false; // 首屏大标题只在第一次点选前出现
     let bubbleTimer = 0;
+    let nudgeOutTimer = 0;   // 收起时「刘看山」那条的出场动画：播完才真正隐藏
     let talking = 0;
     let narrating = false;
     let talkingSpans = [];
@@ -691,6 +709,7 @@
       if (!card) return;
       const next = on ? "wait" : "in";
       if (card.getAttribute("data-body") !== next) card.setAttribute("data-body", next);
+      if (!on) setHistoryFold(false);   // 正文显形这一拍：追问的历史先折起来（证据链已经收拢，不再需要那一层）
     }
     // ── 来源证据链 ────────────────────────────────────────────────
     // 把后端推来的真实进度画成一条看得懂的链：看图 → 认出 → 检索（可能多轮）→ 找到原文 → 读原文。
@@ -834,15 +853,23 @@
     }
 
     function chainSummary() {
+      // 收拢后只留「来源」这一句：原来把「认出「X」→ 检索 N 次 → 原文标题 · 答主」整条铺开，
+      // 和卡顶的标题、来源胶囊说的是同一件事，还把这一行撑得又长又灰。
+      // 检索次数留着——它是「真的去查过」的证据；原文标题交给标题条那枚胶囊。
       const parts = [];
-      const known = chainSteps.find(step => step.kind === "known");
-      if (known && known.value) parts.push("认出「" + known.value + "」");
       const searches = chainSteps.filter(step => step.kind === "search").length;
       if (searches) parts.push("检索 " + searches + " 次");
       if (chainSteps.some(step => step.kind === "memory")) parts.push("命中记忆");
       const hit = chainSteps.find(step => step.kind === "hit");
-      if (hit && hit.value) parts.push(hit.value);
-      return "证据链 · " + (parts.join(" → ") || "已查完");
+      if (hit && hit.value) {
+        const segments = String(hit.value).split(" · ");
+        parts.push(segments.length > 1 ? ("知乎 · " + segments.at(-1)) : segments[0]);
+      }
+      if (!parts.length) {
+        const known = chainSteps.find(step => step.kind === "known");
+        if (known && known.value) parts.push("认出「" + known.value + "」");
+      }
+      return "来源 · " + (parts.join(" → ") || "已查完");
     }
 
     function chainCollapse() {
@@ -1773,6 +1800,7 @@
       el("reply").textContent = body;
       el("peek-title").textContent = heading;
       el("peek-sub").textContent = label;
+      el("source-mode").textContent = label;   // 来源标签并进标题条右边那枚胶囊里滚着播
       peekText.textContent = body || "";
       stopTalking();
     }
@@ -1824,7 +1852,7 @@
 
     function renderTrail() {
       const bar = el("trail-bar");
-      const list = el("trail-list");
+      const list = el("trail-set");
       const caption = el("trail-caption");
       list.replaceChildren();
       pins.replaceChildren();
@@ -1837,7 +1865,9 @@
       }
       bar.hidden = false;
       bar.setAttribute("data-empty", "false");
-      caption.textContent = "我在这张图上发现了";
+      // 原来这里还有一句「我在这张图上发现了」：它和卡顶的标题说的是同一件事，删掉，
+      // 这一行只留发现本身（想回到某一处发现，点它的纸片即可）。
+      caption.textContent = "";
       for (const note of notes) {
         const chip = document.createElement("button");
         const pin = document.createElement("button");
@@ -1879,7 +1909,33 @@
       conversation = [];
       qaThread.replaceChildren();
       qaThread.hidden = true;
+      setHistoryFold(false);
     }
+
+    // 追问时把「上一轮的东西」先折成一行：知乎圆桌、之前的问答、来源小票、发现轨迹都收起来，
+    // 点一下再全展开。每轮正文显形时重新折上（见 bodyWait）。
+    function setHistoryFold(open) {
+      const card = typeof document !== "undefined" && typeof document.querySelector === "function"
+        ? document.querySelector(".sheet-card") : null;
+      const toggle = el("history-toggle");
+      const previous = Math.max(0, conversation.length - 1);
+      if (!card || !toggle || previous < 1) {
+        if (card && typeof card.removeAttribute === "function") card.removeAttribute("data-history");
+        if (toggle) toggle.hidden = true;
+        return;
+      }
+      armLayoutGuard();   // 折叠 / 展开会改岛高：先记下旧矩形
+      card.setAttribute("data-history", open ? "open" : "folded");
+      toggle.hidden = false;
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.textContent = open ? "收起历史" : ("展开历史 · 前面 " + previous + " 轮问答");
+    }
+    el("history-toggle")?.addEventListener("click", () => {
+      const card = typeof document !== "undefined" && typeof document.querySelector === "function"
+        ? document.querySelector(".sheet-card") : null;
+      if (!card) return;
+      setHistoryFold(card.getAttribute("data-history") !== "open");
+    });
 
     function setDetail(detail) {
       if (conversation.length && conversation[0].detail !== detail) clearConversation();
@@ -1970,7 +2026,7 @@
 
       const navLabel = longTerm.length ? (title + " · " + longTerm.length) : title;
       if (memoryToggle) memoryToggle.textContent = navLabel;
-      if (settingsBtn) settingsBtn.title = "设置 · " + navLabel;
+      for (const trigger of settingsTriggers()) trigger.title = "设置 · " + navLabel;
       el("persona-title").textContent = title;
       el("memory-stats").textContent = "已互动 " + totalTurns + " 轮 · " + longTerm.length + " 张跨图记忆";
       el("persona-note").textContent = persona.trait_note || "理性知识与温暖故事均衡搭配，会用轻松适中的节奏引导你观察。";
@@ -2101,8 +2157,9 @@
       chainReset();
       el("options").replaceChildren();
       el("sources").replaceChildren();
-      el("source-box").hidden = true;
+      el("source-credit").textContent = "";
       el("source-box").open = false;
+      syncSourceBox();
       const zqEl = el("zhihu-question");
       if (zqEl) { zqEl.textContent = ""; zqEl.hidden = true; }
       const pWrap = el("perspectives-wrap");
@@ -2112,19 +2169,19 @@
       activePerspectives = [];
       switchingPerspective = false;
       pendingPerspectiveId = "";
-      const qBar = el("quiz-bar");
       const qTrig = el("quiz-trigger");
       const askTrig = el("ask-zhihu-trigger");
       const askCard = el("zhihu-ask-card");
-      if (qBar) qBar.hidden = true;
-      if (qTrig) { qTrig.hidden = false; qTrig.disabled = false; qTrig.textContent = "考考我 · 猜猜看"; }
-      if (askTrig) { askTrig.hidden = false; askTrig.textContent = "去知乎发问"; askTrig.setAttribute("data-highlight", "false"); }
+      // 这两颗现在各自独立（不再共用一个 quiz-bar 外壳）：新一轮开始先都收着，答案回来再按结果放出来
+      if (qTrig) { qTrig.hidden = true; qTrig.disabled = false; qTrig.textContent = "考考我 · 猜猜看"; }
+      if (askTrig) { askTrig.hidden = true; askTrig.textContent = "去知乎发问"; askTrig.setAttribute("data-highlight", "false"); }
       if (askCard) askCard.hidden = true;
       const qCard = el("quiz-card");
       if (qCard) { qCard.replaceChildren(); qCard.hidden = true; }
       activeQuiz = null;
       loadingQuiz = false;
       lastZhihuQuestion = "";
+      lastZhihuQuestionUrl = "";
       lastSourceAuthor = "";
       lastChildQuestion = "";
       responseText = "";
@@ -2133,8 +2190,8 @@
       el("guide-nudge").textContent = "";
       el("guide-nudge").hidden = true;
       currentRegion = null;
+      clearHalo();
       currentLabel = "";
-      regionBox.hidden = true;
       el("zoom-detail").hidden = true;
       el("name-detail").hidden = true;
       missingName = false;
@@ -2384,6 +2441,47 @@
       return imageArea(subject.getBoundingClientRect(), subject.naturalWidth, subject.naturalHeight);
     }
 
+    function hideHalo() {
+      if (haloAnim) { haloAnim.cancel(); haloAnim = null; }
+      halo.hidden = true;
+    }
+
+    // 新一轮点选 / 换图 / 叫停：光晕收掉，并允许下一次认出主体时再演一遍
+    function clearHalo() {
+      hideHalo();
+      morphed = false;
+    }
+
+    // 认出主体：落点圆环化成暖光、撑到主体大小，再淡出把位置让给跑马灯。
+    // 只演一次：recognized 带来 region 时就演，最终结果只在还没演过时才补演。
+    function morphRegion() {
+      if (morphed || !currentRegion || !point) return;
+      const area = actualArea();
+      if (!area || reduceMotion() || typeof halo.animate !== "function") return;
+      const parent = photo.getBoundingClientRect();
+      const [x, y, w, h] = currentRegion;
+      const from = {
+        left: (area.left - parent.left + point.x * area.width - 13) + "px",
+        top: (area.top - parent.top + point.y * area.height - 13) + "px",
+        width: "26px", height: "26px"
+      };
+      const to = {
+        left: (area.left - parent.left + x * area.width) + "px",
+        top: (area.top - parent.top + y * area.height) + "px",
+        width: (w * area.width) + "px", height: (h * area.height) + "px"
+      };
+      morphed = true;
+      if (haloAnim) haloAnim.cancel();
+      halo.hidden = false;
+      haloAnim = halo.animate([
+        { ...from, opacity: 0, easing: "cubic-bezier(.24,.82,.28,1)" },
+        { ...from, opacity: 1, offset: .08, easing: "cubic-bezier(.28,.72,.04,1)" },
+        { ...to, opacity: .9, offset: .68, easing: "cubic-bezier(.24,.82,.28,1)" },
+        { ...to, opacity: 0 }
+      ], { duration: 700 });
+      haloAnim.onfinish = () => { halo.hidden = true; haloAnim = null; };
+    }
+
     function mark(position) {
       if (marquee) marquee.sync();      // 点选或布局变了：跑马灯按需重算（没变化就什么都不做）
       const area = actualArea();
@@ -2400,24 +2498,12 @@
       }
       if (!position || !area) {
         marker.hidden = true;
-        regionBox.hidden = true;
+        hideHalo();
         return;
       }
       marker.style.left = (area.left - parent.left + position.x * area.width) + "px";
       marker.style.top = (area.top - parent.top + position.y * area.height) + "px";
       marker.hidden = false;
-      if (currentRegion && !keyboardPoint) {
-        const [rx, ry, rw, rh] = currentRegion;
-        regionBox.style.left = (area.left - parent.left + rx * area.width) + "px";
-        regionBox.style.top = (area.top - parent.top + ry * area.height) + "px";
-        regionBox.style.width = (rw * area.width) + "px";
-        regionBox.style.height = (rh * area.height) + "px";
-        regionTag.textContent = currentLabel;
-        regionTag.hidden = !currentLabel;
-        regionBox.hidden = false;
-      } else {
-        regionBox.hidden = true;
-      }
     }
 
     function setZoom(position) {
@@ -2444,6 +2530,9 @@
       surface.focus();
     });
     el("name-detail").addEventListener("click", () => {
+      // 它现在住在来源弹层里：点完就把弹层收掉，让下面展开的输入框露出来
+      const box = el("source-box");
+      if (box) box.open = false;
       if (!missingName) {
         question.value = "";
         setNameInput(!editingName);
@@ -2452,39 +2541,41 @@
       question.focus();
     });
 
-    // 摄像头与静态图共用一个画框：摄像头铺满（cover），静态图完整显示（contain）。
-    // 岛展开后如果会挡住圈选处，就把画面整体上移，刚好让圈选处露在岛上方；收起时回位。
+    // 摄像头与静态图共用一个画框，完整显示（contain）。
+    // 照片区只占面板（岛）顶边以上的那一截：岛多高，照片区就少多高，两边不再互相压。
+    // 原来是把整屏都给照片，再靠 panOffset 把画面整体上移去躲面板——于是卡片压在照片下沿和相框线上，
+    // 加载态还会「掉」出一大块底色。现在照片区与面板区各占各的，画面不再上移。
+    // 静态图是拍立得式相框：四周留边，照片缩小后居中，底下那截更宽（相纸下巴）。
+    const FRAME_PAD = 12;
+    const FRAME_CHIN = 26;
+    const FRAME_GAP = 12;   // 相框底边到面板顶边的最小留白
+    stage.style.setProperty("--frame-pad", FRAME_PAD + "px");
+    stage.style.setProperty("--frame-chin", FRAME_CHIN + "px");
     function layoutFrame() {
       const box = stage.getBoundingClientRect();
       const live = isLive();
       const width = live ? cam.videoWidth : subject.naturalWidth;
       const height = live ? cam.videoHeight : subject.naturalHeight;
       if (!(box.width > 0 && box.height > 0 && width > 0 && height > 0)) return;
-      const scale = mode === "camera" ? Math.max(box.width / width, box.height / height) : Math.min(box.width / width, box.height / height);
-      frameBase = {top: (box.height - height * scale) / 2, height: height * scale};
+      const framed = mode !== "camera";
+      const pad = framed ? FRAME_PAD : 0;
+      const chin = framed ? FRAME_CHIN : 0;
+      // 面板顶边在舞台里的位置；岛还没量出来（刚加载、测试替身）就按整屏算
+      const islandBox = island.getBoundingClientRect();
+      const panelTop = islandBox && islandBox.height > 0 ? islandBox.top : box.bottom;
+      const room = Math.max(0, Math.min(box.height, panelTop - box.top) - FRAME_GAP);
+      const availW = Math.max(1, box.width - pad * 2);
+      const availH = Math.max(1, room - pad - chin);
+      const scale = Math.min(availW / width, availH / height);
+      frameBase = {top: pad + (availH - height * scale) / 2, height: height * scale};
       photo.style.width = (width * scale) + "px";
       photo.style.height = (height * scale) + "px";
-      photo.style.left = ((box.width - width * scale) / 2) + "px";
-      const next = panOffset(box.top);
-      panDelta = next - appliedPan;
-      appliedPan = next;
-      photo.style.top = frameBase.top + "px";                          // 未上移时的位置（不带过渡）
-      photo.style.transform = "translateY(" + (-appliedPan) + "px)";   // 上移量走 transform：整张大图不用逐帧重排重绘
-    }
-
-    // 圈选框（或点选处）底边到岛顶的距离不足 24px 时，才上移画面；画面底边不会移到岛顶之上。
-    function panOffset(stageTop) {
-      if (!frameBase) return 0;
-      const islandBox = island.getBoundingClientRect();
-      if (!(islandBox.height > 0)) return 0;
-      let focusBottom = null;
-      if (currentRegion) focusBottom = currentRegion[1] + currentRegion[3];
-      else if (point) focusBottom = point.y + 0.04;
-      if (focusBottom === null) return 0;
-      const frameBottom = stageTop + frameBase.top + frameBase.height;
-      const need = stageTop + frameBase.top + focusBottom * frameBase.height + 24 - islandBox.top;
-      if (!(need > 0)) return 0;
-      return Math.max(0, Math.min(need, frameBottom - islandBox.top));
+      photo.style.left = (pad + (availW - width * scale) / 2) + "px";
+      photo.style.top = frameBase.top + "px";
+      // 不再上移：面板以下没有照片，圈选处不会被挡住。panDelta 留着给刘看山跟着挪位（恒为 0）
+      panDelta = -appliedPan;
+      appliedPan = 0;
+      photo.style.transform = "";
     }
 
     // 没有摄像头画面、也没选图：显示空状态和快捷入口，镜头打开或选图后立即隐去。
@@ -2499,7 +2590,6 @@
       const flipLabel = cameraApi ? "翻转镜头" : "拍实物";
       el("btn-flip").setAttribute("aria-label", flipLabel);
       el("btn-flip").title = flipLabel;
-      el("btn-flip-label").textContent = cameraApi ? "翻转" : "拍照";
       // 冻结期间始终给出回到实时画面的入口，别让用户猜怎么恢复镜头。
       const canResume = frozen && frameFromCamera && !!stream;
       el("resume-live").hidden = !canResume;
@@ -2522,6 +2612,7 @@
       for (const track of stream.getTracks?.() || []) track.stop?.();
       stream = null;
       cam.srcObject = null;
+      if (camBackdrop) camBackdrop.srcObject = null;
     }
 
     function enterLive(explicit) {
@@ -2561,6 +2652,10 @@
         stream = next;
         cam.srcObject = next;
         await cam.play?.();
+        if (camBackdrop) {
+          camBackdrop.srcObject = next;
+          camBackdrop.play?.().catch(() => {});
+        }
         if (attempt !== cameraAttempt) return;
         cameraFailed = false;
         enterLive(explicit);
@@ -2643,7 +2738,9 @@
     // ── 灵动岛：五种形态 ───────────────────────────────────────
     // intro 首屏标题 · idle 只剩状态与控制 · busy 进度卡 · bubble 小气泡 · sheet 讲稿纸
     function setIslandState(next) {
+      const prev = islandState;
       if (islandState !== next) {
+        armLayoutGuard();   // 先记下旧矩形，再改形态
         islandState = next;
         island.setAttribute("data-state", next);
         // 岛的形态真的变了：设置留下的「别进框」和快照都作废，照常按新形态安置看山
@@ -2657,6 +2754,20 @@
       if (next !== "bubble") {
         cancelLater(bubbleTimer);
         bubbleTimer = 0;
+      }
+      // 收起时「刘看山」这一条要有个收回去的动作：先让它缩着淡出，播完才真正隐藏。
+      // 期间头像框还在原位，看山不用跟着塌下去的岛一起跳。
+      cancelLater(nudgeOutTimer);
+      nudgeOutTimer = 0;
+      if (prev === "sheet" && next !== "sheet") {
+        guide.setAttribute("data-nudge-out", "true");
+        nudgeOutTimer = later(() => {
+          nudgeOutTimer = 0;
+          guide.removeAttribute("data-nudge-out");
+          layoutChanged();
+        }, 240);
+      } else {
+        guide.removeAttribute("data-nudge-out");
       }
       // 岛变高 / 变矮时，画面要不要上移、圈选处会不会被挡住，都要重新算。
       layoutChanged();
@@ -2681,6 +2792,7 @@
     function showSheet() {
       guide.setAttribute("data-empty", "false");
       setIslandState("sheet");
+      syncSourceBox();   // 标题条这时才露出来，量得到胶囊宽度
     }
 
     function collapseIsland() {
@@ -2926,6 +3038,7 @@
         setDetail(data.detail || "");
         currentRegion = validRegion(data.region);
         mark(point);
+        morphRegion();
         layoutChanged();
         showNote("已认出细节", currentLabel, "正在去知乎翻找写过它的作者和原文…");
         setHint("已认出细节 · " + currentLabel);
@@ -3017,8 +3130,10 @@
       setMood("loading");
       setWhisper("");
       el("formats").hidden = !!file;
+      el("meta-line").hidden = !!file;
       subject.setAttribute("alt", "你选来探索的图片");
       el("file-name").textContent = fromCamera ? "摄像头 · 当前帧" : file.name;
+      syncSourceBox();
       setHint("正在准备图片…");
       showNote("准备中", "一起看看这张图。", "等图片准备好，就可以指给我看。");
       actions();
@@ -3030,6 +3145,7 @@
         }
         previewUrl = URL.createObjectURL(file);
         subject.setAttribute("src", previewUrl);
+        if (subjectBackdrop) subjectBackdrop.setAttribute("src", previewUrl);
         const token = await sessionToken();
         if (!clock.current(stamp)) return;
         if (typeof FormData !== "function") throw new Error("这个浏览器无法上传探索图片。");
@@ -3095,13 +3211,35 @@
       loadImage(file);
     }
 
+    // 图片名和出处并成标题条右边那一枚胶囊：两者都没有就整枚收起，只有图片名时不能点开
+    function syncSourceBox() {
+      const box = el("source-box");
+      if (!box) return;
+      const credit = (el("source-credit")?.textContent || "").trim();
+      const name = (el("file-name")?.textContent || "").trim();
+      box.hidden = !credit && !name;
+      // 这枚胶囊现在永远能点开：弹层里除了出处，还收着「改名称」这个动作（原来它占标题条一格）。
+      // 查到出处时胶囊里只留「来源标签 · 知乎原文 · 答主」——图片文件名是调试信息，
+      // 放在这里只会把这枚胶囊撑到放不下、永远在滚、末尾永远露半截字符。
+      box.classList.toggle("has-credit", !!credit);
+      // 「收起」要钉在标题条最右：胶囊（连同它和标题之间那条 8px 的缝）占了多宽，它就往外退多宽；
+      // 胶囊整枚收起时不用退。标题条还藏着时量不到，先沿用上一次的宽度
+      const head = el("guide-head-bar");
+      const width = box.hidden ? 0 : box.offsetWidth + 8;
+      if (head && (width || box.hidden)) head.style.setProperty("--source-box-take", width + "px");
+    }
+
     function showSources(data) {
       const rows = el("sources");
       const validSources = (Array.isArray(data.sources) ? data.sources : [])
         .filter(source => source && safeSourceUrl(source.url) && source.title);
       citeSources = validSources;
       // 只有真的找到了知乎原文才展开这张便签；只翻到检索词就不占地方了。
-      if (!validSources.length) return null;
+      if (!validSources.length) {
+        el("source-credit").textContent = "";
+        syncSourceBox();
+        return null;
+      }
       let index = 0;
       const tag = row => {
         if (row && typeof row.setAttribute === "function") {
@@ -3137,7 +3275,7 @@
       const first = validSources[0];
       el("source-credit").textContent = first ? ["知乎原文", first.author].filter(Boolean).join(" · ") : "";
       el("source-heading").textContent = first ? first.title : "查看本次检索词";
-      el("source-box").hidden = false;
+      syncSourceBox();
       return first;
     }
 
@@ -3203,33 +3341,40 @@
       currentRegion = data.status === "unclear" ? null : validRegion(data.region);
       setDetail(data.status === "ok" ? detail : data.detail || "");
       mark(point);
+      morphRegion();
       if (marquee && typeof marquee.setOutcome === "function") marquee.setOutcome(data);
       layoutChanged();
       const source = showSources(data);
       lastZhihuQuestion = data.zhihu_question || "";
+      lastZhihuQuestionUrl = data.zhihu_question_url || "";
       lastSourceAuthor = source?.author || "";
       if (questionText && String(questionText).trim()) lastChildQuestion = String(questionText).trim();
-      renderZhihuQuestion(lastZhihuQuestion);
+      renderZhihuQuestion(lastZhihuQuestion, lastZhihuQuestionUrl);
       renderPerspectives(Array.isArray(data.perspectives) ? data.perspectives : []);
       if (data.status === "ok" && responseText.trim()) buildReply(responseText);   // 正文按句拆开并挂上 ①②③
       if (currentLabel && (data.status === "ok" || data.status === "no_match")) {
         recordTurn(questionText, source?.author);
       }
       function addOption(label, questionText) {
+        // 首屏的标签最多 3 颗：再多这一行就得滚动，一滚动就会克隆出第二份、左边那颗还会被裁掉半截。
+        const box = el("options");
+        if (box.children.length >= 3) return;
         const button = document.createElement("button");
         button.type = "button";
         button.className = "pill small";
         button.textContent = label;
         button.addEventListener("click", () => explore(point, questionText));
-        el("options").append(button);
+        box.append(button);
       }
       function addDrillOption(subDetail, subQuery) {
+        const box = el("options");
+        if (box.children.length >= 3) return;
         const button = document.createElement("button");
         button.type = "button";
         button.className = "pill small drill";
         button.textContent = subDetail.includes(detail) ? ("看看「" + subDetail + "」") : ("看看上面的「" + subDetail + "」");
         button.addEventListener("click", () => explore(point, subQuery || subDetail, {rename: true}));
-        el("options").append(button);
+        box.append(button);
       }
       missingName = data.status === "unclear";
       setNameInput(missingName);
@@ -3274,6 +3419,7 @@
           : data.photo_quality === "blurry" ? "画面有点糊，稳住镜头重拍吧～"
           : missingName ? "换个角度重拍，或放大再指吧～" : "换个角度拍拍全身，或换一处点点看～", 3000);
       }
+      pickRestTag();          // 前置两颗之外，其余的随机留一颗
       setHint(idleHint("也可以指指别的细节"));
       if (data.memory) {
         renderMemory(data.memory);
@@ -3429,10 +3575,46 @@
       if (tokenPromise && ready) tokenPromise.then(token => post("/stop", {body: stamp, token})).catch(() => {});
     });
 
+    // ── 布局闸门 ────────────────────────────────────────────────
+    // 岛一收矮（收起成气泡 / 折叠历史 / 换形态），原来被岛盖住的那一片画面就露出来了。
+    // 同一次点按里，浏览器把 click 派发给「抬起时」指针底下的元素——那时露出来的已经是画面，
+    // 于是「点收起」这一下会顺带开一轮新探索。
+    // 两道闸，判的都是「这一下从哪儿来」，不是「多久以内」：
+    //   1) 按下时指针不在画面上（点在岛 / 看山 / 底栏上，抬起时那一块已经让开）→ 这一下不算点画面。
+    //      主闸，覆盖收起的全部路径，也顺带挡住「按在看山上松在画面上」这一类；
+    //   2) 形态变化前记下岛的矩形：之后一小段时间里，落在那块矩形内、而此刻岛已经不盖着的
+    //      画面点击一律不认（兜底，覆盖布局在按下之后才变的情况）。
+    // 只按时间忽略下一次点击会误伤：收起后马上点画面是真操作，不该被吞。
+    const LAYOUT_GUARD_MS = 600;
+    let layoutGuard = {rect: null, until: 0};
+    let pressTarget = null;
+    function islandRect() {
+      if (!island || typeof island.getBoundingClientRect !== "function") return null;
+      const box = island.getBoundingClientRect();
+      return box && box.height > 0 ? box : null;
+    }
+    function inRect(box, x, y) {
+      return !!box && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+    }
+    function armLayoutGuard() {
+      const box = islandRect();
+      if (box) layoutGuard = {rect: box, until: Date.now() + LAYOUT_GUARD_MS};
+    }
+    window.addEventListener("pointerdown", event => { pressTarget = event.target || null; }, true);
+
     // 点选：实时画面先冻结当前帧并上传，再按这一帧指位置；冻结帧和静态图直接指。
     async function onSurfaceClick(event) {
       const keyboardClick = event.detail === 0 && !event.clientX && !event.clientY;
       if (capturing) return;
+      if (!keyboardClick) {
+        const started = pressTarget;
+        pressTarget = null;
+        if (started && started !== surface) return;
+        const guard = layoutGuard;
+        if (guard.rect && Date.now() < guard.until
+            && inRect(guard.rect, event.clientX, event.clientY)
+            && !inRect(islandRect(), event.clientX, event.clientY)) return;
+      }
       const area = isLive()
         ? imageArea(cam.getBoundingClientRect(), cam.videoWidth, cam.videoHeight)
         : actualArea();
@@ -3679,6 +3861,15 @@
         memorySubIsland?.setAttribute("data-open", "false");
         if (memorySubIsland) void memorySubIsland.offsetHeight;
         memorySubIsland?.setAttribute("data-open", "true");
+        // 每次打开都从卡顶开始：内容比卡高时（主页限高后卡内自己滚），别停在上次滚到的地方
+        // （上次可能停在图鉴区，一打开看不到「设置」标题和声音 / 手记那三颗）。
+        const shell = memorySubIsland?.querySelector?.(".sub-island-shell");
+        const resetScroll = () => {
+          memoryPanel.scrollTop = 0;
+          if (shell) shell.scrollTop = 0;
+        };
+        resetScroll();
+        later(resetScroll, 60);
       } else {
         memorySubIsland?.setAttribute("data-open", "false");
         // 等设置卡收完，主内容框再回来：两张卡不同时占位，岛不会被挤扁（减少动态效果时立刻回来）
@@ -3694,12 +3885,16 @@
         memoryToggle.setAttribute("aria-pressed", String(memoryOpen));
         memoryToggle.setAttribute("aria-expanded", String(memoryOpen));
       }
-      settingsBtn.setAttribute("aria-pressed", String(memoryOpen));
-      settingsBtn.setAttribute("aria-expanded", String(memoryOpen));
+      for (const trigger of settingsTriggers()) {
+        trigger.setAttribute("aria-pressed", String(memoryOpen));
+        trigger.setAttribute("aria-expanded", String(memoryOpen));
+      }
     }
     if (memoryToggle) memoryToggle.addEventListener("click", () => setMemoryOpen(!memoryOpen));
     // 不再先 showSheet()：设置打开时主内容框本来就不显示，强行切到讲稿态会让首屏在收起后变成一张空讲稿
-    settingsBtn.addEventListener("click", () => setMemoryOpen(!memoryOpen));
+    for (const trigger of settingsTriggers()) {
+      trigger.addEventListener("click", () => setMemoryOpen(!memoryOpen));
+    }
     el("settings-close")?.addEventListener("click", () => setMemoryOpen(false));
     // 点设置以外的任何地方（画面、讲稿、操作岛…）就自动收回，面板不一直挂着
     if (document && typeof document.addEventListener === "function") {
@@ -3712,7 +3907,9 @@
           sourceBox.open = false;
         }
         if (!memoryOpen) return;
-        if (target.closest("#memory-island") || target.closest("#btn-settings")) return;
+        // 顶栏那颗设置也算「设置自己」：点在它上面不该先把面板收掉再由 click 重新打开
+        if (target.closest("#memory-island") || target.closest("#btn-settings")
+            || target.closest("[data-settings-trigger]")) return;
         setMemoryOpen(false);
       }, true);
     }
@@ -3752,12 +3949,39 @@
 
     // ── 决赛增强：知乎同款问题 + 多视角圆桌 + 整图好奇雷达 + 猜猜看 + 万象图鉴 + 知乎灵感 ──
 
-    function renderZhihuQuestion(q) {
+    function renderZhihuQuestion(q, url) {
       const box = el("zhihu-question");
       if (!box) return;
       const text = String(q || "").trim();
-      box.textContent = text ? ("知乎同款好奇：" + text) : "";
+      const href = String(url || "").trim();
       box.hidden = !text;
+      box.replaceChildren();
+      if (!text) return;
+      // 文字包一层：整条在「刘看山」卡片里滚动播放，知字徽标留在原地；
+      // 手里有真实问题链接时整条可点，点了跳到那个知乎问题页
+      const label = "知乎同款好奇：" + text;
+      const node = document.createElement(href ? "a" : "span");
+      node.className = "zhihu-q-text";
+      node.textContent = label;
+      if (href) {
+        node.href = href;
+        node.target = "_blank";
+        node.rel = "noopener noreferrer";
+        node.setAttribute("aria-label", label + "（去知乎看这个问题）");
+      }
+      box.append(node);
+    }
+
+    // 蓝色高亮块常驻在列表里（不随卡片重建），切换视角时它平移缓动到目标卡
+    function syncPerspectiveThumb(list) {
+      const thumb = list.querySelector(".perspective-thumb");
+      if (!thumb) return;
+      const active = list.querySelector('.perspective-card[data-active="true"]');
+      thumb.setAttribute("data-on", String(!!active));
+      if (!active) return;
+      thumb.style.width = active.offsetWidth + "px";
+      thumb.style.height = active.offsetHeight + "px";
+      thumb.style.transform = "translate(" + active.offsetLeft + "px, " + active.offsetTop + "px)";
     }
 
     function renderPerspectives(items) {
@@ -3765,7 +3989,14 @@
       const wrap = el("perspectives-wrap");
       const list = el("perspectives-list");
       if (!wrap || !list) return;
-      list.replaceChildren();
+      let thumb = list.querySelector(".perspective-thumb");
+      if (!thumb) {
+        thumb = document.createElement("span");
+        thumb.className = "perspective-thumb";
+        thumb.setAttribute("aria-hidden", "true");
+        list.append(thumb);
+      }
+      for (const card of list.querySelectorAll(".perspective-card")) card.remove();
       if (activePerspectives.length < 2) {
         wrap.hidden = true;
         return;
@@ -3785,19 +4016,19 @@
         lensEl.className = "perspective-lens";
         const dot = document.createElement("i");
         lensEl.append(dot, item.lens_label || "行家拆解");
+        top.append(lensEl);
+        // 视角名自己占一行、完整显示不换行；答主另起一行放在它下面，正文省略（鼠标停上去还能看到）
         const authorEl = document.createElement("span");
         authorEl.className = "perspective-author";
         authorEl.textContent = item.author ? ("@" + item.author) : "";
-        top.append(lensEl, authorEl);
-        const titleEl = document.createElement("span");
-        titleEl.className = "perspective-title";
-        titleEl.textContent = item.title || item.excerpt || "";
-        card.append(top, titleEl);
+        card.append(top, authorEl);
+        card.title = item.title || item.excerpt || "";
         card.addEventListener("click", () => {
           if (!item.active && !switchingPerspective) switchPerspective(item.id);
         });
         list.append(card);
       }
+      syncPerspectiveThumb(list);
     }
 
     async function switchPerspective(perspectiveId) {
@@ -3857,21 +4088,18 @@
       showScan(false);
       const box = el("photo-hotspots");
       if (box) { box.replaceChildren(); box.hidden = true; }
-      const label = el("radar-label");
-      if (label) label.textContent = "找宝藏点";
+      updateRadarLabel();
       if (marquee) marquee.sync();
     }
 
     function updateRadarLabel() {
-      const label = el("radar-label");
-      if (!label) return;
-      if (scanningHotspots) {
-        label.textContent = "雷达扫描中…";
-      } else if (photoHotspots.length) {
-        label.textContent = "宝藏图谱 " + visitedHotspots.size + "/" + photoHotspots.length;
-      } else {
-        label.textContent = "找宝藏点";
-      }
+      const text = scanningHotspots
+        ? "雷达扫描中…"
+        : photoHotspots.length
+          ? "宝藏图谱 " + visitedHotspots.size + "/" + photoHotspots.length
+          : "找宝藏点";
+      // 跑马灯里还有一份克隆，这一份的文案要一起跟上
+      for (const label of document.querySelectorAll(".nudge-track .radar-label")) label.textContent = text;
     }
 
     function renderHotspots() {
@@ -3962,23 +4190,102 @@
     el("radar-btn")?.addEventListener("click", scanHotspots);
 
     function addQuizButton() {
-      const qBar = el("quiz-bar");
       const qTrig = el("quiz-trigger");
       const askTrig = el("ask-zhihu-trigger");
-      if (qBar) qBar.hidden = false;
       if (qTrig) { qTrig.hidden = false; qTrig.disabled = false; qTrig.textContent = "考考我 · 猜猜看"; }
       if (askTrig) { askTrig.hidden = false; askTrig.textContent = "去知乎发问"; askTrig.setAttribute("data-highlight", "false"); }
     }
     function showZhihuAskOnly() {
-      const qBar = el("quiz-bar");
       const qTrig = el("quiz-trigger");
       const askTrig = el("ask-zhihu-trigger");
-      if (qBar) qBar.hidden = false;
       if (qTrig) qTrig.hidden = true;
       if (askTrig) { askTrig.hidden = false; askTrig.textContent = "还没人写过？去知乎发问"; askTrig.setAttribute("data-highlight", "true"); }
     }
     el("quiz-trigger")?.addEventListener("click", () => openQuiz(el("quiz-trigger")));
     el("ask-zhihu-trigger")?.addEventListener("click", () => openZhihuAskCard());
+
+    // 标签行：前置两颗（考考我 · 猜猜看 / 找宝藏点）固定排最前，其余的每轮随机挑一颗出来。
+    // 原来六颗全铺在这一行，放不下就克隆一份滚起来——「找宝藏点」因此在同一行里出现过两次。
+    // 被刷掉的那几颗只是 hidden（不删节点）：换一轮答案、或者手动展开时都还在。
+    function pickRestTag() {
+      const pool = [el("zhihu-question"), el("ask-zhihu-trigger"), ...Array.from(el("options")?.children || [])]
+        .filter(node => node && !node.hidden);
+      if (pool.length < 2) return;
+      const keep = pool[Math.floor(Math.random() * pool.length)];
+      for (const node of pool) if (node !== keep) node.hidden = true;
+    }
+
+    // 跑马灯（刘看山卡下面那条选项、发现轨迹那条）：真按钮后面接一组克隆，轨道平移一半宽度正好接回起点；
+    // 克隆不带 id、点了转给对应的真按钮，所以滚动中点到的任何一个都照常生效。
+    let tickerSyncing = false;
+    function syncTicker(view, track, set, fit) {
+      if (!view || !track || !set) return;
+      tickerSyncing = true;
+      try {
+        for (const ghost of track.querySelectorAll('[data-ghost="true"]')) ghost.remove();
+        const originals = [...set.querySelectorAll("button")];
+        const shown = [...set.children].filter(node => !node.closest("[hidden]") && node.textContent.trim());
+        view.classList.toggle("is-empty", !shown.length);
+        if (!shown.length) return;
+        // 铺得下就不滚：这一行放得下全部真按钮时不接克隆、不滚动，直接静态平铺（量不到宽度就先按要滚处理，等露出来再量）
+        if (fit) {
+          const fits = view.clientWidth > 0 && set.scrollWidth <= view.clientWidth;
+          view.setAttribute("data-fit", fits ? "true" : "false");
+          if (fits) return;
+        }
+        const ghost = set.cloneNode(true);
+        ghost.dataset.ghost = "true";
+        ghost.setAttribute("aria-hidden", "true");
+        [...ghost.querySelectorAll("button")].forEach((button, i) => {
+          button.removeAttribute("id");
+          button.tabIndex = -1;
+          button.addEventListener("click", () => originals[i]?.click());
+        });
+        ghost.querySelectorAll("[id]").forEach(node => node.removeAttribute("id"));
+        track.append(ghost);
+        // 克隆出来的那一份要和真按钮同一拍呼吸：不然跑马灯里两份光环一明一暗
+        [...ghost.querySelectorAll("button")].forEach((button, i) => {
+          const from = originals[i]?.getAnimations?.().find(anim => anim.animationName === "nudge-spark");
+          const to = button.getAnimations?.().find(anim => anim.animationName === "nudge-spark");
+          if (from && to && from.currentTime != null) to.currentTime = from.currentTime;
+        });
+      } finally {
+        tickerSyncing = false;
+      }
+    }
+    function watchTicker(view, track, set, fit) {
+      if (!view || !track || !set) return;
+      syncTicker(view, track, set, fit);
+      new MutationObserver(records => {
+        if (tickerSyncing) return;
+        // 只认真按钮上的变化；克隆和轨道是我们自己增删的，不算
+        const live = records.some(record => {
+          const node = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+          if (!node || node === track) return false;
+          return !node.closest('[data-ghost="true"]');
+        });
+        if (live) syncTicker(view, track, set, fit);
+      }).observe(view, {childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "disabled", "data-active"]});
+      // 放得下 / 放不下会随宽度变（岛收起展开、屏幕转方向）：宽度真变了才重量一次，免得动画被反复重置
+      if (fit && typeof ResizeObserver === "function") {
+        let lastWidth = -1;
+        new ResizeObserver(() => {
+          const width = view.clientWidth;
+          if (width === lastWidth) return;
+          lastWidth = width;
+          syncTicker(view, track, set, fit);
+        }).observe(view);
+      }
+    }
+    (function watchTickers() {
+      const nudge = document.querySelector(".nudge-side");
+      // 第三个参数 fit=true：这一行放得下就静态平铺，不接克隆、不滚动。
+      // 原来没传，标签一多就克隆一份滚起来——「找宝藏点」因此在同一行里出现两次，最左边那颗还被裁掉半截。
+      watchTicker(nudge, nudge?.querySelector(".nudge-track"), nudge?.querySelector(".nudge-set:not([data-ghost='true'])"), true);
+      const trail = el("trail-list");
+      watchTicker(trail, el("trail-track"), el("trail-set"), true);
+      watchTicker(el("source-view"), el("source-track"), el("source-set"), true);
+    })();
 
     async function openQuiz(triggerBtn) {
       if (!responseSelection || loadingQuiz) return;
@@ -4075,12 +4382,17 @@
       card.append(head, qEl, optsBox, resultBox);
     }
 
+    // 图鉴上限：原先读写都截到 24 枚，而主页（/home）的印章库按内容库能铺到 108 枚——
+    // 同一把 localStorage 钥匙两处口径不一致，主页标签显示 108、设置里的图鉴只显示 24。
+    // 放宽到 200：够放两套内容库（36 + 72），也仍然给 localStorage 留一道闸。
+    const ATLAS_MAX = 200;
+
     function readAtlas() {
       if (!hasLocalStorage()) return [];
       try {
         const raw = window.localStorage.getItem(ATLAS_STORAGE_KEY);
         const parsed = raw ? JSON.parse(raw) : [];
-        return Array.isArray(parsed) ? parsed.slice(0, 24) : [];
+        return Array.isArray(parsed) ? parsed.slice(0, ATLAS_MAX) : [];
       } catch {
         return [];
       }
@@ -4093,7 +4405,7 @@
           window.localStorage.removeItem(ATLAS_STORAGE_KEY);
           return;
         }
-        window.localStorage.setItem(ATLAS_STORAGE_KEY, JSON.stringify(items.slice(0, 24)));
+        window.localStorage.setItem(ATLAS_STORAGE_KEY, JSON.stringify(items.slice(0, ATLAS_MAX)));
       } catch {}
     }
 
