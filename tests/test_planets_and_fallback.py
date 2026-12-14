@@ -242,6 +242,34 @@ class ZhihuBroadeningAndThirdPartyFallbackTests(unittest.IsolatedAsyncioTestCase
             self.assertEqual(cfg, ("https://api.deepseek.com/v1/chat/completions", "deepseek-chat", "test-key"))
             self.assertTrue(zhida_narrator.third_party_fallback_available())
 
+    async def test_hot_inspirations_blocks_adult_business_commentary(self) -> None:
+        zhihu_search._hot_cache = None
+        fake_hot = [
+            {
+                "Title": "如何看待比亚迪在丰田全球公开竞标中，正式获得丰田零部件订单？",
+                "Url": "https://www.zhihu.com/question/999001",
+            },
+            {
+                "Title": "如何评价某芯片企业本季度营收与销量数据？",
+                "Url": "https://www.zhihu.com/question/999002",
+            },
+            {
+                "Title": "某地5.8级地震已致多人遇难，目前救援进展如何？",
+                "Url": "https://www.zhihu.com/question/999004",
+            },
+            {
+                "Title": "请问先秦的蔬菜葵，是如何被取代的？",
+                "Url": "https://www.zhihu.com/question/999003",
+            },
+        ]
+        with patch.object(zhihu_search, "_hot_via_cli", AsyncMock(return_value=fake_hot)):
+            picked = await zhihu_search.fetch_hot_inspirations(limit=3)
+        titles = [item["title"] for item in picked]
+        self.assertEqual(len(titles), 3)
+        self.assertIn("请问先秦的蔬菜葵，是如何被取代的？", titles)
+        self.assertFalse(any("比亚迪" in t or "竞标" in t or "营收" in t or "遇难" in t for t in titles))
+        zhihu_search._hot_cache = None
+
 
 if __name__ == "__main__":
     unittest.main()

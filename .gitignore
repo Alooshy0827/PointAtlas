@@ -2,7 +2,7 @@
 models/
 frontend/assets/models/
 frontend/assets/vendor/marquee/
-data/
+/data/
 assets/voice/
 dist/
 *.partial

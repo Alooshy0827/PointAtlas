@@ -25,10 +25,22 @@ from .zhihu_credentials import repair_cli
 _HOT_CACHE_TTL = 30 * 60
 _hot_cache: tuple[float, list[dict]] | None = None
 _ADULT_HOT_CUES = re.compile(
-    r"股价|市值|财报|裁员|降息|通胀|地产|离婚|出轨|家暴|明星|绯闻|恋情|相亲|彩礼|暴跌|暴涨|基金|股票|期货|比特币|加密货币|选举|外交|战争|袭击|刑拘|判刑|逮捕|涉毒|酒驾|猝死|自杀|跳楼|网暴|内卷|职场|薪资|考研|考公|房价|烂尾|骗局"
+    r"如何看待|如何评价|怎么评价|怎么看待|怎样评价|怎样看待|"
+    r"遇难|身亡|死亡|伤亡|失联|受灾|灾情|救援|救灾|事故|坠机|坍塌|火灾|爆炸|级地震|已致\d+|最新进展|目前.{0,6}进展|值得关注|"
+    r"股价|市值|财报|营收|利润|融资|并购|上市|IPO|竞标|订单|供应链|零部件|车企|销量|交付|关税|央行|美联储|汇率|利率|GDP|CPI|"
+    r"裁员|降息|通胀|地产|楼市|房价|学区房|房贷|烂尾|骗局|基金|股票|期货|比特币|加密货币|A股|美股|港股|"
+    r"离婚|出轨|家暴|婚恋|恋爱|相亲|彩礼|婆媳|明星|绯闻|恋情|饭圈|塌房|娱乐圈|网红|热搜|票房|直播带货|"
+    r"选举|外交|战争|袭击|制裁|政坛|总统|总理|法案|刑拘|判刑|逮捕|涉毒|酒驾|猝死|自杀|跳楼|网暴|通报|起诉|维权|投诉|道歉|辟谣|"
+    r"内卷|职场|薪资|工资|加班|跳槽|考研|考公|公务员|编制|退休|养老金|医保|社保|抑郁|焦虑|"
+    r"比亚迪|丰田|本田|特斯拉|大众汽车|英伟达|马斯克|特朗普|拜登"
 )
-_CURIOSITY_HOT_CUES = re.compile(
-    r"为什么|为何|怎么|什么|如何|原理|设计|动物|植物|昆虫|古建|博物馆|天文|星空|太阳|月亮|自然|物理|化学|发明|机器|乐器|美食|建筑|海洋|化石|恐龙|地球|太空|科学|历史|文物|工艺|颜色|声音|天气|云|花|树|鸟|猫|狗|鱼|茶|咖啡"
+# 必须命中真实科普/博物/自然/历史/器物/生活奇思主题，绝不凭孤立的「如何/什么」放行成人时事
+_CURIOSITY_TOPIC_CUES = re.compile(
+    r"动物|植物|昆虫|恐龙|化石|海洋|鲸|海豚|鸟|鱼|猫|狗|蝴蝶|蜜蜂|蚂蚁|树|花|森林|蘑菇|猪笼草|"
+    r"古建|故宫|博物馆|文物|青铜|编钟|瓷器|古琴|历史|古代|先秦|唐朝|宋朝|明朝|清朝|考古|汉字|诗词|"
+    r"天文|星空|太阳|月亮|火星|行星|星座|银河|宇宙|太空|火箭|航天|空间站|地球|火山|冰川|岩石|矿物|"
+    r"自然|天气|彩虹|闪电|云朵|雨|雪|风|物理|化学|光学|声学|力学|磁铁|电路|原理|发明|机械|齿轮|钟表|六分仪|日晷|打字机|留声机|"
+    r"建筑|桥梁|榫卯|屋檐|屋脊兽|乐器|音乐|美术|颜色|声音|水果|蔬菜|食材|美食|面包|茶|咖啡|工艺|折纸"
 )
 _FALLBACK_INSPIRATIONS = (
     {
@@ -44,10 +56,28 @@ _FALLBACK_INSPIRATIONS = (
         "url": "https://www.zhihu.com/search?type=content&q=%E6%89%93%E5%AD%97%E6%9C%BA%E9%94%AE%E7%9B%98",
     },
     {
+        "title": "古代青铜编钟为什么同一口钟能敲出两种音高？",
+        "hint": "拍一拍博物馆乐器、青铜器或金属纹饰",
+        "tag": "博物观察",
+        "url": "https://www.zhihu.com/search?type=content&q=%E7%BC%96%E9%92%9F%E4%B8%80%E9%92%9F%E5%8F%8C%E9%9F%B3",
+    },
+    {
         "title": "古代没有手表，石头日晷怎么看准时间？",
         "hint": "拍一拍公园里的日晷、标识或自然植物",
-        "tag": "博物观察",
+        "tag": "天文计时",
         "url": "https://www.zhihu.com/search?type=content&q=%E6%97%A5%E6%99%B7%E5%8E%9F%E7%90%86",
+    },
+    {
+        "title": "没有导航的年代，航海家怎么用六分仪在海上找方向？",
+        "hint": "拍一拍望远镜、罗盘、刻度尺或科学仪器",
+        "tag": "科学仪器",
+        "url": "https://www.zhihu.com/search?type=content&q=%E5%85%AD%E5%88%86%E4%BB%AA%E5%8E%9F%E7%90%86",
+    },
+    {
+        "title": "猪笼草明明不会动，小虫子怎么还是会滑进它的陷阱？",
+        "hint": "拍一拍植物园里的奇特花草、叶片或果实",
+        "tag": "自然奇观",
+        "url": "https://www.zhihu.com/search?type=content&q=%E7%8C%AA%E7%AC%BC%E8%8D%89%E6%8D%95%E8%99%AB",
     },
 )
 
@@ -211,7 +241,7 @@ async def fetch_hot_inspirations(limit: int = 3) -> list[dict]:
         url = str(item.get("Url") or item.get("url") or "").strip()
         if not (8 <= len(title) <= 38) or not url.startswith("https://"):
             continue
-        if _ADULT_HOT_CUES.search(title) or not _CURIOSITY_HOT_CUES.search(title):
+        if _ADULT_HOT_CUES.search(title) or not _CURIOSITY_TOPIC_CUES.search(title):
             continue
         if check_text(title, age=7).action != "pass":
             continue
