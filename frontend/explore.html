@@ -438,7 +438,7 @@
         <div class="nudge-set">
           <!-- 前置两位：永远排在这一行的最前面 -->
           <button type="button" class="pill small quiz-trigger" id="quiz-trigger" hidden>考考我 · 猜猜看</button>
-          <button type="button" class="radar-btn" id="radar-btn" hidden title="让刘看山扫描整张照片找出多个好奇宝藏点">
+          <button type="button" class="radar-btn" id="radar-btn" hidden aria-label="找宝藏点" title="让刘看山扫描整张照片找出多个好奇宝藏点">
             <svg class="radar-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5"/></svg>
             <span class="radar-label" id="radar-label">找宝藏点</span>
           </button>
@@ -468,6 +468,7 @@
       <!-- 上传、反转与「回到实时」都在画面区下端；底栏只放输入与语音。 -->
       <div class="voice-dock" id="voice-dock" hidden>
         <button type="button" class="voice-hero" id="mic" aria-pressed="false" data-recording="false" data-transcribing="false"
+                aria-label="按住语音问看山"
                 title="按住说话，松开发送；轻点输入文字" hidden>
           <span class="voice-hero-ring" aria-hidden="true">
             <svg class="voice-hero-ico" viewBox="0 0 24 24" aria-hidden="true">
@@ -502,13 +503,13 @@
   </section>
 
   <!-- 放大画面时的临时入口 + 整图好奇雷达 + 可选知乎登录入口 -->
-  <button type="button" class="zhihu-login-pill" id="zhihu-login-pill" data-parent-only hidden title="可选连接知乎账号，记录知乎社区互动">
+  <button type="button" class="zhihu-login-pill" id="zhihu-login-pill" data-parent-only hidden aria-label="知乎登录" title="可选连接知乎账号，记录知乎社区互动">
     <img class="zhihu-pill-avatar" id="zhihu-pill-avatar" alt="" hidden>
     <i class="zhihu-pill-badge" id="zhihu-pill-badge" aria-hidden="true">知</i>
     <span id="zhihu-pill-label">知乎登录</span>
   </button>
   <button type="button" class="full-view" id="full-view" hidden>看整张图</button>
-  <button type="button" class="radar-quick-btn" id="radar-quick-btn" hidden title="让刘看山扫描整张照片找出多个好奇宝藏点">
+  <button type="button" class="radar-quick-btn" id="radar-quick-btn" hidden aria-label="找宝藏点" title="让刘看山扫描整张照片找出多个好奇宝藏点">
     <svg class="radar-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5"/></svg>
     <span class="radar-label" id="radar-quick-label">找宝藏点</span>
   </button>
@@ -532,7 +533,7 @@
        aria-labelledby="link-gate-title" aria-describedby="link-gate-note">
     <div class="solo-gate-card link-gate-card">
       <strong class="solo-gate-title" id="link-gate-title">儿童模式提醒</strong>
-      <p class="solo-gate-note" id="link-gate-note">当前处于儿童模式，需要切换至家长模式后才能打开链接。</p>
+      <p class="solo-gate-note" id="link-gate-note">当前处于儿童模式，请点击右上角模式按钮，切换到家长模式后再打开链接。</p>
       <p class="link-gate-url" id="link-gate-url" hidden></p>
       <div class="link-gate-actions">
         <button type="button" class="solo-gate-cancel" id="link-gate-cancel">先不去</button>

@@ -2795,6 +2795,12 @@ body {
   visibility: hidden;
   pointer-events: none;
 }
+/* 设置打开时左栏空状态卡也要让位：#empty 叠在岛（z 45）之上（z 46），
+   否则设置面板虽已展开，仍会被空状态整张纸面盖住，看起来像点击没反应。 */
+#call:has(#memory-panel:not([hidden])) > .empty {
+  visibility: hidden;
+  pointer-events: none;
+}
 
 /* 5) 独立页顶栏入口触控热区补到 ≥44px：视觉仍是 44×40，用 ::after 上下各扩 3px
    （40→46），不占布局、不改观感；左右不扩，避免相邻入口热区重叠。 */
@@ -6951,4 +6957,59 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
   #vision-float .vf-band { transition: none; }
   #vision-float .vf-card[data-state="running"]::before { animation: none; }
   #vision-float .vf-meta-slot .loading-bar i { animation: none; }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   2026-12-15 · 图标按钮统一降级：空间不足时只留图标
+   文字隐藏后仍保留 aria-label / title，首次教程会逐步解释这些图标。 */
+.settings-tools { container-type: inline-size; }
+@container (max-width: 270px) {
+  .settings-tools .icon-btn,
+  .settings-tools .icon-btn.solid {
+    padding: 0;
+    gap: 0;
+    justify-content: center;
+  }
+  .settings-tools .ico-label { display: none; }
+}
+@media (max-width: 380px) {
+  #call .memory-panel .settings-tools .icon-btn,
+  #call .memory-panel .settings-tools .icon-btn.solid {
+    padding: 0;
+    gap: 0;
+    justify-content: center;
+  }
+  #call .memory-panel .settings-tools .ico-label { display: none; }
+  .solo-topbar .solo-mode {
+    width: 44px;
+    min-width: 44px;
+    padding: 0;
+    gap: 0;
+    justify-content: center;
+  }
+  .solo-topbar .solo-mode-label { display: none; }
+}
+@media (max-width: 430px) {
+  .zhihu-login-pill,
+  .radar-quick-btn {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    gap: 0;
+    justify-content: center;
+  }
+  #zhihu-pill-label,
+  #radar-quick-label { display: none; }
+  .dock-above .nudge-set .radar-btn {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    gap: 0;
+    justify-content: center;
+  }
+  .dock-above .nudge-set .radar-btn .radar-label { display: none; }
 }

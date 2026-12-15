@@ -7440,7 +7440,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     // 儿童模式先提醒切换家长模式，不跳转、不直接弹家长门禁；
     // 家长模式仍先弹确认，点「继续打开」后才在新标签打开。
     // 主页 /home/ 由 App.vue 统一接管（Vue 弹层在页面叠层之上），此处只服务独立探索页。
-    const CHILD_LINK_REMINDER = "当前处于儿童模式，需要切换至家长模式后才能打开链接。";
+    const CHILD_LINK_REMINDER = "当前处于儿童模式，请点击右上角模式按钮，切换到家长模式后再打开链接。";
     let linkGateOpen = false;
     let linkGateKind = "";
     let pendingExternalUrl = "";

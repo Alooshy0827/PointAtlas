@@ -7,7 +7,7 @@ const root = path.join(__dirname, "../..");
 const read = p => fs.readFileSync(path.join(root, p), "utf8");
 const { isExternalLinkHref } = require("../../frontend/assets/explore.js");
 
-const PHRASE = "当前处于儿童模式，需要切换至家长模式后才能打开链接。";
+const PHRASE = "当前处于儿童模式，请点击右上角模式按钮，切换到家长模式后再打开链接。";
 
 test("离站链接分类覆盖知乎原文、第三方外链并排除站内与危险协议", () => {
   const base = "http://127.0.0.1:18769/home/";
