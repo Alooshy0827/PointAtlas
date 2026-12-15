@@ -434,7 +434,7 @@ function downloadJournal() {
               <!-- 多邻国式彩色单元横幅：大圆角色块 + 白色小标签 + 大标题 + 右侧图标按钮（带竖分隔线） -->
               <header class="tmd-banner">
                 <div class="tmd-banner-copy">
-                  <span class="tmd-banner-kicker">第 {{ unit.unitNo }} 单元 · {{ unit.found }}/{{ unit.total }} 已点亮</span>
+                  <span class="tmd-banner-kicker">第 {{ unit.unitNo }} 单元 · {{ unit.found ? `${unit.found}/${unit.total} 已点亮` : '等你点亮第一站' }}</span>
                   <h3 class="tmd-banner-title">{{ unit.name }}</h3>
                   <p class="tmd-banner-sub">{{ unit.scene }}</p>
                 </div>
@@ -457,7 +457,7 @@ function downloadJournal() {
             </div>
 
             <!-- 战绩条：放在单元横幅下面、看山气泡与路径上面（多邻国式图标 + 粗体数字，无底色卡片） -->
-            <header class="tmd-stats" aria-label="探索进度">
+            <header v-if="stats.found" class="tmd-stats" aria-label="探索进度">
               <div class="tmd-stat" data-tone="gold">
                 <span class="tmd-stat-ico"><DuoIcon name="star" /></span>
                 <b>{{ stats.found }}/{{ stats.total }}</b>
@@ -475,6 +475,7 @@ function downloadJournal() {
                 <b>{{ progressPct }}%</b>
               </div>
             </header>
+            <p v-else class="tmd-start-tip">点一下亮着的关卡，领任务去拍照。</p>
 
             <div class="tmd-path">
               <!-- 路径上只保留看山短气泡；展开的推荐内容已整块移到左侧侧栏（TreasureSidePanel） -->

@@ -8,6 +8,7 @@ import { writeJSON } from '../lib/storage.js'
 import { useEscape } from '../lib/useEscape.js'
 import { KEYS } from '../config.js'
 
+const build = __HOME_BUILD__
 const confirmClear = ref(false)
 const saved = ref('')
 const speechOn = ref(true)
@@ -226,6 +227,7 @@ useEscape(() => {
         <!-- 5 关于 -->
         <section class="panel">
           <p class="panel-label">关于</p>
+          <p class="note-fallback">首页构建 {{ build.commit }}{{ build.dirty ? '（有本地改动）' : '' }} · {{ new Date(build.build_time).toLocaleString('zh-CN') }}</p>
           <p class="note-fallback">
             讲解里的知乎内容会标明答主与原文出处；第三方 AI 补充会单独标注。发问与分享都要家长确认，不会自动发帖。
           </p>

@@ -46,6 +46,7 @@ function externalHref(href) {
 }
 
 function onLinkClick(event) {
+  if (event.type === 'auxclick' && event.button !== 1) return
   const anchor = event.target?.closest?.('a[href]')
   if (!anchor) return
   const href = anchor.getAttribute('href') || ''
@@ -60,8 +61,14 @@ function onLinkClick(event) {
   if (askExternal(targetUrl)) event.preventDefault()
 }
 
-onMounted(() => document.addEventListener('click', onLinkClick, true))
-onBeforeUnmount(() => document.removeEventListener('click', onLinkClick, true))
+onMounted(() => {
+  document.addEventListener('click', onLinkClick, true)
+  document.addEventListener('auxclick', onLinkClick, true)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('click', onLinkClick, true)
+  document.removeEventListener('auxclick', onLinkClick, true)
+})
 </script>
 
 <template>

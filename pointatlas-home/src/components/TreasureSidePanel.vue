@@ -251,7 +251,7 @@ async function submitDiscover(scene = '') {
       </div>
       <p class="tmd-card-sub">每一关都由真实知乎科普驱动，带孩子出门拍到实物就能点亮印章。</p>
 
-      <div class="tmd-kpis">
+      <div v-if="stats.found" class="tmd-kpis">
         <div class="tmd-kpi">
           <strong data-tone="gold">{{ stats.found }} / {{ stats.total }}</strong>
           <span>已实地验证</span>

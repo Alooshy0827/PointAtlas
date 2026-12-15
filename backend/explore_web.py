@@ -1,5 +1,7 @@
 """Standalone public surface. Never mount the local console or its media directories."""
 import asyncio
+import json
+import re
 from contextlib import asynccontextmanager, nullcontext, suppress
 from io import BytesIO
 from pathlib import Path
@@ -136,6 +138,24 @@ def create_app(*, model_lifespan=nullcontext):
     home_dir = FRONTEND / "home"
     if home_dir.is_dir():
         app.mount("/home", StaticFiles(directory=str(home_dir), html=True), name="home")
+
+    @app.get("/api/version")
+    def home_version():
+        """Only expose public build metadata, even when the home bundle is missing."""
+        try:
+            info = json.loads((home_dir / "version.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            info = {}
+        if not isinstance(info, dict):
+            info = {}
+        commit = info.get("commit")
+        built = info.get("build_time")
+        return {
+            "commit": commit if isinstance(commit, str) and re.fullmatch(r"[a-f0-9]{7,40}", commit) else "unknown",
+            "build_time": built if isinstance(built, str) and re.fullmatch(
+                r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", built) else None,
+            "dirty": info.get("dirty") if isinstance(info.get("dirty"), bool) else None,
+        }
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_request, exc):

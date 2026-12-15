@@ -19,6 +19,8 @@ let styleEl = null
 let highlightStyleEl = null
 let scriptEl = null
 let disposed = false
+const slow = ref(false)
+let loadingTimer
 
 async function fetchText(url, { optional = false } = {}) {
   const response = await fetch(url, { cache: 'no-store' })
@@ -41,6 +43,7 @@ function loadScript(src) {
 }
 
 onMounted(async () => {
+  loadingTimer = setTimeout(() => { slow.value = true }, 8000)
   try {
     const [html, css, hlCss] = await Promise.all([
       fetchText(EXPLORE_HTML_URL),
@@ -77,11 +80,14 @@ onMounted(async () => {
   } catch (err) {
     if (disposed) return
     status.value = 'failed'
+  } finally {
+    clearTimeout(loadingTimer)
   }
 })
 
 onBeforeUnmount(() => {
   disposed = true
+  clearTimeout(loadingTimer)
   styleEl?.remove()
   highlightStyleEl?.remove()
   scriptEl?.remove()
@@ -90,4 +96,18 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="host" class="explore-root" :data-status="status"></div>
+  <div v-if="status !== 'ready'" role="status" class="explore-loading">
+    <strong>{{ status === 'failed' ? '探索画面加载失败' : slow ? '探索画面加载有点慢' : '正在准备探索画面…' }}</strong>
+    <p v-if="status === 'failed' || slow">
+      请检查网络，再<a href="">重新加载</a>，或<a href="/">打开独立探索页</a>。
+    </p>
+  </div>
 </template>
+
+<style scoped>
+.explore-loading {
+  position: fixed; inset: 38% 16px auto; text-align: center; line-height: 1.8;
+  color: #345672; font-size: 17px;
+}
+.home:not([data-page="explore"]) .explore-loading { display: none; }
+</style>

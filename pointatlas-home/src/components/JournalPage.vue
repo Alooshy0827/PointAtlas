@@ -17,6 +17,7 @@ import {
   moodLabel,
   buildWeeklyText,
   renderWeeklyJournalCanvas,
+  renderJournalCardCanvas,
   WEEKLY_REPORT_TEMPLATES
 } from '../lib/journal.js'
 import { downloadDataUrl, copyText } from '../lib/treasure-share.js'
@@ -246,6 +247,23 @@ const featuredCalendarEntry = computed(() => (
   || filteredEntries.value[0]
   || null
 ))
+const exporting = ref(false)
+async function exportFeatured() {
+  const entry = featuredCalendarEntry.value
+  if (!entry || exporting.value || state.userMode !== 'parent') return
+  exporting.value = true
+  try {
+    const png = await renderJournalCardCanvas(entry)
+    if (state.userMode !== 'parent' || !state.journal.includes(entry)) return
+    if (!downloadDataUrl(png, `pointatlas-手记-${entry.label}.png`)) throw new Error('Invalid PNG')
+    toast('已生成手记图片')
+  } catch {
+    toast('暂时没能生成手记图片，请再试一次。')
+  } finally {
+    exporting.value = false
+  }
+}
+
 function weekdayLabel(date) {
   return WEEKDAY_LABELS[(date.getDay() + 6) % 7]
 }
@@ -348,20 +366,30 @@ function downloadWeekly() {
         <div class="jnl-cover-copy">
           <span class="jnl-kicker"><i>知</i> 博物探索手账</span>
           <h2 id="journal-page-title">知乎探索手记</h2>
-          <p class="jnl-sub">
+          <p v-if="summary.total" class="jnl-sub">
             {{ summary.total }} 篇手记 · 认识 {{ summary.authors }} 位知乎答主
             <template v-if="summary.due"> · {{ summary.due }} 篇待回访</template>
           </p>
+          <p v-else class="jnl-sub">拍一件身边的东西，听完讲述就能收下第一篇手记。</p>
         </div>
-        <button
-          type="button"
-          class="duo-3d-btn is-gold jnl-weekly-btn"
-          data-parent-only
-          :disabled="summary.total === 0"
-          @click="openWeeklyReport"
-        >
-          生成知乎探索周报
-        </button>
+        <div v-if="summary.total && state.userMode === 'parent'" class="jnl-downloads">
+          <button
+            v-if="featuredCalendarEntry" type="button" class="duo-3d-btn jnl-export-btn"
+            data-parent-only :disabled="exporting" @click="exportFeatured"
+            :aria-label="`保存「${featuredCalendarEntry.label}」为 PNG 图片`"
+            :title="`保存「${featuredCalendarEntry.label}」为 PNG 图片`"
+          >
+            {{ exporting ? '正在生成…' : '导出本篇图片' }}
+          </button>
+          <button
+            type="button"
+            class="duo-3d-btn is-gold jnl-weekly-btn"
+            data-parent-only
+            @click="openWeeklyReport"
+          >
+            生成知乎探索周报
+          </button>
+        </div>
       </header>
 
       <!-- 左栏：收集类内容（邮票收集册 + 答主致谢墙）。宽屏钉在左侧，窄屏回到抬头下面 -->
@@ -416,7 +444,7 @@ function downloadWeekly() {
         <div class="jnl-stampbook-head">
           <div class="jnl-stampbook-copy">
             <span class="jnl-stampbook-kicker"><i>邮</i> 邮票收集册</span>
-            <h3 id="jnl-stampbook-title">已收集 {{ collectedCount }} / {{ stamps.length }} 枚</h3>
+            <h3 id="jnl-stampbook-title">{{ collectedCount ? `已收集 ${collectedCount} / ${stamps.length} 枚` : '探索身边的事物，收集第一枚邮票' }}</h3>
           </div>
           <button
             type="button"
@@ -451,7 +479,7 @@ function downloadWeekly() {
             全屏展开邮票册
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 9.5 12 15l5.5-5.5"/></svg>
           </span>
-          <span class="jnl-stamp-stack-hint">已收集 {{ collectedCount }} / {{ stamps.length }} 枚</span>
+          <span class="jnl-stamp-stack-hint">{{ collectedCount ? `已收集 ${collectedCount} / ${stamps.length} 枚` : '探索身边的事物，收集第一枚邮票' }}</span>
         </button>
       </section>
       </aside>
@@ -459,7 +487,7 @@ function downloadWeekly() {
       <!-- 右栏：手记本体（筛选条 + 月历/周历），宽屏作为主内容 -->
       <div class="jnl-main">
       <!-- 手记筛选条 -->
-      <div class="filters jnl-filters" role="tablist" aria-label="筛选探索手记">
+      <div v-if="summary.total" class="filters jnl-filters" role="tablist" aria-label="筛选探索手记">
         <button
           v-for="f in FILTERS"
           :key="f.id"

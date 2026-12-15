@@ -119,7 +119,7 @@ const photo = (name = "photo.png") => {
   return file;
 };
 
-async function openDemo({stream, quiz, customSpeech, Audio, AudioContext, createElement = createElementStub,
+async function openDemo({stream, quiz, perspective, hotspots, customSpeech, Audio, AudioContext, createElement = createElementStub,
                          globals = {}, upload = true, visualViewport, avatarFrame = false} = {}) {
   const elements = new Map();
   const browser = element();
@@ -150,7 +150,9 @@ async function openDemo({stream, quiz, customSpeech, Audio, AudioContext, create
       return jsonResponse({version, width: 200, height: 100});
     }
     const body = JSON.parse(options.body);
-    if (quiz && url.endsWith("/quiz")) return jsonResponse(quiz);
+    if (quiz && url.endsWith("/quiz")) return jsonResponse(await quiz);
+    if (perspective && url.endsWith("/perspective")) return jsonResponse({...body, ...await perspective});
+    if (hotspots && url.endsWith("/hotspots")) return jsonResponse(await hotspots());
     if (customSpeech && url.endsWith("/speech")) return customSpeech(body, options);
     if (stream && url.endsWith("/point/stream")) return stream(body, options);
     if (url.endsWith("/stop")) { stops.push(body); return jsonResponse({ok: true}); }
@@ -377,6 +379,64 @@ test("旧标签页会话过期后，自动恢复当前图片和原始点位", as
   assert.equal(get("reply-heading").textContent, "胡须");
 });
 
+test("手机上滑展开对话后，切到桌面双栏再返回仍保留讲稿和原点位", async () => {
+  for (const [width, height] of [[390, 844], [932, 430]]) {
+    const viewport = Object.assign(element(), {innerWidth: width, innerHeight: height});
+    const {get, clickPoint, points} = await openDemo({globals: {
+      window: viewport
+    }});
+    clickPoint(52, 48);
+    await flush();
+    points[0].resolve({status: "no_match", detail: "杯子把手", mode: "observation", text: "换个细节吧。", sources: []});
+    await flush();
+    const handle = get("drawer-handle");
+    if (get("island")["data-state"] === "bubble") handle.fire("click");
+    assert.equal(get("island")["data-state"], "sheet");
+    handle.fire("pointerdown", {clientY: 580});
+    handle.fire("pointermove", {clientY: 520});
+    handle.fire("pointerup", {clientY: 510});
+    handle.fire("click");
+    assert.equal(get("call")["data-chat-full"], "true");
+    assert.equal(get("island")["data-state"], "sheet");
+    Object.assign(viewport, {innerWidth: 1440, innerHeight: 900});
+    viewport.fire("resize");
+    assert.equal(get("call")["data-chat-full"], undefined);
+    Object.assign(viewport, {innerWidth: width, innerHeight: height});
+    viewport.fire("resize");
+    assert.equal(get("island")["data-state"], "sheet");
+    assert.equal(get("peek-title").textContent, "杯子把手");
+    assert.equal(points.length, 1);
+  }
+});
+
+test("桌面双栏和手机上下排版都为工具留出空间，照片保持原比例", async () => {
+  for (const [left, top, space] of [[200, 0, 66], [0, 80, 4]]) {
+    const {get, clickPoint} = await openDemo({globals: {
+      getComputedStyle: () => ({getPropertyValue: key => key === "--tools-space" ? space + "px" : ""})
+    }});
+    get("stage").getBoundingClientRect = () => ({left: 0, top: 0, bottom: 180, width: 200, height: 180});
+    get("island").getBoundingClientRect = () => ({left, top, width: 200, height: 100});
+    clickPoint(60, 40);
+    await flush();
+    const photo = get("photo").style;
+    assert.equal(parseFloat(photo.width), 2 * parseFloat(photo.height));
+    const edge = left === 0 ? top : 180;
+    assert.equal(parseFloat(photo.top) + parseFloat(photo.height) + 26 + 12 + space, edge);
+  }
+});
+
+test("手机在没有原文时改名，直接展开对话和名称输入框", async () => {
+  const {get, clickPoint, points} = await openDemo({globals: {window: {innerWidth: 390, addEventListener() {}}}});
+  clickPoint(52, 48);
+  await flush();
+  points[0].resolve({status: "no_match", detail: "屋脊兽", mode: "observation", text: "换个细节吧。", sources: []});
+  await flush();
+  get("name-detail").fire("click");
+  assert.equal(get("call").getAttribute("data-chat-full"), "true");
+  assert.equal(get("question-form").getAttribute("data-editing-name"), "true");
+  assert.equal(get("question-form").getAttribute("data-collapsed"), "false");
+});
+
 test("无匹配后可以改名，断线重试保留改名意图，追问恢复仍使用新名称", async () => {
   const {get, points, uploads, clickPoint} = await openDemo();
   clickPoint(100, 70);
@@ -509,7 +569,7 @@ test("SSE 每一阶段即时呈现，跨字节解码，直到 result 才记入�
   assert.match(get("reply").textContent, /猫 胡须/);
   call.emit("matched", {author: "作者甲", title: "谈胡须", kind: "story"});
   await flush();
-  assert.equal(get("reply-label").textContent, "已找到出处");
+  assert.equal(get("reply-label").textContent, "正在核对原文");
   assert.equal(get("reply-heading").textContent, "谈胡须");
   assert.match(get("kanshan-whisper").textContent, /作者甲/);
   assert.equal(get("photo-pins").children.length, 0);
@@ -1617,7 +1677,7 @@ test("方案 A：支持语音时默认收起打字框，点击键盘按钮或改
   assert.equal(get("question-form")["data-collapsed"], "true");
 });
 
-// ── 来源证据链：每一拍至少 1 秒、检索多轮都画、缓存缺拍写「命中记忆」、正文不等链条收拢 ──
+// ── 来源证据链：每一拍至少 1 秒、检索多轮都画、缺拍以实际原文为准、正文不等链条收拢 ──
 function fakeClock() {
   let now = 1000000;
   let seq = 0;
@@ -1668,7 +1728,7 @@ test("证据链按真实进度逐拍出现，每拍至少 1 秒；主内容框�
     clock.advance(1);
     assert.equal(chainNodes(get).length, expected);
   }
-  assert.deepEqual(chainNodes(get).map(n => n.label), ["排队", "看图", "认出", "检索 ①", "检索 ②", "找到原文"]);
+  assert.deepEqual(chainNodes(get).map(n => n.label), ["排队", "看图", "认出", "检索 ①", "检索 ②", "候选原文"]);
   assert.equal(chainNodes(get)[4].value, "胡须 作用");   // 第二轮换了检索词，也照样画出来
   // 卡片就那么高：只留最新两条，更早的卷成上面一行
   assert.deepEqual(chainNodes(get).map(n => n.old), ["true", "true", "true", "true", "false", "false"]);
@@ -1699,7 +1759,7 @@ test("证据链按真实进度逐拍出现，每拍至少 1 秒；主内容框�
   assert.equal(get("sheet-card")["data-body"], "in");    // 正文保持显形
 });
 
-test("缓存命中缺拍时，证据链老实写「命中记忆」，不假装检索过", async () => {
+test("没有检索事件时，证据链只标注最终原文，不推断缓存来源", async () => {
   const clock = fakeClock();
   const {calls, stream} = controlledStreams();
   const {get, clickPoint} = await openDemo({stream, globals: clock.globals});
@@ -1713,7 +1773,7 @@ test("缓存命中缺拍时，证据链老实写「命中记忆」，不假装�
   clock.advance(2000);
   await flush();
   const labels = chainNodes(get).map(n => n.label);
-  assert.deepEqual(labels, ["认出", "命中记忆"]);
+  assert.deepEqual(labels, ["认出", "知乎原文"]);
   assert.ok(!labels.some(label => label.startsWith("检索")));
   assert.equal(get("chain-more").hidden, true);   // 只有两步，用不着「前面还有 N 步」
 });
@@ -1733,6 +1793,169 @@ test("识别不到时不再收卡跳回：讲稿纸原地展开，看山留在�
   points[1].resolve({status: "ok", detail: "票孔", mode: "story", text: "作者讲起旧车票。", sources: []});
   await flush();
   assert.equal(get("island")["data-state"], "bubble");
+});
+
+test("选图立即收起授权提示，迟到的摄像头结果不会再请求麦克风或覆盖照片", async () => {
+  const pending = deferred();
+  let calls = 0, stopped = 0;
+  const navigator = {mediaDevices: {getUserMedia: () => { calls++; return pending.promise; }}};
+  const {get, choose} = await openDemo({globals: {navigator}, upload: false});
+  assert.equal(get("media-gate").hidden, false);
+  choose("photo.png");
+  assert.equal(get("media-gate").hidden, true);
+  pending.resolve({getTracks: () => [{stop() { stopped++; }}]});
+  await flush();
+  assert.equal(calls, 1);
+  assert.equal(stopped, 1);
+  assert.equal(get("call")["data-no-media"], "false");
+  assert.equal(get("surface").disabled, false);
+});
+
+test("先不用只暂缓提示，拒绝权限的晚到结果不重新弹窗", async () => {
+  const pending = deferred();
+  const navigator = {mediaDevices: {getUserMedia: () => pending.promise}};
+  const {get, document} = await openDemo({globals: {navigator}, upload: false});
+  get("media-gate-close").fire("click");
+  pending.resolve(Promise.reject(new Error("denied")));
+  await flush();
+  assert.equal(get("media-gate").hidden, true);
+  assert.match(document.cookie, /pa_media_deferred=1;.*max-age=86400/);
+  assert.doesNotMatch(document.cookie, /pa_media_consent/);
+});
+
+test("流式点选已识别后挂起，可原点重试且旧结果失效", async () => {
+  const time = fakeClock();
+  const {stream, calls} = controlledStreams();
+  const {get, clickPoint, uploads} = await openDemo({stream, globals: time.globals});
+  clickPoint(72, 38);
+  await flush();
+  const first = calls[0];
+  first.emit("recognized", {detail: "屋顶"});
+  await flush();
+  time.advance(8000);
+  assert.match(get("reply-label").textContent, /停止/);
+  time.advance(17000);
+  await flush();
+  assert.equal(first.signal.aborted, true);
+  assert.equal(get("retry").hidden, false);
+  assert.equal(get("stop").hidden, true);
+  assert.match(get("reply").textContent, /再试/);
+  get("retry").fire("click");
+  await flush();
+  const next = calls[1];
+  assert.deepEqual(uploads, [1]);
+  assert.equal(first.body.x, next.body.x);
+  assert.equal(first.body.y, next.body.y);
+  assert.ok(next.body.selection > first.body.selection);
+  next.emit("result", {...next.body, ...finding("屋顶")});
+  await flush();
+  first.emit("result", {...first.body, ...finding("错误旧结果")});
+  await flush();
+  assert.equal(get("reply").textContent, "屋顶的讲述");
+  assert.equal(get("retry").hidden, true);
+});
+
+test("首段语音未到不隐去文字，自动朗读超时后允许主动再听", async () => {
+  const time = fakeClock();
+  const requests = [];
+  const players = [];
+  class Audio {
+    constructor() { players.push(this); }
+    async play() { this.playing = true; }
+    pause() { this.playing = false; }
+  }
+  const {get, points, clickPoint, speech} = await openDemo({globals: time.globals, Audio,
+    customSpeech(body, options) {
+      const pending = deferred();
+      requests.push({...pending, signal: options.signal});
+      return pending.promise;
+    }});
+  clickPoint(60, 40);
+  await flush();
+  points[0].resolve({...finding("屋顶"), guide: "发现小兽了吗？"});
+  await flush();
+  assert.equal(get("reply").textContent, "屋顶的讲述");
+  assert.notEqual(get("guide").getAttribute("data-stage"), "nudge");
+  time.advance(6000);
+  await flush();
+  assert.equal(requests[0].signal.aborted, true);
+  assert.equal(get("speech-retry").hidden, false);
+  assert.equal(speech.current, null);
+  get("speech-retry").fire("click");
+  await flush();
+  const success = {ok: true, blob: async () => new Blob(["voice"], {type: "audio/wav"})};
+  requests[0].resolve(success);
+  await flush();
+  assert.equal(players.length, 0);
+  requests[1].resolve(success);
+  await flush();
+  assert.equal(players.length, 1);
+  assert.equal(players[0].playing, true);
+  assert.equal(get("speech-retry").hidden, true);
+});
+
+test("来源卡可收展，切换答主不遗留前一篇的依据", async () => {
+  const {get, switchAuthor} = await demoRoundtable();
+  assert.equal(get("source-receipt").hidden, false);
+  assert.equal(get("receipt-author").textContent, "@阿禾");
+  assert.equal(get("receipt-title").href, "https://zhuanlan.zhihu.com/p/11");
+  get("receipt-toggle").fire("click");
+  assert.equal(get("receipt-toggle")["aria-expanded"], "true");
+  assert.equal(get("source-box").open, true);
+  await switchAuthor();
+  assert.equal(get("receipt-author").textContent, "@小林");
+  assert.equal(get("receipt-title").href, "https://zhuanlan.zhihu.com/p/22");
+  assert.equal(get("receipt-toggle")["aria-expanded"], "false");
+  assert.equal(get("source-box").open, false);
+});
+
+test("候选原文未采用时标出第三方 AI，收起后的来源也不引用候选答主", async () => {
+  const time = fakeClock();
+  const {stream, calls} = controlledStreams();
+  const {get, clickPoint} = await openDemo({stream, globals: time.globals});
+  clickPoint(60, 40);
+  await flush();
+  const call = calls[0];
+  call.emit("matched", {title: "候选文章", author: "候选作者"});
+  call.emit("result", {...call.body, ...finding("杯子"), mode: "companion", narration: "third_party_ai", sources: []});
+  await flush();
+  time.advance(10000);
+  await flush();
+  assert.equal(get("source-receipt").hidden, false);
+  assert.match(get("receipt-kind").textContent, /第三方 AI/);
+  assert.equal(get("receipt-title").hidden, true);
+  assert.equal(get("receipt-author").hidden, true);
+  assert.equal(get("sources").children.length, 0);
+  assert.match(get("guide-status").textContent, /第三方 AI/);
+  const last = get("chain").children.at(-1);
+  assert.equal(last.className, "chain-sum");
+  const summary = last.children[0].children.find(node => node.className === "chain-sum-text").textContent;
+  assert.match(summary, /第三方 AI/);
+  assert.doesNotMatch(summary, /候选作者|候选文章/);
+});
+
+test("无匹配原文允许再试，出题超时也能重新操作", async () => {
+  const time = fakeClock();
+  const pending = deferred();
+  const {get, clickPoint, points} = await openDemo({globals: time.globals, quiz: pending.promise});
+  clickPoint(70, 30);
+  await flush();
+  points[0].resolve({status: "no_match", detail: "树叶", text: "换个角度再看看。", sources: []});
+  await flush();
+  assert.equal(get("retry").hidden, false);
+  get("retry").fire("click");
+  await flush();
+  points[1].resolve(finding("树叶"));
+  await flush();
+  get("quiz-trigger").fire("click");
+  await flush();
+  assert.equal(get("quiz-trigger").disabled, true);
+  time.advance(20000);
+  await flush();
+  assert.equal(get("quiz-trigger").disabled, false);
+  pending.resolve({available: true, question: "迟到的题目"});
+  await flush();
+  assert.equal(get("quiz-card").hidden, true);
 });
 
 test("正文句子挂角标，点角标展开出处并高亮对应那一条", async () => {
@@ -1801,6 +2024,104 @@ test("决赛增强：显性展示知乎同款提问、多答主视角圆桌、�
   assert.equal(get("zhihu-copy-btn").textContent, "已复制 ✓");
   get("zhihu-ask-close").fire("click");
   assert.equal(get("zhihu-ask-card").hidden, true);
+});
+
+async function demoRoundtable(quiz) {
+  const views = [
+    {id: "p0", kind: "science", author: "阿禾", title: "瓦片", url: "https://zhuanlan.zhihu.com/p/11", evidence: "瓦片能防雨"},
+    {id: "p1", kind: "story", author: "小林", title: "屋顶", url: "https://zhuanlan.zhihu.com/p/22", evidence: "我见过屋顶的小兽"}
+  ];
+  const view = index => ({
+    status: "ok", detail: "屋脊兽", mode: views[index].kind, narration: "zhida",
+    text: views[index].evidence + "。", sources: [views[index]],
+    perspectives: views.map((item, i) => ({...item, active: i === index})),
+    guide: index ? "你看见了什么？" : "它挡住了什么？",
+    followups: [index ? "它有什么用？" : "有故事吗？"]
+  });
+  const demo = await openDemo({quiz, perspective: view(1)});
+  demo.clickPoint(52, 48);
+  await flush();
+  demo.points[0].resolve(view(0));
+  await flush();
+  const card = demo.get("quiz-card");
+  card.append = (...nodes) => card.children.push(...nodes);
+  return {...demo, card, trigger: demo.get("quiz-trigger"), switchAuthor: async () => {
+    demo.get("perspective-avatars").querySelectorAll(".perspective-avatar")[1].fire("click");
+    await flush();
+    assert.equal(demo.get("source-credit").textContent, "知乎原文 · 小林");
+  }};
+}
+
+test("换答主后丢弃迟到的旧题，出处、引导语和追问同步换新", async () => {
+  const pending = deferred();
+  const {get, card, trigger, switchAuthor} = await demoRoundtable(pending.promise);
+  trigger.fire("click");
+  await flush();
+  assert.equal(trigger.disabled, true);
+  await switchAuthor();
+  pending.resolve({available: true, question: "上一位的题？", options: ["甲", "乙"], answer_index: 0});
+  await flush();
+  assert.equal(card.hidden, true);
+  assert.equal(trigger.disabled, false);
+  assert.equal(trigger.textContent, "考考我 · 猜猜看");
+  assert.equal(get("guide-nudge").textContent, "你看见了什么？");
+  assert.equal(get("options").children[0].textContent, "它有什么用？");
+  assert.deepEqual(get("sources").children.filter(row => row.href).map(row => row.href),
+    ["https://zhuanlan.zhihu.com/p/22"]);
+});
+
+test("切换后再追问，历史记录里只保留刚才听到的答主和讲述", async () => {
+  const {get, points, switchAuthor} = await demoRoundtable();
+  await switchAuthor();
+  get("options").children[0].fire("click");
+  await flush();
+  points.at(-1).resolve(finding("屋脊兽", "下一问的讲述", "小林"));
+  await flush();
+  const thread = get("qa-thread");
+  assert.equal(thread.children.length, 2);
+  assert.deepEqual(thread.children[0].children.map(node => node.textContent),
+    ["看山 · 我见过屋顶的小兽。", "知乎作者 · 小林"]);
+});
+
+test("收起和重开猜猜看保持按钮文案同步，换答主后重置", async () => {
+  const {card, trigger, switchAuthor} = await demoRoundtable({available: true, question: "瓦片有什么用？",
+    options: ["甲", "乙"], answer_index: 0});
+  trigger.fire("click");
+  await flush();
+  assert.equal(card.hidden, false);
+  trigger.fire("click");
+  assert.equal(card.hidden, true);
+  assert.equal(trigger.textContent, "考考我 · 猜猜看");
+  trigger.fire("click");
+  assert.equal(trigger.textContent, "收起猜猜看");
+  await switchAuthor();
+  assert.equal(card.hidden, true);
+  assert.equal(trigger.textContent, "考考我 · 猜猜看");
+});
+
+test("原文不足时只隐藏该答主的挑战入口", async () => {
+  const {trigger, switchAuthor} = await demoRoundtable({available: false});
+  trigger.fire("click");
+  await flush();
+  assert.equal(trigger.hidden, true);
+  await switchAuthor();
+  assert.equal(trigger.hidden, false);
+  assert.equal(trigger.disabled, false);
+});
+
+test("扫描时改指，旧扫描结束后雷达按钮可再次点击", async () => {
+  const pending = deferred();
+  const {get, clickPoint, points} = await openDemo({hotspots: () => pending.promise});
+  get("radar-quick-btn").fire("click");
+  await flush();
+  clickPoint(52, 48);
+  await flush();
+  points[0].resolve({status: "ok", detail: "井盖", mode: "science", text: "观察井盖。", sources: []});
+  await flush();
+  pending.resolve({hotspots: []});
+  await flush();
+  assert.equal(get("radar-btn").disabled, false);
+  assert.equal(get("radar-btn")["data-loading"], "false");
 });
 
 test("印章落盘后派发 pointatlas:discovered，初次发现与答对挑战都携带对应出处", async () => {
@@ -1881,6 +2202,20 @@ function externalAnchor(href) {
     closest(selector) { return selector === "a[href]" ? this : null; }
   };
 }
+
+test("中键打开外链也要过儿童提醒或家长确认，右键和站内跳转保持原样", async () => {
+  const {get, fireDocument, opened} = await openDemo({upload: false});
+  const target = externalAnchor("https://www.zhihu.com/question/1/answer/2");
+  assert.equal(fireDocument("auxclick", {button: 2, target}).defaultPrevented, false);
+  assert.equal(fireDocument("auxclick", {button: 1, target: externalAnchor("/home/")}).defaultPrevented, false);
+  for (const mode of ["child", "parent"]) {
+    get("call").setAttribute("data-user-mode", mode);
+    assert.equal(fireDocument("auxclick", {button: 1, target}).defaultPrevented, true);
+    assert.equal(get("link-gate").getAttribute("data-kind"), mode === "child" ? "reminder" : "confirm");
+    get("link-gate-cancel").fire("click");
+  }
+  assert.equal(opened.length, 0);
+});
 
 test("独立探索页：儿童点外链先提醒，家长点外链确认后才打开新标签", async () => {
   const {get, fireDocument, opened} = await openDemo({upload: false});

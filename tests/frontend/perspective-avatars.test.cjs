@@ -396,6 +396,15 @@ test("无声自动播放：按估时依次切 p1、p2，播完停在最后一位
   assert.equal(avatars[0].getAttribute("data-active"), "false");
 });
 
+test("孩子开始答题后，自动轮播不能换掉正在看的题目", async () => {
+  const {timers, perspectiveCalls, flush, get} = await setupThree();
+  get("quiz-trigger").fire("click");
+  await flush();
+  await timers.advance(100000);
+  await flush();
+  assert.equal(perspectiveCalls.length, 0);
+});
+
 test("手动点当前位头像：立刻取消自动播放且不发切换请求", async () => {
   const demo = await setupThree();
   const {timers, perspectiveCalls, flush, get} = demo;

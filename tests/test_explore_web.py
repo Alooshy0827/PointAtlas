@@ -95,6 +95,20 @@ class ExploreWebTests(unittest.IsolatedAsyncioTestCase):
         session.run = SimpleNamespace(terminal=finished, result=answer, cancel=lambda: None)
         return {"version": 1, "selection": 1}
 
+    async def test_public_home_build_version(self):
+        meta = {"commit": "abc1234", "build_time": "2026-12-15T10:02:03.123Z", "dirty": True}
+        with patch("pathlib.Path.read_text", return_value=json.dumps({**meta, "local_path": "/private"})):
+            response = await self.client.get("/api/version")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        self.assertEqual(response.json(), meta)
+        for raw in ("", "[]", '{"commit":"bad build","build_time":{},"dirty":"yes"}'):
+            with patch("pathlib.Path.read_text", return_value=raw):
+                self.assertEqual((await self.client.get("/api/version")).json(),
+                                 {"commit": "unknown", "build_time": None, "dirty": None})
+        with patch("pathlib.Path.read_text", side_effect=FileNotFoundError):
+            self.assertEqual((await self.client.get("/api/version")).json()["commit"], "unknown")
+
     async def test_public_surface(self):
         page = await self.client.get("/")
         self.assertEqual(page.status_code, 200)

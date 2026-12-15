@@ -1113,8 +1113,7 @@ img.media-backdrop:not([src]) { visibility: hidden; }
 .sheet-card:has(#source-box[open]) .source-pop {
   display: block;
 }
-/* 摊开原文时正文让一档高度，卡片抬起来但不至于顶满屏幕 */
-.sheet-card:has(#source-box[open]) .sheet { max-height: min(26vh, 240px); }
+/* 原文与正文在同一个滚动区，长摘录不会挤走讲述。 */
 @keyframes drop-in {
   0% { opacity: 0; transform: translateY(-7px); }
   100% { opacity: 1; transform: none; }
@@ -1124,9 +1123,6 @@ img.media-backdrop:not([src]) { visibility: hidden; }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .source-heading:empty { display: none; }
-/* 弹层最下面这一行：这一页的动作（「改名称」原来占标题条一格，现在收在这儿） */
-.source-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 9px; }
-.source-actions:has(> :not([hidden])) { padding-top: 9px; border-top: var(--line-soft); }
 .sources { margin-top: 3px; user-select: text; -webkit-user-select: text; }
 .sources:empty { display: none; }
 .sources p {
@@ -1627,8 +1623,7 @@ a.zhihu-q-text {
           mask-image: linear-gradient(90deg, transparent 0, #000 12px, #000 calc(100% - 12px), transparent 100%);
 }
 .nudge-card > .nudge-side.is-empty { display: none; }
-.nudge-track { display: flex; width: max-content; animation: nudge-ticker 34s linear infinite; }
-.nudge-track:hover, .nudge-track:focus-within { animation-play-state: paused; }
+.nudge-track { display: flex; width: max-content; }
 @keyframes nudge-ticker { from { transform: none; } to { transform: translateX(-50%); } }
 .nudge-set { display: flex; align-items: center; gap: 6px; padding-right: 6px; }
 .nudge-set > .options {
@@ -2299,7 +2294,8 @@ body {
    4) 设置从底栏搬进顶栏；舞台从白 bar 下沿开始排，照片不再被 bar 盖住上沿。
    回退：删掉这一段，并把 explore.html / TopBar.vue / explore.js 里对应的设置入口还原。 */
 
-:root { --topbar-h: 52px; }
+/* 独立页的 48px 模式按钮 + 上下各 6px 内边距 + 3px 下边框。主页继承 TopBar 实测值。 */
+:root { --topbar-h: 63px; }
 
 /* 舞台从白 bar 下沿开始排：layoutFrame 量的是舞台自己的矩形，照片会自动排进剩下那一截，
    坐标换算走的是照片的实际矩形（actualArea），所以点选不会错位。 */
@@ -2655,24 +2651,6 @@ body {
   margin-top: 2px;
 }
 
-/* ── 3. 按朗读顺序分阶段弹出 ─────────────────────────────────── */
-/* 语音顺序：正文（讲稿纸）→ 看山这一问（气泡里的那句）→ 标签行。
-   data-stage 由 explore.js 的 revealStage() 写：body = 只给正文，nudge = 再给这一问，all = 全给。
-   没开声音 / 朗读失败时 JS 会立刻置 all，三块一起显示，不会把内容卡住。 */
-.guide .nudge-card .guide-nudge,
-.guide .nudge-card > .nudge-side {
-  transition: opacity 240ms var(--ease-quick), transform 340ms var(--spring), visibility 0s linear 0s;
-}
-.guide[data-stage="body"] .nudge-card .guide-nudge,
-.guide[data-stage="body"] .nudge-card > .nudge-side,
-.guide[data-stage="nudge"] .nudge-card > .nudge-side {
-  opacity: 0; visibility: hidden; transform: translateY(6px);
-  transition: opacity 160ms var(--ease-quick), transform 160ms var(--ease-quick), visibility 0s linear 160ms;
-}
-.guide[data-stage="nudge"] .nudge-card .guide-nudge { opacity: 1; visibility: visible; transform: none; }
-.guide[data-stage="all"] .nudge-card .guide-nudge,
-.guide[data-stage="all"] .nudge-card > .nudge-side { opacity: 1; visibility: visible; transform: none; }
-
 @media (max-width: 600px), (max-height: 480px) and (pointer: coarse) {
   .dock .voice-hero { height: 44px; min-height: 44px; padding: 0 12px 0 5px; }
   .dock .voice-hero .voice-hero-ring { width: 32px; height: 32px; }
@@ -2712,17 +2690,6 @@ body {
           mask-image: linear-gradient(90deg, transparent 0, #000 12px, #000 calc(100% - 12px), transparent 100%);
 }
 .island > .dock-above > .nudge-side.is-empty { display: none; }
-/* 语音分阶段显形（第六轮）：标签行是第三段，朗读收尾时才弹出来 */
-.island:has(.guide[data-stage="body"]) > .dock-above > .nudge-side,
-.island:has(.guide[data-stage="nudge"]) > .dock-above > .nudge-side {
-  opacity: 0; visibility: hidden; transform: translateY(6px);
-  transition: opacity 160ms var(--ease-quick), transform 160ms var(--ease-quick), visibility 0s linear 160ms;
-}
-.island:has(.guide[data-stage="all"]) > .dock-above > .nudge-side {
-  opacity: 1; visibility: visible; transform: none;
-  transition: opacity 240ms var(--ease-quick), transform 340ms var(--spring), visibility 0s linear 0s;
-}
-
 /* 右：发现轨迹。按内容宽，多了才自己滚；最多占一半，别把标签行挤没 */
 .island > .dock-above > .trail-bar {
   flex: 0 1 auto; min-width: 0; max-width: 50%;
@@ -2795,7 +2762,7 @@ body {
   visibility: hidden;
   pointer-events: none;
 }
-/* 设置打开时左栏空状态卡也要让位：#empty 叠在岛（z 45）之上（z 46），
+/* 设置打开时手账栏的空状态卡也要让位：#empty 叠在岛（z 45）之上（z 46），
    否则设置面板虽已展开，仍会被空状态整张纸面盖住，看起来像点击没反应。 */
 #call:has(#memory-panel:not([hidden])) > .empty {
   visibility: hidden;
@@ -2841,74 +2808,10 @@ body {
           mask-image: none;
 }
 
-/* 8) 分阶段弹出新顺序：先 2（看山这一问：头像 + 气泡）→ 再 1（正文讲稿卡 .sheet-card）
-   → 最后标签行（.dock-above > .nudge-side）。与 explore.js 2300-2331 行新约定对齐：
-   .guide[data-stage="nudge"] = 只显 2；[data-stage="body"] = 显 2 + 1；
-   无 data-stage 属性（JS 的 all，revealStage("all") 会 removeAttribute）或 [data-stage="all"] = 三块全显。
-   旧的 2554-2570 段是「正文先、这一问后」的旧顺序，其中
-   .guide[data-stage="body"] .nudge-card .guide-nudge 的隐藏声明（opacity:0、visibility:hidden，特异性 (0,4,0)）
-   在新顺序下会把 2 藏掉，故在本段用同特异性、源码更靠后的规则覆盖。
-   标签行的 nudge/body 隐藏与 all 显示已由 2611-2620 行既有 :has 规则实现，且与新顺序一致，这里不重复。
-   隐藏 1 只用 opacity/visibility（保留占位、不改变布局），绝不用 display:none，
-   避免岛高 / flex 占位变化让 2 的位置与缩进跳动。 */
-
-/* 8a) nudge 阶段：只留 2，藏 1（正文卡）。visibility 延迟 200ms 再生效，让 opacity 淡出看得见；
-   占位保留（.sheet-card 仍是 flex 项），所以 2 不跳。 */
-.guide[data-stage="nudge"] .sheet-card {
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition: opacity 200ms var(--ease-quick), visibility 0s linear 200ms;
-}
-
-/* 8b) nudge 阶段 2 保持显示（与 2568 行一致，此处收口，便于整段回退）。 */
-.guide[data-stage="nudge"] .nudge-card .guide-nudge {
-  opacity: 1;
-  visibility: visible;
-  transform: none;
-}
-
-/* 8c) body 阶段：2 + 1 都显示（标签行仍由 2611 段隐藏）。
-   覆盖旧段 2562-2567 对 .guide-nudge 的 body 隐藏（同 (0,4,0)、本段更靠后）；
-   [data-stage="all"] 一并显式放行，兼容 JS 若改成写属性而非移除属性的情况。 */
-.guide[data-stage="body"] .sheet-card,
-.guide[data-stage="all"] .sheet-card {
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
-  transition: opacity 240ms var(--ease-quick), visibility 0s linear 0s;
-}
-.guide[data-stage="body"] .nudge-card .guide-nudge,
-.guide[data-stage="all"] .nudge-card .guide-nudge {
-  opacity: 1;
-  visibility: visible;
-  transform: none;
-  transition: opacity 200ms var(--ease-quick), transform 240ms var(--spring), visibility 0s linear 0s;
-}
-
-/* 9) 需求③：2 单独先弹时保持「头像 + 气泡」缩进——本段【不】改任何 .nudge-card 几何。
-   缩进链（均为既有规则，原样保留）：.nudge-card 为 flex、gap:10px（667-669 行，
-   最新 padding 由 2522-2525 行覆盖为 4px 0 0）；.nudge-avatar 固定 32×32（706-707 行）；
-   .nudge-body 是白底气泡、padding 8px 12px 9px（2527-2535 行），气泡左缘 = 头像 32 + 间隙 10。
-   规则 8 只对 .sheet-card（兄弟节点）与 .guide-nudge（气泡内文本 <p>）改 opacity/visibility/transform，
-   不碰 .nudge-card / .nudge-avatar / .nudge-body 的 display、margin、padding、gap、width、left，
-   也不碰气泡尖角 ::before（2537-2544 行）。.guide 是 flex column（398 行），.sheet-card 用
-   visibility:hidden 仍占 flex 位，.nudge-card 作为首个 flex 项的左缘与宽度不受影响，故无需动几何。
-   若后续真机发现必须改 .nudge-card 几何才能满足，应停下并在交接文档登记，不在此自行修改。 */
-
-
 /* ═══════════════════════════════════════════════════════════════
-   2026-12-14 · 桌面左右双栏 + 聊天线程 + 手机「对话全屏」（本线独立追加段）
-   需求原话：「手机端可以保留当前界面UI，电脑端可以变成左右两侧布局」+
-            「同时要把和用户的对话做成对话式」。
-   做法：电脑端左栏 = 岛（整列就是一条聊天线程），右栏 = 照片；
-        手机端保持上下堆叠、完全不动，只多一颗「对话」按钮切到对话全屏。
-   断点：≥900px 且高度 ≥560px 才启用双栏（手机 360/390/414/594 全部落在外面，
-        所以手机端四个视口与现在像素级一致；只有「对话」按钮是有意新增的一处）。
-   照片怎么放：舞台整体让到右栏（left: --two-col-left），layoutFrame 量的是舞台实际矩形，
-        照片按比例占满栏内可用区域；岛在左栏、舞台在右栏，两者不重叠，
-        layoutFrame 里改成「岛不压舞台时照片区用整块舞台高度」（否则 room 会被算成 0）。
-   回退方式：把本注释段（从这行标题到文件末尾）整段删除即可，不影响前面任何历史规则。
+   2026-12-14 · 桌面左右双栏 + 聊天线程 + 手机「对话全屏」
+   桌面左侧照片，右侧对话。手机默认显示单轮讲稿，展开后显示完整对话。
+   layoutFrame 使用舞台和手账的实际位置计算取景范围。
    ═══════════════════════════════════════════════════════════════ */
 
 /* ── 0) 聊天线程与「对话」按钮的基础长相 ──────────────────────────
@@ -2963,28 +2866,19 @@ body {
      作用域化成 .explore-root，它是「从上到下找下一个左花括号、把注释连同选择器一起当前导」，
      @media 前面紧挨着注释时注释会被并进 at-rule 导言，整块 @media 会被当成普通规则丢掉。 */
   :root {
-    /* 用户那条竖线画在视口约 45% 处：左栏给岛（聊天线程），右栏给照片 */
-    --two-col-left: clamp(400px, 45vw, 900px);
-    --two-col-gap: clamp(16px, 2vw, 36px);
-    --island-max-w: 680px;      /* 卡片最宽还是 680px，不让正文行长跟着屏幕变长 */
+    --journal-width: clamp(390px, 37vw, 680px);
+    --two-col-gap: clamp(19px, 1.85vw, 36px);
+    --island-max-w: 680px;
   }
+  .stage { left: 0; right: var(--journal-width); }
+  .full-view { left: calc((100vw - var(--journal-width)) / 2); }
 
-  /* 右栏：照片。舞台整体让到右栏，照片按比例占满栏内可用区域。 */
-  .stage {
-    left: var(--two-col-left);
-    right: 0;
-    /* 两栏之间一道细线：用 box-shadow 画在外沿，不占布局、不影响 layoutFrame 量的矩形 */
-    box-shadow: -1px 0 0 rgba(var(--ink-rgb), .10);
-  }
-  /* 「看整张图」原来居中于整个视口，双栏后居中于右栏 */
-  .full-view { left: calc(var(--two-col-left) + (100% - var(--two-col-left)) / 2); }
-
-  /* 左栏：岛 = 聊天线程。整栏从白 bar 下沿到底，线程从顶上往下排，标签行 + 输入框钉在底部 */
+  /* 右栏的对话与讲稿共用一个滚动区，输入条固定在底部。 */
   .island, .island[data-state="sheet"] {
-    left: 0; right: auto;
+    left: auto; right: 0;
     top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px));
     bottom: 0;
-    width: var(--two-col-left);
+    width: var(--journal-width);
     max-width: none;
     max-height: none;
     transform: none;
@@ -3032,11 +2926,8 @@ body {
     flex: 0 0 auto; min-height: 0; max-height: none;
   }
 
-  /* 贴底（用户反馈「最新对话一直在最下方，不然会穿模」）：非首屏把线程 + 当前轮整体压到
-     滚动区底部，内容不足一屏也靠底、不顶在顶部往下长；busy 识图态同样贴底。
-     用 margin-top:auto 而不是 justify-content:flex-end：内容超高时 auto margin 归零，
-     不会出现 flex-end 下顶部滚不回去的问题。intro 首屏仍由上面的 center 居中。 */
-  .island:not([data-state="intro"]) .island-inner > .chat-thread { margin-top: auto; }
+  /* 短对话居中；溢出后从顶部开始，保留整段可滚动区域。 */
+  .island .island-inner { justify-content: safe center; }
 }
 
 /* ── 2) 手机端：对话全屏 ─────────────────────────────────────────
@@ -3315,9 +3206,7 @@ body {
 /* 气泡态（收成一颗胶囊）不显示答主名标签，保持原紧凑样式。 */
 .island[data-state="bubble"] .perspective-author-label { display: none; }
 
-/* 展开态（sheet）标题条两行布局：头部允许换行；第一行=名字标签（左）+ 绝对定位的
-   「收起」（右）；.guide-handle 整枚换到第二行并占满宽，#peek-title 占满整行，
-   主体名（如「咖啡」）两个字都完整、统一大字号。 */
+/* 答主和切换箭头占第一行。标题、收起与改名在下一行，不覆盖头像。 */
 .island[data-state="sheet"] .guide-head-bar {
   flex-wrap: wrap; row-gap: 4px;
   padding: 10px 14px 8px;   /* 胶囊已移走，去掉为胶囊预留的 88px 右距（1010 行） */
@@ -3325,13 +3214,17 @@ body {
 .island[data-state="sheet"] .perspective-author-label {
   flex: 0 1 auto; min-height: var(--item-h); max-width: 60%;
 }
-.island[data-state="sheet"] .guide-handle {
-  flex: 0 0 100%; width: 100%;
-  position: static;         /* 让绝对定位的 #peek-more 锚到 .guide-head-bar（第一行右侧） */
-  padding: 0;
+.guide-title-row { display: contents; }
+.island:not([data-state="sheet"]) .guide-title-row > #name-detail { display: none; }
+.island[data-state="sheet"] .guide-title-row {
+  display: flex; flex: 0 0 100%; min-width: 0; gap: 8px; align-items: center;
 }
+.island[data-state="sheet"] .guide-handle {
+  flex: 1 1 0; flex-direction: row; align-items: center; padding: 0;
+}
+.island[data-state="sheet"] .guide-handle .peek-head { flex: 1 1 0; }
 .island[data-state="sheet"] .peek-more {
-  top: 10px; right: 14px; transform: none;   /* 覆盖 490 行垂直居中与 1016 行胶囊补偿右距 */
+  position: static; flex: none; transform: none;
 }
 .island[data-state="sheet"] #peek-title {
   flex: 1 1 auto; width: 100%; min-width: 0;   /* 整行宽；字号仍用 467 行的 1.75rem，不改 */
@@ -3346,8 +3239,6 @@ body {
    做法：标题条胶囊 #source-box 仍留在 DOM 里（JS 照旧按有无出处切 hidden；点正文角标 ①②③
         仍靠它展开出处弹层），这里只在视觉上收起；来源行内部结构由 explore.js buildChainSumNode() 搭：
         li.chain-sum > a.chain-sum-link > .chain-sum-text + .chain-sum-dot + .chain-sum-credit + .chain-sum-icon。
-   已知代价（留给下一位）：出处弹层里的「改名称」现在只能靠点正文角标展开弹层才够得着，
-        标题条上不再有常驻入口。
    回退：删除本注释段到文件末尾，并把 explore.js 的 buildChainSumNode / refreshChainSummaryRow
         还原成 chainCollapse 里的一行 sum.textContent = chainSummary()。
    ═══════════════════════════════════════════════════════════════════ */
@@ -3421,21 +3312,21 @@ body {
 
 /* ═══════════════════════════════════════════════════════════════
    2026-12-14 · 桌面双栏：空状态内容（「把镜头对准好奇的东西」+ 试试咖啡杯/旧车票 + 今日知乎奇妙灵感）
-   默认放到左栏（聊天栏），右栏留给照片/摄像头。
-   回退：删除本段即可，空状态回到右栏舞台里居中。
+   放在右侧手账栏，左侧留给照片/摄像头。
+   回退：删除本段即可，空状态回到舞台里居中。
    注意：注释必须写在 @media 块【内部】——主页 /home/ 的 scopeCss.js 会把紧挨着 @media 的注释
    并进 at-rule 导言，整块 @media 会被当成普通规则丢掉（见上面双栏那段的开头说明）。 */
 @media (min-width: 900px) and (min-height: 560px) {
-  /* 空状态已经挪到 stage 外面（stage 是 position:fixed，自带一层堆叠上下文，困在里面就骑不到岛上），
-     这里只要把它钉在左栏（聊天栏）上、压在岛（z 45）之上即可。 */
+  /* 空状态与舞台同级，
+     这里只要把它钉在右栏（聊天栏）上、压在岛（z 45）之上即可。 */
   .call > .empty {
-    position: fixed; left: 0; right: auto;
+    position: fixed; left: auto; right: 0;
     top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px));
-    bottom: 0; width: var(--two-col-left);
+    bottom: 0; width: var(--journal-width);
     padding: 24px var(--two-col-gap) 150px;   /* 底部让开输入框那一条 */
     z-index: 46;
   }
-  /* 左栏首屏标题卡让位：它和空状态讲的是同一句「把镜头对准好奇的东西」，同时摆会叠在一起 */
+  /* 手账栏首屏标题卡让位：它和空状态讲的是同一句「把镜头对准好奇的东西」，同时摆会叠在一起 */
   .call:has(#empty:not([hidden])) .hero { display: none; }
 }
 
@@ -4309,7 +4200,7 @@ body {
   background-size: 46px 52px, 61px 67px, auto, auto, auto;
 }
 
-/* 左栏整页是一张带蓝边的奶油纸；索引签、胶带和蜡笔涂鸦只压在页边。 */
+/* 手账栏是一张带蓝边的奶油纸；索引签、胶带和蜡笔涂鸦只压在页边。 */
 .scrapbook-decor {
   display: none;
   position: fixed; z-index: 0; pointer-events: none;
@@ -4850,31 +4741,6 @@ body {
   #call .empty .spark-hint { font-size: max(12px, .57rem); line-height: 1.34; -webkit-line-clamp: 2; }
 }
 
-/* 3) 宽屏桌面有大块照片下方留白：把「接着聊什么 / 聊过什么」整条搬到右侧照片下方。 */
-@media (min-width: 1280px) and (min-height: 700px) {
-  #call .island:not([data-state="sheet"]) > .dock-above { display: none; }
-  #call .island > .dock-above {
-    position: fixed; z-index: 58;
-    left: calc(var(--two-col-left) + 30px);
-    right: 30px;
-    bottom: 40px;
-    width: auto !important;
-    max-width: none !important;
-    margin: 0 !important;
-    padding: 7px 10px 8px;
-    background-color: #fff7df;
-    background-image: repeating-linear-gradient(90deg, rgba(255,255,255,.28) 0 18px, transparent 18px 36px);
-    border: 2px solid var(--scrap-sky);
-    border-radius: 12px 15px 11px 14px;
-    box-shadow: 3px 4px 0 #b9d0df, 0 8px 16px rgba(45, 68, 82, .14);
-  }
-  #call .island > .dock-above > .nudge-side { flex: 1 1 auto; min-width: 0; }
-  #call .island > .dock-above > .trail-bar { flex: 0 1 auto; max-width: 38%; }
-  #call .island > .dock-above .nudge-set .pill,
-  #call .island > .dock-above .nudge-set .radar-btn,
-  #call .island > .dock-above .nudge-set .zhihu-q-banner { height: 32px; }
-}
-
 /* 独立探索页的顶栏也走同一套奶油纸 + 蓝色手绘线。 */
 .solo-topbar {
   background-color: #fff8e5;
@@ -4892,16 +4758,16 @@ body {
 }
 
 @media (min-width: 900px) and (min-height: 560px) {
-  /* 左栏是一整张蓝边纸页；右栏照片纸框压在薄荷底上。 */
+  /* 左侧照片纸框压在薄荷底上，右侧是一整张蓝边纸页。 */
   .scrapbook-decor {
     display: block;
-    left: 8px; width: calc(var(--two-col-left) - 16px);
+    left: auto; right: 8px; width: calc(var(--journal-width) - 16px);
     top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + 8px);
     bottom: 8px;
   }
   #call .stage {
-    left: calc(var(--two-col-left) + 20px);
-    right: 14px;
+    left: 14px;
+    right: calc(var(--journal-width) + 20px);
     top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + 14px);
     bottom: 14px;
     border-width: 3px;
@@ -4916,9 +4782,9 @@ body {
     padding: 22px var(--two-col-gap) 0;
   }
   .call > .empty {
-    position: fixed; left: 29px; width: calc(var(--two-col-left) - 58px);
+    position: fixed; left: auto; right: 26px; width: calc(var(--journal-width) - 52px);
     top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + 29px);
-    bottom: 100px; right: auto;
+    bottom: 98px;
     z-index: 46; padding: 26px 24px 18px;
     border-width: 2px;
     box-shadow: 4px 5px 0 #bfd4df, 0 12px 22px rgba(45, 68, 81, .10);
@@ -4932,7 +4798,7 @@ body {
   .dock { border-radius: 15px 18px 14px 17px; }
 }
 
-@media (max-width: 899px) {
+@media not all and (min-width: 900px) and (min-height: 560px) {
   .scrapbook-decor { display: none; }
   #call .stage {
     top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + 6px);
@@ -5491,8 +5357,8 @@ body {
 }
 #call .source-pop .sources p { color: #33465a; }
 #call .source-pop .sources a { color: #0f5fd6; }
-#call .source-pop .source-actions { border-top: 2px dashed rgba(114, 162, 214, .55); }
-#call .source-pop #name-detail {
+#call .guide-title-row #name-detail {
+  flex: none; min-height: 44px;
   border: 2px solid #72a2d6;
   border-radius: 10px 13px 9px 12px;
   background: #fffdf6;
@@ -6250,14 +6116,14 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
 }
 
 /* ── 待机看山要真的点得到、拖得动（2026-12-15 整合版实测修正）─────────────
-   桌面双栏的停靠位在左栏内（输入条上方），而 .island 是 z-index:45、空状态卡是 46，
+   桌面双栏的停靠位在手账栏内（输入条上方），而 .island 是 z-index:45、空状态卡是 46，
    停靠态 .pip 只有 44：狐狸画在 #call 的纸面上看得见，但 .island-inner 这层透明容器
    压在它上面 —— 实测 elementFromPoint 命中的是 island-inner，点它没反应、拖它不动。
    提到 48：高于岛 45 / 空状态 46 / 顶栏子件 47，仍低于讲述态 60、岛内浮层 65、
    顶栏 70、弹层 80–99 与本文件末尾追加的门禁/过滤动画（300/400）。 */
 .pip { z-index: 48; }
 
-/* ── 「看山的奇妙问题」这一行与左栏面板左右对齐（2026-12-15 用户反馈）──────
+/* ── 「看山的奇妙问题」这一行与手账栏左右对齐（2026-12-15 用户反馈）──────
    原来这一行 max-width:620px + margin auto 居中：面板一宽（融合主页大屏 / 窄屏单栏）就
    两边内缩 —— 实测 1716 宽时面板内容盒是 24px 起、这一行却从 47px 起，右缘贴着 661，
    既不贴左也不贴右，看着像偏右。现在这一行占满面板内容盒（面板自己的内边距照旧），
@@ -6290,7 +6156,7 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
 .stage-tools #resume-live:hover { background: #fff0b7; color: #2e5884; }
 .stage-tools #resume-live[data-emphasis="true"] { background: #ffe075; color: #315b86; }
 
-@media (max-width: 899px) {
+@media not all and (min-width: 900px) and (min-height: 560px) {
   /* 20:9 手机端专项适配（摄像头画面为主 + 聊天框作为呼出选项）：
      1) 顶栏统一 62px，实时摄像头 / 照片取景占满主屏；
      2) 默认收起底部大输入框 .dock 与追问气泡，仅保留底部悬浮「对话」呼出胶囊 + 相册/翻转镜头 + 看山；
@@ -6371,7 +6237,7 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
   }
   /* 识物后：以紧凑底部浮卡展示要点，保留上方 65%+ 完整取景/照片画面 */
   #call:not([data-chat-full="true"]) .island[data-state="sheet"] {
-    max-height: min(236px, 31dvh);
+    max-height: min(285px, 35dvh);
   }
   #call:not([data-chat-full="true"]) .island[data-state="sheet"] .island-body {
     flex: 1 1 auto;
@@ -6387,11 +6253,6 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
   #call:not([data-chat-full="true"]) .island[data-state="sheet"] .nudge-card,
   #call:not([data-chat-full="true"]) .island[data-state="sheet"] #guide-nudge-card {
     display: none !important;
-  }
-  #call:not([data-chat-full="true"]) .guide[data-stage="nudge"] .sheet-card {
-    opacity: 1;
-    visibility: visible;
-    pointer-events: auto;
   }
   #call:not([data-chat-full="true"]) .island[data-state="sheet"] .sheet-card {
     flex: 1 1 auto;
@@ -6416,7 +6277,7 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
     -webkit-overflow-scrolling: touch;
     padding: 6px 12px 8px;
   }
-  #call:not([data-chat-full="true"]) .island[data-state="sheet"] #chain {
+  #call:not([data-chat-full="true"]) .island[data-state="sheet"] .sheet-bottom {
     display: none;
   }
   #call:not([data-chat-full="true"]) .island[data-state="sheet"] .guide-head-bar {
@@ -6527,6 +6388,14 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
 }
 
 @media (max-width: 430px) {
+  /* 让较长的署名省略，不让切换箭头换行挤掉正文。 */
+  #call .island[data-state="sheet"] .guide-head-bar:has(> #perspective-avatars:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto max-content;
+    column-gap: 4px;
+  }
+  #call .island[data-state="sheet"] .guide-head-bar > .perspective-author-label { max-width: 100%; }
+  #call .guide-title-row { grid-column: 1 / -1; }
   /* 360px-430px 20:9 窄屏：保证「今日知乎奇妙灵感」标题一行完整显示不拆单字 */
   .hot-sparks-head-row { gap: 6px; flex-wrap: nowrap; }
   .hot-sparks-head { min-width: 0; font-size: .78rem; white-space: nowrap; }
@@ -6973,6 +6842,13 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
   .settings-tools .ico-label { display: none; }
 }
 @media (max-width: 380px) {
+  #call .island[data-state="sheet"] .guide-head-bar:has(> #perspective-avatars:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) max-content;
+  }
+  #call .guide-head-bar #perspective-switch-meta {
+    position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%);
+  }
+  #call:not([data-chat-full="true"]) #chat-toggle { padding: 0 8px; gap: 4px; }
   #call .memory-panel .settings-tools .icon-btn,
   #call .memory-panel .settings-tools .icon-btn.solid {
     padding: 0;
@@ -7641,4 +7517,270 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
   #vision-float .vf-col[data-vf-stage="recognize"] .vf-col-cards { padding-top: 44px; }
   #vision-float .vf-col[data-vf-stage="search"] .vf-col-cards { padding-top: 102px; }
   #vision-float .vf-col[data-vf-stage="verify"] .vf-col-cards { padding-top: 38px; }
+}
+
+/* 没有相机时让桌面取景框本身成为选图入口。 */
+#frame-select { display: none; }
+@media (min-width: 900px) and (min-height: 560px) {
+  #call[data-no-media="true"] #frame-select {
+    position: absolute; z-index: 2; top: 44%; left: 50%;
+    transform: translate(-50%, -50%);
+    display: grid; gap: 12px; justify-items: center;
+    width: min(80%, 410px); padding: 40px 20px;
+    border: 2px dashed #83acd6; border-radius: 24px;
+    background: #fffdf6a6; color: #385974; font-size: 15px;
+    line-height: 1.6; cursor: pointer;
+  }
+  #frame-select strong { font: 400 1.5rem/1.3 var(--hand); color: var(--zhihu-blue-deep); }
+  #frame-select:is(:hover, :focus-visible) { background: #fffdf6; border-color: #1463c7; }
+}
+#call #reply { font-size: max(17px, 1.0625rem); line-height: 1.8; }
+#call .reply-label { font-size: max(14px, .875rem); }
+#call #source-receipt {
+  margin-top: 10px; padding: 6px 12px 8px; border: 1.5px solid #94bce5;
+  background: #f2f8ff; border-radius: 14px; color: #345672;
+  font-size: max(15px, .9375rem); line-height: 1.45; overflow-wrap: anywhere;
+}
+#call #source-receipt .receipt-line { display: flex; align-items: center; gap: 8px; }
+#call #source-receipt a { color: #0b55b9; text-decoration: underline; text-underline-offset: 3px; }
+#call #receipt-kind { flex: none; max-width: 100%; }
+#call .guide[data-mood="companion"] .sheet-bottom:has(.chain[data-state="done"]) { display: none; }
+#call #receipt-author { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#call #receipt-toggle {
+  margin-left: auto; flex: none; padding: 4px 10px; border-radius: 10px;
+  font: inherit; font-weight: 600; color: #0b4f9e; background: #dcecff;
+  border: 1px solid #bcd8fa; min-height: 38px; cursor: pointer;
+}
+#call #receipt-title:not([hidden]) { display: block; padding-block: 4px; font-weight: 600; }
+#call #source-receipt .source-pop {
+  margin: 5px 0 0; padding: 8px 0 0; border: none;
+  border-top: 1px dashed #94bce5; border-radius: 0; background: none; box-shadow: none;
+}
+#call #source-receipt .source-heading { display: none; }
+#call #source-receipt .sources { max-height: none; }
+@media not all and (min-width: 900px) and (min-height: 560px) {
+  #call .media-gate {
+    top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + 14px);
+    bottom: auto; max-height: 36dvh; overflow-y: auto;
+  }
+  #call #media-gate-close { order: -1; }
+  #call #receipt-toggle { min-height: 44px; }
+}
+
+/* 点按目标保持静止，能直接横滑、滚动或用 Tab 浏览。 */
+#call .island > .dock-above > .nudge-side {
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: thin;
+  -webkit-mask-image: none; mask-image: none; overscroll-behavior-x: contain;
+}
+#call #speech-retry { margin-top: 8px; }
+
+/* 复用手账原有的相框、贴纸、弹窗和按钮。用同一组节点适配宽屏双栏与手机单栏。 */
+#call {
+  --bar-edge: calc(var(--topbar-h) + env(safe-area-inset-top, 0px));
+  --safe-foot: env(safe-area-inset-bottom, 0px);
+}
+#call #media-gate { padding: 14px 16px; gap: 10px; }
+#call #media-gate .media-gate-actions { gap: 8px; align-items: center; }
+#call #media-gate button { padding-inline: 12px; min-height: 44px; }
+#call #media-gate #media-gate-tip { font-size: 14px; line-height: 1.5; }
+#call #trail-bar:has(#trail-set > :only-child) { width: max-content; max-width: 30%; flex: none; }
+#call #trail-bar #trail-set > :only-child { min-width: 0; max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
+#call #trail-bar #trail-set { padding-inline-end: 0; }
+#call #empty { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+#call #empty > * { flex-shrink: 0; }
+#call .empty-samples { gap: 14px; }
+#call #empty .empty-samples button { min-height: 44px; }
+#call #hot-sparks-list { min-height: 0; padding-block: 12px; }
+#call #guide-head-bar { row-gap: 7px; }
+/* 纸胶带停在卡片上沿，不盖住「改名称」或当前答主。 */
+#call .sheet-card::before { top: -15px; }
+#call #island[data-state="sheet"] #guide-head-bar:has(> #perspective-avatars:not([hidden])) {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto max-content; gap: 7px 5px;
+}
+#call #island[data-state="sheet"] #guide-head-bar .guide-title-row { grid-column: 1 / -1; }
+#call #island #guide-head-bar #perspective-author-label { max-width: 100%; justify-self: start; }
+#call #guide-head-bar .guide-title-row { gap: 10px; }
+#call #perspective-avatars { gap: 6px; }
+#call #island #guide #reply { line-height: 1.75; }
+#call #island #source-receipt { padding: 8px 12px 10px; }
+#call #island #source-receipt .receipt-line { gap: 6px; }
+#call #island #source-receipt #receipt-title { margin-top: 3px; }
+#call .island > .dock-above .nudge-side { scroll-padding-inline: 5px; }
+#call .dock-above .nudge-track { animation: none; }
+#call .island > .dock-above .nudge-side::-webkit-scrollbar { height: 4px; }
+
+@media (min-width: 900px) and (min-height: 560px) {
+  #call .scrapbook-tab { left: auto; right: -19px; }
+  #call #radar-quick-btn { left: 36px; right: auto; top: calc(var(--bar-edge) + 24px); }
+  #call #empty {
+    top: calc(var(--bar-edge) + 25px);
+    padding: 22px 16px 34px; justify-content: safe center; gap: 16px;
+  }
+  #call #empty .hot-sparks { width: 100%; max-width: 430px; margin: 10px auto 0; }
+  #call #empty .hot-sparks-head-row { margin-top: 0; }
+  #call #empty .empty-samples { margin-top: 2px; }
+  #call #stage { --tools-space: 66px; }
+  #call #stage-tools {
+    top: auto; bottom: 14px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 12px;
+  }
+  #call #stage-tools [hidden] { display: none; }
+  #call[data-no-media="true"] #frame-select {
+    top: 46%; width: min(74%, 450px); padding-block: clamp(20px, 4.5vh, 54px);
+  }
+  #call:has(#media-gate:not([hidden])) #frame-select { top: 32%; }
+  #call #media-gate {
+    left: 34px; right: calc(var(--journal-width) + 34px);
+    top: calc(var(--bar-edge) + 44vh); bottom: auto; max-height: calc(56vh - var(--bar-edge) - 104px);
+    overflow: auto; max-width: 478px;
+  }
+  #call #island .island-inner { gap: 14px; padding: 4px 6px 10px 2px; }
+  #call #island #guide { gap: 14px; }
+  #call #guide-head-bar #perspective-avatars { margin-left: auto; }
+  #call #island #guide-head-bar #perspective-author-label { min-width: 0; }
+  #call #island #guide-head-bar { padding: 12px 16px 10px; }
+  #call #island .guide-title-row { order: -1; grid-row: 1; }
+  #call #island #guide #sheet { padding: 14px 16px; }
+  #call #island #source-receipt { margin-top: 14px; }
+  #call #island .sheet-bottom { padding: 7px 0 11px; }
+  #call #island #dock { margin-top: 2px; }
+  #call #island:not([data-state="sheet"]) > .dock-above { display: none; }
+  #call #island > .dock-above {
+    position: static; flex: none; gap: 8px; padding: 4px 2px 6px; background: none; border: 0; box-shadow: none;
+  }
+  #call .dock-above > .nudge-side { flex: 1 1 auto; min-width: 0; }
+  #call .dock-above > .trail-bar { flex: 0 1 auto; max-width: 30%; }
+  #call #guide:has(#receipt-toggle[aria-expanded="false"]:not([hidden])):has(#chain[data-state="done"]) .sheet-bottom { display: none; }
+}
+@media not all and (min-width: 900px) and (min-height: 560px) {
+  /* 初次授权、示例、底部工具分区；长内容可在各自区域滚动。 */
+  #call { --gate-space: 0px; --foot-row: calc(113px + var(--safe-foot)); }
+  #call:has(#media-gate:not([hidden])) { --gate-space: calc(var(--gate-height, 175px) + 20px); }
+  #call #media-gate {
+    top: calc(var(--bar-edge) + 18px); inset-inline: 16px; padding: 12px;
+    gap: 8px; max-height: 33dvh; overflow-y: auto;
+  }
+  #call #media-gate .media-gate-actions { gap: 6px; justify-content: space-between; }
+  #call #media-gate .media-gate-actions .pill { padding-inline: 7px; font-size: 14px; }
+  #call #media-gate #media-gate-close { order: 2; }
+  #call #empty {
+    max-width: 540px; margin-inline: auto; gap: 10px; padding: 16px 12px 10px; justify-content: safe center;
+    top: calc(var(--bar-edge) + var(--gate-space) + 20px); bottom: calc(var(--foot-row) + 9px); max-height: none;
+  }
+  #call #empty .hot-sparks { margin: clamp(6px, 2vh, 26px) 0 0; }
+  #call #empty .spark-card { min-height: 142px; height: auto; }
+  #call #empty .spark-image { height: 90px; }
+  #call #empty .hot-sparks-head-row { margin: 0; }
+  #call #hot-sparks-list { padding-bottom: 12px; }
+  #call #stage::after { display: none; }
+  #call #stage { --tools-space: 100px; }
+  #call #island:not([data-state="intro"]) #drawer-handle { touch-action: none; }
+  #call #island #guide-head-bar { row-gap: 6px; }
+  #call:not([data-chat-full="true"]) #island[data-state="sheet"] #sheet { padding: 9px 12px 10px; }
+  #call:not([data-chat-full="true"]) #island #source-receipt { margin-top: 8px; padding: 5px 10px 8px; }
+  #call:not([data-chat-full="true"]) #island[data-state="sheet"] { max-height: min(315px, 34dvh); }
+  #call #island #chat-toggle { right: auto; left: calc(50% - 45px); }
+  #call[data-frozen="true"] #island #chat-toggle { left: auto; right: 166px; }
+  #call #island[data-state="sheet"] #guide-head-bar:has(> #perspective-avatars:not([hidden])) {
+    display: grid; gap: 5px 4px; grid-template-columns: minmax(0, 1fr) auto max-content;
+  }
+  #call #island #perspective-avatars { gap: 4px; }
+  #call #island #guide-head-bar .guide-title-row { grid-column: 1 / -1; }
+  #call #island #guide-head-bar #perspective-author-label { max-width: 100%; }
+  #call:not([data-chat-full="true"]) #island #guide #reply { line-height: 1.65; }
+  #call #island #guide-head-bar #name-detail { padding-inline: 11px; }
+  #call[data-chat-full="true"] #island .island-inner { gap: 12px; }
+  #call[data-chat-full="true"] #guide-nudge-card .nudge-avatar img { opacity: 1; transform: none; }
+  #call #island #guide #sheet { scroll-padding-block: 9px; }
+  #call #media-gate .media-gate-text { font-size: 15px; }
+  #call #media-gate #media-gate-tip { font-size: 14px; }
+  #call #empty .spark-card { overflow-wrap: anywhere; }
+}
+@media (max-width: 380px) {
+  #call #island[data-state="sheet"] #guide-head-bar:has(> #perspective-avatars:not([hidden])) { grid-template-columns: minmax(0, 1fr) max-content; }
+  #call #media-gate .media-gate-actions .pill { font-size: 13px; padding-inline: 5px; }
+  #call #media-gate .media-gate-actions { gap: 4px; }
+  #call #media-gate { inset-inline: 12px; padding: 10px 8px; }
+}
+@media (max-width: 899px) and (min-height: 620px) {
+  /* 竖屏时把对话、相册和镜头留在底部。收卡、全屏与横屏沿用原来的按钮定位。 */
+  #call:not([data-chat-full="true"]):has(#island[data-state="sheet"]) #stage { --tools-space: 4px; }
+  #call:not([data-chat-full="true"]) #island[data-state="sheet"] {
+    bottom: calc(112px + var(--safe-foot)); padding-bottom: 0;
+  }
+  #call:not([data-chat-full="true"]):has(#island[data-state="sheet"]) #stage-tools {
+    top: auto; bottom: calc(21px + var(--safe-foot)); right: 10px; left: auto;
+  }
+  #call:not([data-chat-full="true"]) #island[data-state="sheet"] #chat-toggle { bottom: -84px; }
+}
+@media (max-height: 559px), (max-height: 619px) and (max-width: 899px) {
+  #call #stage { --tools-space: 82px; }
+  #call:not([data-chat-full="true"]) #island[data-state="sheet"] { max-height: 39dvh; }
+  #call #island #guide-head-bar { padding-block: 4px; gap: 2px 4px; }
+}
+@media (min-width: 900px) and (max-width: 1150px) {
+  #call #island[data-state="sheet"] #guide-head-bar:has(> #perspective-avatars:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) max-content;
+  }
+  #call #island #perspective-switch-meta {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+}
+@media (max-width: 350px) {
+  #call #media-gate .media-gate-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  #call #media-gate .media-gate-actions .pill { min-height: 40px; }
+  #call #media-gate { max-height: 36dvh; }
+  #call:not([data-chat-full="true"]) #island #chat-toggle { right: 112px; left: auto; }
+}
+@media (max-height: 500px) {
+  #call #media-gate { max-height: 28dvh; }
+  #call #empty { max-height: none; top: calc(var(--bar-edge) + var(--gate-space) + 16px); bottom: calc(75px + var(--safe-foot)); }
+  #call:not([data-chat-full="true"]) #island[data-state="sheet"] { max-height: 41dvh; }
+}
+@media (max-width: 380px) {
+  #call[data-frozen="true"] #island #chat-toggle { left: auto; right: 160px; padding: 0 10px; }
+  #call[data-frozen="true"] #island #chat-toggle .chat-toggle-ico { display: none; }
+  #call[data-frozen="true"] #stage-tools { gap: 4px; }
+}
+@media (max-height: 480px) {
+  #call #empty { padding-block: 6px; gap: 4px; }
+  #call #stage { --tools-space: 58px; }
+  #call #empty .empty-samples { margin: 0; }
+  #call #empty > span { display: none; }
+  #call #media-gate { max-height: 26dvh; padding: 8px; }
+  #call #media-gate .media-gate-actions { justify-content: center; }
+  #call #media-gate .media-gate-text { text-align: center; }
+  #call #empty .hot-sparks { padding-bottom: 16px; }
+}
+
+@media (min-width: 640px) and (max-height: 559px) {
+  /* 手机横屏也保留底部操作区，讲稿靠右，给照片留出足够高度。 */
+  #call { --compact-sheet: clamp(310px, 46vw, 580px); }
+  #call:not([data-chat-full="true"]):has(#island[data-state="sheet"]) #stage {
+    right: calc(var(--compact-sheet) + 20px); --tools-space: 74px;
+  }
+  #call:not([data-chat-full="true"]) #island[data-state="sheet"] {
+    top: calc(var(--bar-edge) + 8px); bottom: calc(8px + var(--safe-foot));
+    right: 8px; left: auto; transform: none; width: var(--compact-sheet); max-height: none; padding: 0;
+  }
+  #call:not([data-chat-full="true"]) #island[data-state="sheet"] #chat-toggle {
+    left: auto; right: calc(100% + 134px); bottom: 12px;
+  }
+  #call[data-frozen="true"]:not([data-chat-full="true"]) #island[data-state="sheet"] #chat-toggle {
+    right: calc(100% + 186px);
+  }
+  #call:not([data-chat-full="true"]):has(#island[data-state="sheet"]) #stage-tools {
+    left: auto; right: 12px; top: auto; bottom: calc(12px + var(--safe-foot));
+  }
+  #call #avatar[data-away="false"]:not([data-talking="true"]) { width: 64px; height: 64px; }
+  #call #avatar[data-away="false"]:not([data-talking="true"]) .pose-img { height: 74px; }
+  #call #avatar[data-away="false"]:not([data-talking="true"]) .mascot-3d { width: 86px; height: 86px; }
+  #call #media-gate {
+    inset-inline: 16px calc(var(--compact-sheet) + 28px);
+    max-height: calc(100dvh - var(--bar-edge) - 108px - var(--safe-foot));
+  }
+  #call:has(#media-gate:not([hidden])) #empty {
+    top: calc(var(--bar-edge) + 14px); left: auto; right: 14px; width: var(--compact-sheet);
+  }
+  #call #empty { bottom: calc(72px + var(--safe-foot)); }
 }

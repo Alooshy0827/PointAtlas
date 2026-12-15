@@ -1,5 +1,22 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+
+// 静态包携带自身的构建信息。部署机器无需 Git，源码压缩包构建时允许缺少提交号。
+function buildVersion() {
+  const cwd = fileURLToPath(new URL('.', import.meta.url))
+  const git = (...args) => execFileSync('git', args, {
+    cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']
+  }).trim()
+  const version = { commit: 'unknown', dirty: null, build_time: new Date().toISOString() }
+  try {
+    version.commit = git('rev-parse', '--short', 'HEAD')
+    version.dirty = !!git('status', '--porcelain', '--untracked-files=no')
+  } catch { /* 仅有源码 */ }
+  return version
+}
+const version = buildVersion()
 
 // 主页与探索页由同一个 FastAPI 服务托管：开发期把 /api、/assets 与探索页 HTML 代理到本机探索服务，
 // 构建产物 dist/ 为纯静态文件，可直接挂到后端（见 README 的挂载说明）。
@@ -14,7 +31,13 @@ const proxy = {
 }
 
 export default defineConfig({
-  plugins: [vue()],
+  define: { __HOME_BUILD__: JSON.stringify(version) },
+  plugins: [vue(), {
+    name: 'pointatlas-version',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify(version) + '\n' })
+    }
+  }],
   // 相对基址：dist 被挂到任意子路径（如 /home/）都能正确解析资源
   base: './',
   server: {

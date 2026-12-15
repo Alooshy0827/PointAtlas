@@ -36,6 +36,8 @@ test("主页儿童态只弹模式提醒，不直接打开家长门禁；家长�
   const store = read("pointatlas-home/src/store/home.js");
   const reminder = read("pointatlas-home/src/components/LinkReminder.vue");
 
+  assert.ok(app.includes("document.addEventListener('auxclick', onLinkClick, true)"));
+  assert.ok(app.includes("document.removeEventListener('auxclick', onLinkClick, true)"));
   assert.match(app, /function externalHref\(href\)/);
   assert.match(app, /if \(!targetUrl\) return/);
   assert.match(app, /if \(state\.userMode === 'child'\) \{\s*event\.preventDefault\(\)\s*event\.stopImmediatePropagation\(\)\s*showChildLinkReminder\(\)/s);

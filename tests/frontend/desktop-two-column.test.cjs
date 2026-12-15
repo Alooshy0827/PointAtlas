@@ -101,13 +101,14 @@ test("对话全屏的规则全部挂在 #call[data-chat-full=\"true\"] 上", () 
   assert.match(joined, /overflow-y:\s*auto/, "对话全屏的线程区要能滚");
 });
 
-test("宽屏块里：舞台让到右栏、岛占左栏、线程常显、按钮隐藏", () => {
+test("宽屏照片在左、手账在右，线程常显、对话按钮隐藏", () => {
   const body = mediaRules[0].body;
-  assert.match(body, /--two-col-left:\s*clamp\(/, "左栏宽度要用 clamp 兜住窄桌面");
-  assert.match(body, /\.stage\s*\{[^}]*left:\s*var\(--two-col-left\)/, "舞台必须让到右栏");
-  assert.match(body, /\.island[^{]*\{[^}]*left:\s*0/, "岛必须贴左栏");
+  assert.match(body, /--journal-width:\s*clamp\(/, "手账宽度要能适配小尺寸桌面");
+  assert.match(body, /\.stage\s*\{[^}]*left:\s*0[^}]*right:\s*var\(--journal-width\)/, "左侧照片要给右侧手账留出空间");
+  assert.match(body, /\.island[^{]*\{[^}]*left:\s*auto[^}]*right:\s*0/, "手账应靠右排列");
+  assert.match(body, /\.island[^{]*\{[^}]*width:\s*var\(--journal-width\)/);
   assert.match(body, /\.island[^{]*\{[^}]*max-height:\s*none/, "双栏下岛不再限高");
-  assert.match(body, /\.island-inner\s*\{[^}]*overflow-y:\s*auto/, "左栏内容超高时在栏内滚动");
+  assert.match(body, /\.island-inner\s*\{[^}]*overflow-y:\s*auto/, "手账内容超高时在栏内滚动");
   assert.match(body, /\.chat-thread\s*\{\s*display:\s*block/, "桌面端线程常显");
   assert.match(body, /\.chat-toggle\s*\{\s*display:\s*none/, "桌面端不需要「对话」按钮");
 });
@@ -131,11 +132,11 @@ test("layoutFrame 认得「岛与舞台不重叠」，且对测试替身（没�
   assert.match(body, /:\s*box\.bottom/, "并排时照片区用整块舞台高度");
 });
 
-test("贴底契约：桌面宽屏与手机全屏都用 margin-top:auto 把线程压到滚动区底部（不足一屏也靠底），并禁用滚动锚定", () => {
+test("短对话桌面居中、手机全屏贴底，二者都禁用浏览器自动滚动锚定", () => {
   const normMedia = mediaRules[0].body.replace(/\s+/g, " ");
   assert.ok(
-    normMedia.includes(".chat-thread { margin-top: auto; }"),
-    "桌面非 intro 态线程必须 margin-top:auto 贴底（内容不足一屏也靠底，而不是顶在顶部往下长）"
+    normMedia.includes(".island-inner { justify-content: safe center; }"),
+    "桌面短对话应居中，内容超高时仍能滚回开头"
   );
   assert.ok(normMedia.includes("overflow-anchor: none;"), "桌面滚动容器必须禁用 overflow-anchor，避免 UA 锚定与 JS 贴底打架");
   const full = plainRules.filter(r => r.prelude.startsWith('#call[data-chat-full="true"]'));

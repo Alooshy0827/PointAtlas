@@ -1930,6 +1930,14 @@
 }
 .jnl-sub { margin: 0; font-size: 0.875rem; color: var(--muted); }
 .jnl-weekly-btn { flex: none; height: 42px; padding: 0 18px; }
+.jnl-downloads { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
+.jnl-downloads .jnl-export-btn { min-height: 42px; padding: 0 14px; background: #e7f3ff; color: #0b4bb0; }
+.tmd-start-tip { margin: 10px auto; color: #37536a; text-align: center; font-size: 16px; }
+@media (max-width: 720px) {
+  .jnl-shell .jnl-cover { flex-wrap: wrap; }
+  .jnl-downloads { width: 100%; justify-content: flex-start; }
+  .jnl-downloads button { flex: 1 1 auto; min-height: 44px; }
+}
 
 /* 知乎启蒙答主墙 */
 .jnl-authors-bar {
@@ -5045,6 +5053,8 @@
 .home[data-page="explore"] {
   background-color: #dcefd8;
 }
+.home .explore-root { --topbar-h: inherit; }
+.explore-root[data-status="failed"],
 .explore-root[data-status="loading"] {
   visibility: hidden;
   pointer-events: none;
@@ -5703,4 +5713,31 @@
 .home .explore-root.is-settings-open,
 .home .explore-root:has(#memory-panel:not([hidden])) {
   z-index: 160;
+}
+
+/* 署名跟随左侧相框，避开右侧发送键。 */
+@media (min-width: 900px) and (min-height: 560px) {
+  .home[data-page="explore"] .brand-bottom { left: 32px; right: auto; }
+}
+@media not all and (min-width: 900px) and (min-height: 560px) {
+  .home .brand-bottom { display: none; }
+}
+
+/* 沿用手账的彩色书签。窄屏五个筛选保持一行，可横向浏览。 */
+.home .jnl-main { min-width: 0; }
+.home .jnl-main .jnl-filters {
+  display: flex; flex-wrap: nowrap; gap: 9px; overflow-x: auto; overflow-y: hidden;
+  overscroll-behavior-x: contain; scrollbar-width: thin; margin: 0; padding: 3px 2px 5px;
+}
+.home .jnl-main .jnl-filters .filter { flex: 0 0 auto; white-space: nowrap; }
+@media (max-width: 959px) {
+  .home .jnl-shell { gap: 12px; }
+  .home .jnl-main { gap: 8px; }
+  .home .jnl-main .jnl-filters { scrollbar-width: none; }
+  .home .jnl-calendar-toolbar { column-gap: 8px; row-gap: 6px; }
+  .home .tmd-mobile-wrap .tmd-mobile-bar { margin-bottom: 10px; }
+  .home .tmd-main .tmd-stats { margin-block: 10px; }
+}
+@media (min-width: 960px) and (max-width: 1280px) {
+  .home .jnl-shell { grid-template-columns: minmax(296px, 30%) minmax(0, 1fr); gap: 15px 18px; }
 }

@@ -49,7 +49,7 @@ test("识图进度卡固定在点击点旁并由细线直连", () => {
 
 test("主内容框先弹出来，处理完成后进度贴片与连线一起收起", () => {
   assert.match(exploreJs, /if \(vfLink\) vfLink\.hidden = true/);
-  assert.match(exploreJs, /if \(vfWanted\) \{[\s\S]{0,120}vfMount\(\);[\s\S]{0,260}if \(vfActive && vfKeepAlive\)/);
+  assert.match(exploreJs, /if \(vfWanted\) \{[\s\S]{0,120}vfMount\(\);[\s\S]{0,90}vfUnmount\(\)/);
   assert.ok(
     !/#call\[data-vision-float="true"\] \.sheet-card\[data-body="wait"\]\s*\{\s*display:\s*none/.test(exploreCss),
     "等待期不再把主内容框整体隐藏"
@@ -60,7 +60,7 @@ test("主内容框先弹出来，处理完成后进度贴片与连线一起收�
   );
 });
 
-test("来源鉴权照参考原图重做：多组流线错峰逐条绘制，并留足完整播放时间", () => {
+test("来源核对在等待时逐拍展示，结果到达立即收起", () => {
   const groups = [...exploreHtml.matchAll(/data-vf-link="(collect|recognize|search|verify)"/g)].map(m => m[1]);
   assert.deepEqual(groups, ["collect", "recognize", "search", "verify"]);
 
@@ -84,9 +84,10 @@ test("来源鉴权照参考原图重做：多组流线错峰逐条绘制，并�
   assert.match(exploreCss, /#vision-float \.vf-flow\s*\{[\s\S]{0,180}min-height:\s*360px/);
 
   const step = Number(exploreJs.match(/const VF_STEP_MS = (\d+)/)?.[1]);
-  const hold = Number(exploreJs.match(/const VF_COMPLETE_HOLD_MS = (\d+)/)?.[1]);
-  assert.ok(step >= 1400, "每一拍至少停留约 1.4 秒");
-  assert.ok(hold >= 3200, "最后核验组必须留足时间画完");
+  assert.ok(step >= 1400, "等待期间保留逐拍进度");
+  const complete = exploreJs.slice(exploreJs.indexOf("function vfComplete("), exploreJs.indexOf("function vfSyncChain("));
+  assert.match(complete, /syncVisionFloat\(false\)/, "收到结果立即收起工作台");
+  assert.doesNotMatch(complete, /vfVisualQueue\.push|later\(/, "不补造检索事件或延长等待");
   assert.match(exploreJs, /vfVisualQueue\.push\(\{event, data\}\)/);
   assert.match(exploreJs, /function vfKickPlayback\(\)/);
   assert.match(exploreJs, /ensurePort\("start"/);

@@ -80,6 +80,10 @@
     <!-- 剪映式背景填充：画面外的那圈空白，用同一帧放大模糊铺满，不留纸色底 -->
     <video class="media-backdrop" id="cam-backdrop" playsinline muted aria-hidden="true"></video>
     <img class="media-backdrop" id="subject-backdrop" alt="" aria-hidden="true">
+    <button id="frame-select" type="button">
+      <strong>选一张照片</strong>
+      <span>再点点你好奇的地方，也可以把照片拖到这里</span>
+    </button>
     <div class="photo" id="photo" data-show="still">
       <video class="media" id="cam" playsinline muted aria-hidden="true"></video>
       <img class="media" id="subject" alt="你选来探索的图片" draggable="false">
@@ -113,7 +117,7 @@
        空状态要骑到左栏的岛上面去（桌面双栏默认放左栏），就必须跟 stage 平级。 -->
   <div class="empty" id="empty" hidden>
     <strong>把镜头对准好奇的东西</strong>
-    <span>没摄像头？点相册或拍实物选一张图</span>
+    <span>可以从相册选图，也可以先试试示例</span>
     <div class="empty-samples" aria-label="快速体验示范图">
       <button type="button" class="pill small" id="try-coffee">试试咖啡杯</button>
       <button type="button" class="pill small" id="try-ticket">试试旧车票</button>
@@ -291,15 +295,17 @@
                target="_blank" rel="noopener noreferrer"></a>
             <span class="perspective-switch-meta" id="perspective-switch-meta" hidden></span>
             <div id="perspective-avatars" hidden aria-label="知乎多答主视角圆桌"></div>
-            <button type="button" class="guide-handle" id="drawer-handle" aria-expanded="false" aria-controls="sheet">
-              <span class="peek-head">
-                <span class="peek" id="peek-title">你发现了什么？</span>
-                <span class="peek-sub" id="peek-sub"></span>
-              </span>
-              <span class="peek-text" id="peek-text"></span>
-              <span class="peek-more" id="peek-more" aria-hidden="true">展开</span>
-            </button>
-            <!-- 「改名称」搬进下面的来源弹层了：标题条上只留来源胶囊和「收起」 -->
+            <div class="guide-title-row">
+              <button type="button" class="guide-handle" id="drawer-handle" aria-expanded="false" aria-controls="sheet">
+                <span class="peek-head">
+                  <span class="peek" id="peek-title">你发现了什么？</span>
+                  <span class="peek-sub" id="peek-sub"></span>
+                </span>
+                <span class="peek-text" id="peek-text"></span>
+                <span class="peek-more" id="peek-more" aria-hidden="true">展开</span>
+              </button>
+              <button type="button" class="pill small" id="name-detail" hidden>改名称</button>
+            </div>
             <!-- 图片名、这一页的来源标签和出处并成标题条右边这一枚胶囊，胶囊里滚着播；
                  没有出处时只剩图片名，胶囊不展开 -->
             <details class="source-box" id="source-box" hidden>
@@ -317,24 +323,28 @@
               </summary>
             </details>
           </div>
-          <!-- 原文信息摊在标题条下面（不在正文滚动区里，免得被滚动裁掉），点胶囊才往下展开 -->
-          <div class="source-pop">
-            <p class="source-heading" id="source-heading"></p>
-            <div class="sources" id="sources"></div>
-            <!-- 这一页的动作也收在这张弹层里：原来「改名称」在标题条上占一格 -->
-            <div class="source-actions">
-              <button type="button" class="pill small" id="name-detail" hidden>改名称</button>
-            </div>
-          </div>
           <div class="sheet" id="sheet">
             <div class="guide-text" id="guide-text">
               <p class="reply-meta">
-                <span class="reply-label" id="reply-label">准备好了</span>
+                <span class="reply-label" id="reply-label" role="status">准备好了</span>
                 <span class="loading-bar" id="loading-bar" aria-hidden="true"><i></i></span>
                 <button type="button" class="chip stop" id="stop" hidden>停止</button>
               </p>
               <h2 class="reply-heading" id="reply-heading">你发现了什么？</h2>
               <p class="reply" id="reply"></p>
+              <button type="button" class="pill small" id="speech-retry" hidden>再听一次</button>
+              <section id="source-receipt" hidden aria-label="讲述来源">
+                <div class="receipt-line">
+                  <span id="receipt-kind"></span>
+                  <a id="receipt-author" target="_blank" rel="noopener noreferrer"></a>
+                  <button type="button" id="receipt-toggle" aria-controls="source-pop" aria-expanded="false">看依据</button>
+                </div>
+                <a id="receipt-title" target="_blank" rel="noopener noreferrer"></a>
+                <div class="source-pop" id="source-pop">
+                  <p class="source-heading" id="source-heading"></p>
+                  <div class="sources" id="sources"></div>
+                </div>
+              </section>
               <!-- 追问时，下面那些「上一轮的东西」（圆桌 / 之前的问答 / 来源小票 / 发现轨迹）先折成这一行，点一下再全展开 -->
               <button type="button" class="history-toggle" id="history-toggle" hidden aria-expanded="false"></button>
               <section class="quiz-card" id="quiz-card" hidden aria-label="知乎冷知识猜猜看"></section>
@@ -409,6 +419,7 @@
             </div>
             <div class="zhihu-oauth-favs" id="zhihu-oauth-favs" hidden></div>
           </div>
+          <small id="build-version" data-parent-only hidden></small>
           <div class="memory-head">
             <div>
               <strong id="persona-title">成长中的看山</strong>
@@ -452,7 +463,7 @@
           <div class="atlas-section" id="atlas-section">
             <div class="atlas-head">
               <span class="pref-label">我的万象发现图鉴（本机集邮）</span>
-              <span class="atlas-stats" id="atlas-stats">0 枚印章 · 0 位知乎答主</span>
+              <span class="atlas-stats" id="atlas-stats">去探索，收集第一枚印章</span>
             </div>
             <div class="atlas-grid" id="atlas-grid"></div>
             <p class="memory-empty" id="atlas-empty">每次成功探索都会把实拍局部与知乎答主收进这本手账～</p>
@@ -565,11 +576,11 @@
   <!-- 权限提示条：第一次进来（或微信里每次）在背景下方说明为什么要麦克风和摄像头。
        放在 #call 里（主页 /home/ 只搬 #call），默认 hidden，由 explore.js 控制显隐。 -->
   <aside class="media-gate" id="media-gate" hidden role="alertdialog" aria-live="polite" aria-label="麦克风与摄像头授权">
-    <p class="media-gate-text" id="media-gate-text">为了能听你说话、看你拍的东西，需要你同意使用麦克风和摄像头。</p>
+    <p class="media-gate-text" id="media-gate-text">拍照和语音需要相机与麦克风权限。</p>
     <div class="media-gate-actions">
       <button type="button" class="pill small solid" id="media-gate-agree">同意并继续</button>
-      <button type="button" class="pill small" id="media-gate-mic" hidden>帮我同意麦克风</button>
-      <button type="button" class="pill small" id="media-gate-cam" hidden>帮我同意摄像头</button>
+      <button type="button" class="pill small" id="media-gate-mic" hidden>仅开麦克风</button>
+      <button type="button" class="pill small" id="media-gate-cam" hidden>仅开相机</button>
       <button type="button" class="pill small" id="media-gate-close">先不用</button>
     </div>
     <p class="media-gate-tip" id="media-gate-tip" hidden></p>
