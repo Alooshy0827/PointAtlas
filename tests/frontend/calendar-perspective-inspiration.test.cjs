@@ -39,11 +39,12 @@ test("手记详情改成像图三的展开手账页，两侧箭头可循环切�
   assert.match(homeCss, /\.jnl-book-spread\s*\{/);
 });
 
-test("观点列增加上下箭头、观点计数和首次提示，并保留自动切换下一位", () => {
+test("观点切换迁入标题条、增加左右箭头与观点计数，并保留自动切换下一位", () => {
   assert.match(html, /id="perspective-switch-meta"/);
+  assert.match(html, /id="guide-head-bar"[\s\S]*?id="perspective-switch-meta"[\s\S]*?id="perspective-avatars"[\s\S]*?id="drawer-handle"/);
   assert.match(js, /PERSPECTIVE_HINT_KEY = "pointatlas\.perspective-hint\.v1"/);
   assert.match(js, /function buildPerspectiveNav\(direction\)/);
-  assert.match(js, /point-left|点左侧头像或上下箭头，换一位答主/);
+  assert.match(js, /点头像或左右箭头，换一位答主/);
   assert.match(js, /box\.append\(buildPerspectiveNav\(-1\)\)/);
   assert.match(js, /box\.append\(buildPerspectiveNav\(1\)\)/);
   assert.match(js, /function cyclePerspective\(delta\)/);
@@ -51,6 +52,7 @@ test("观点列增加上下箭头、观点计数和首次提示，并保留自�
   assert.match(js, /switchPerspective\(next\.id\)/);
   assert.match(css, /\.perspective-nav\s*\{/);
   assert.match(css, /\.perspective-first-hint\s*\{/);
+  assert.match(css, /\.guide-head-bar > #perspective-avatars\s*\{[\s\S]*?flex-direction:\s*row/);
 });
 
 test("今日灵感改为本地图库带图左右轮播", () => {

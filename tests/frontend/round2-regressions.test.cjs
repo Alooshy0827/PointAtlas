@@ -55,6 +55,18 @@ test("教程仅对儿童自动开播，且无摄像头行动步指向可点击�
   assert.match(steps, /selectors: \['#surface', '#try-coffee', '#empty'\]/);
 });
 
+test("首次教程细化到图标按钮、刷新键、观点切换和家长搜索", () => {
+  const steps = read("pointatlas-home/src/data/onboarding.js");
+  for (const id of ["child-tabs", "child-mode", "child-replay", "child-tools", "child-voice", "child-more", "parent-search", "parent-explore"]) {
+    assert.match(steps, new RegExp(`id:\\s*'${id}'`), `缺少教程步骤 ${id}`);
+  }
+  assert.match(steps, /相片图标是「从相册选图」/);
+  assert.match(steps, /反转镜头/);
+  assert.match(steps, /回转箭头/);
+  assert.match(steps, /左右圆钮可以切换不同答主/);
+  assert.match(steps, /空间不够时.*纯图标/);
+});
+
 test("静态图片模式下 Esc 仍先关闭设置并让看山起身", () => {
   const explore = read("frontend/assets/explore.js");
   assert.match(

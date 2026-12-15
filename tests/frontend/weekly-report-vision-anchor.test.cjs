@@ -47,8 +47,15 @@ test("识图进度卡固定在点击点旁并由细线直连", () => {
   assert.ok(!exploreJs.includes("vfTwoCol"), "桌面与手机统一启用点击点贴片");
 });
 
-test("证据链完成时贴片与连线一起收拢消失", () => {
+test("主内容框先弹出来，处理完成后进度贴片与连线一起收起", () => {
   assert.match(exploreJs, /if \(vfLink\) vfLink\.hidden = true/);
   assert.match(exploreJs, /if \(vfWanted\) vfMount\(\);\s*else vfUnmount\(\)/);
-  assert.match(exploreCss, /#call\[data-vision-float="true"\] \.sheet-card\[data-body="wait"\]\s*\{\s*display:\s*none !important/);
+  assert.ok(
+    !/#call\[data-vision-float="true"\] \.sheet-card\[data-body="wait"\]\s*\{\s*display:\s*none/.test(exploreCss),
+    "等待期不再把主内容框整体隐藏"
+  );
+  assert.ok(
+    !/\.sheet-card\[data-body="wait"\] #reply\s*[,{]/.test(exploreCss),
+    "等待期过渡正文保持可见"
+  );
 });

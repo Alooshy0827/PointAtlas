@@ -1047,12 +1047,10 @@
       syncVisionFloat(on);             // 2026-12-14 vision-float：等待期把进度卡+链状态挂到看山脚下（仅桌面双栏）
     }
 
-    // ── 2026-12-14 vision-float：识图进度小浮条（桌面双栏，挂在照片上看山脚下）──────────────
-    // 只在「桌面双栏」（与 explore.css 双栏段同一断点 min-width:900px & min-height:560px）且
-    // 正文卡处于等待期（bodyWait(true)）时启用。启用时把 p.reply-meta（#reply-label /
-    // #loading-bar / #stop 三个原节点整体搬进 #vision-float，事件监听随节点保留）；链状态不搬
-    // ol#chain（并行线在原位改收拢来源行），浮条里用 #vision-float-chain 镜像当前链节点文字。
-    // 正文显形（bodyWait(false)）时把 p.reply-meta 原样放回 #guide-text；#chain 始终留在 .sheet-bottom。
+    // ── 2026-12-15 来源鉴权工作台（原 vision-float 升级）────────────────────
+    // 等待期把 p.reply-meta 搬进工作台顶部（进度条 / 停止按钮仍用原节点）；
+    // 四列卡片按 SSE 真实阶段更新：收集 → 识别 → 知乎检索 → 来源核验。
+    // 桌面为横向 Sankey 流线卡片；手机端由 CSS 直接铺成窗口。
     let vfActive = false;
     let vfWanted = false;
     let vfTimer = 0;
@@ -1064,6 +1062,283 @@
     let vfLink = null;
     let vfLinkLine = null;
     let vfLinkDot = null;
+    let vfTitle = null;
+    let vfStatus = null;
+    let vfMd5 = null;
+    let vfMetaSlot = null;
+    let vfCards = {collect: [], recognize: [], search: [], verify: []};
+    let vfStageState = {collect: "done", recognize: "pending", search: "pending", verify: "pending"};
+    let vfSearchCount = 0;
+    let vfLastMd5 = "";
+
+    const VF_STAGE_LABELS = {
+      collect: "收集",
+      recognize: "识别",
+      search: "知乎检索",
+      verify: "来源核验"
+    };
+
+    function vfSetStatus(text, state) {
+      if (vfStatus) {
+        vfStatus.textContent = text;
+        vfStatus.setAttribute?.("data-state", state || "running");
+      }
+    }
+
+    function vfSetTitle(text) {
+      if (vfTitle && text) vfTitle.textContent = text;
+    }
+
+    function vfNormalizeCards(stage) {
+      const list = Array.isArray(vfCards[stage]) ? vfCards[stage] : [];
+      if (!list.length) {
+        const placeholders = {
+          collect: [{title: "当前画面", meta: "已锁定取景画面", state: "done"}],
+          recognize: [{title: "等待识图", meta: "图片进入队列后开始辨认", state: "pending"}],
+          search: [{title: "等待检索", meta: "将用认出结果查找知乎内容", state: "pending"}],
+          verify: [{title: "等待核验", meta: "命中原文后生成来源校验码", state: "pending"}]
+        };
+        vfCards[stage] = placeholders[stage];
+      }
+      // 每列只保留最近 4 张，避免连续多轮检索把窗口无限撑高。
+      if (vfCards[stage].length > 4) vfCards[stage] = vfCards[stage].slice(-4);
+      return vfCards[stage];
+    }
+
+    function vfRenderStage(stage) {
+      const box = el("vf-col-" + stage);
+      if (!box) return;
+      const cards = vfNormalizeCards(stage);
+      if (typeof box.replaceChildren === "function") box.replaceChildren();
+      else if (Array.isArray(box.children)) box.children.length = 0;
+      for (const item of cards) {
+        const card = document.createElement("div");
+        card.className = "vf-card";
+        card.setAttribute("data-state", item.state || "pending");
+        const title = document.createElement("span");
+        title.className = "vf-card-title";
+        title.textContent = item.title || "";
+        const meta = document.createElement("span");
+        meta.className = "vf-card-meta";
+        meta.textContent = item.meta || "";
+        card.append(title, meta);
+        box.append(card);
+      }
+      let section = box.parentNode || null;
+      if (!section || !section.classList?.contains?.("vf-col")) {
+        try { section = vfBar?.querySelector?.(`[data-vf-stage="${stage}"]`) || section; } catch {}
+      }
+      if (section?.setAttribute) section.setAttribute("data-state", vfStageState[stage] || "pending");
+    }
+
+    function vfRenderStageSections() {
+      for (const stage of Object.keys(vfCards)) {
+        const col = el("vf-col-" + stage);
+        let section = null;
+        try { section = col?.closest?.(".vf-col") || col?.parentNode; } catch {}
+        if (section?.setAttribute) section.setAttribute("data-state", vfStageState[stage] || "pending");
+        vfRenderStage(stage);
+      }
+      vfRefreshBands();
+    }
+
+    function vfRefreshBands() {
+      if (!vfBar || typeof vfBar.querySelectorAll !== "function") return;
+      let bands = [];
+      try { bands = Array.from(vfBar.querySelectorAll(".vf-band")); } catch { bands = []; }
+      if (!bands.length) return;
+      // a/b: 收集→识别；c/d: 识别→检索；e/f: 检索→核验
+      const reached = [
+        vfStageState.recognize !== "pending",
+        vfStageState.search !== "pending",
+        vfStageState.verify !== "pending"
+      ];
+      bands.forEach((band, index) => {
+        const pair = Math.floor(index / 2);
+        const on = !!reached[pair];
+        band.classList?.toggle?.("is-on", on);
+      });
+    }
+
+    function vfRenderAll() {
+      if (!vfActive) return;
+      vfSetStatus(
+        vfStatus?.textContent || "核验中",
+        vfStatus?.getAttribute?.("data-state") || "running"
+      );
+      vfRenderStageSections();
+      vfSyncChain();
+    }
+
+    function vfCardStateDone(stage, exceptLast = false) {
+      const list = vfCards[stage] || [];
+      const end = exceptLast ? Math.max(0, list.length - 1) : list.length;
+      for (let i = 0; i < end; i += 1) {
+        if (list[i].state === "running" || list[i].state === "pending") list[i].state = "done";
+      }
+    }
+
+    function vfAddCard(stage, card) {
+      if (!Array.isArray(vfCards[stage])) vfCards[stage] = [];
+      // 同一列里还有占位 / 运行中卡片时，先把旧的运行态收成 done。
+      vfCardStateDone(stage);
+      if (!vfCards[stage].length && stage !== "collect") vfCards[stage] = [];
+      vfCards[stage].push(card);
+      if (vfCards[stage].length > 4) vfCards[stage] = vfCards[stage].slice(-4);
+      if (vfActive) {
+        vfRenderStage(stage);
+        vfRefreshBands();
+      }
+    }
+
+    function vfReplaceStage(stage, cards, state) {
+      vfCards[stage] = Array.isArray(cards) ? cards : [];
+      if (state) vfStageState[stage] = state;
+      if (vfActive) {
+        vfRenderStage(stage);
+        vfRefreshBands();
+      }
+    }
+
+    function vfBeginRun(fileLabel, position) {
+      vfSearchCount = 0;
+      vfLastMd5 = "";
+      const label = String(fileLabel || "当前画面").trim() || "当前画面";
+      const px = position && Number.isFinite(Number(position.x)) ? Math.round(Number(position.x) * 100) : 50;
+      const py = position && Number.isFinite(Number(position.y)) ? Math.round(Number(position.y) * 100) : 50;
+      vfCards = {
+        collect: [
+          {title: "当前画面", meta: label, state: "done"},
+          {title: "点击位置", meta: `画面坐标 ${px}% · ${py}%`, state: "done"}
+        ],
+        recognize: [{title: "等待识图", meta: "正在准备辨认你指的这一处", state: "running"}],
+        search: [{title: "等待检索", meta: "将用认出结果查找知乎内容", state: "pending"}],
+        verify: [{title: "等待核验", meta: "命中原文后生成来源校验码", state: "pending"}]
+      };
+      vfStageState = {collect: "done", recognize: "running", search: "pending", verify: "pending"};
+      if (vfMd5) { vfMd5.hidden = true; vfMd5.textContent = ""; }
+      vfSetTitle("收集画面线索，逐层核验知乎来源");
+      vfSetStatus("核验中", "running");
+      if (vfActive) vfRenderAll();
+    }
+
+    function vfProgress(event, data) {
+      if (!event) return;
+      if (event === "stage" && data.stage === "vision_queue") {
+        vfReplaceStage("recognize", [{title: "排队中", meta: "图片正在等待识别队列", state: "running"}], "running");
+        vfStageState.collect = "done";
+        vfSetTitle("图片已进入识别队列");
+        return;
+      }
+      if (event === "stage" && data.stage === "vision") {
+        vfStageState.collect = "done";
+        vfReplaceStage("recognize", [{title: "正在看图", meta: "辨认你指的位置与局部细节", state: "running"}], "running");
+        vfSetTitle("正在辨认画面中的细节");
+        return;
+      }
+      if (event === "recognized") {
+        const detail = String(data.detail || currentLabel || "这个细节").trim();
+        vfCardStateDone("recognize");
+        vfCards.recognize.push({title: "认出细节", meta: detail, state: "done"});
+        vfStageState.recognize = "done";
+        vfStageState.search = "running";
+        vfCards.search = [{title: "生成检索词", meta: "正在把画面线索转成知乎问题", state: "running"}];
+        vfSetTitle(`已认出「${detail}」，开始检索知乎`);
+        if (vfActive) { vfRenderStage("recognize"); vfRenderStage("search"); vfRefreshBands(); }
+        return;
+      }
+      if (event === "searching") {
+        vfSearchCount += 1;
+        vfCardStateDone("search");
+        vfCards.search.push({
+          title: "检索 " + chainMark(vfSearchCount),
+          meta: String(data.query || "").trim() || "按已认出的线索搜索知乎",
+          state: "running"
+        });
+        vfStageState.search = "running";
+        vfSetTitle(`正在检索知乎${data.query ? "：" + data.query : ""}`);
+        if (vfActive) { vfRenderStage("search"); vfRefreshBands(); }
+        return;
+      }
+      if (event === "matched") {
+        vfCardStateDone("search");
+        vfStageState.search = "done";
+        vfStageState.verify = "running";
+        const who = [data.title, data.author].filter(Boolean).join(" · ") || "找到匹配的知乎内容";
+        vfCards.verify = [
+          {title: "找到原文", meta: who, state: "done"},
+          {title: "核对来源", meta: "正在校验原文链接与内容指纹", state: "running"}
+        ];
+        vfSetTitle(`已找到知乎原文：${data.title || "匹配内容"}`);
+        if (vfActive) { vfRenderStage("search"); vfRenderStage("verify"); vfRefreshBands(); }
+        return;
+      }
+      if (event === "fallback") {
+        vfCardStateDone("search");
+        vfStageState.search = "done";
+        vfStageState.verify = "warn";
+        vfCards.verify = [{title: "知乎暂未收录", meta: "改由小百科补充，并保留来源边界说明", state: "warn"}];
+        vfSetTitle("知乎暂无直接出处，先用小百科补充");
+        vfSetStatus("小百科补充", "warn");
+        if (vfActive) { vfRenderStage("search"); vfRenderStage("verify"); vfRefreshBands(); }
+      }
+    }
+
+    function vfSourceMd5(data) {
+      if (!data || typeof data !== "object") return "";
+      const source = data.source && typeof data.source === "object" ? data.source : {};
+      const direct = [
+        data.source_md5, data.sourceMd5, data.md5, data.trace_md5, data.fingerprint,
+        data.source_fingerprint, source.md5, source.source_md5, source.fingerprint
+      ].find(value => typeof value === "string" && value.trim());
+      return direct ? direct.trim() : "";
+    }
+
+    function vfComplete(data) {
+      const status = data?.status || "";
+      const md5 = vfSourceMd5(data);
+      if (md5) {
+        vfLastMd5 = md5;
+        if (vfMd5) {
+          vfMd5.textContent = "来源 MD5 · " + md5;
+          vfMd5.hidden = false;
+        }
+      }
+      if (status === "ok") {
+        vfCardStateDone("verify");
+        if (!vfCards.verify.length) vfCards.verify = [];
+        const authorTitle = Array.isArray(data.perspectives) && data.perspectives.find(item => item && item.active)
+          ? [data.perspectives.find(item => item.active).author, data.perspectives.find(item => item.active).title].filter(Boolean).join(" · ")
+          : "";
+        vfCards.verify.push({
+          title: "来源核验通过",
+          meta: [md5 ? "MD5 " + md5 : "已校验知乎原文", authorTitle].filter(Boolean).join(" · "),
+          state: "done"
+        });
+        vfStageState = {collect: "done", recognize: "done", search: "done", verify: "done"};
+        vfSetTitle("来源核验完成");
+        vfSetStatus("核验完成", "done");
+      } else if (status === "no_match") {
+        vfStageState.verify = "warn";
+        vfCards.verify = [{title: "暂无合适出处", meta: md5 ? "MD5 " + md5 : "未命中可溯源的知乎原文", state: "warn"}];
+        vfSetTitle("没有找到合适的知乎出处");
+        vfSetStatus("未命中", "warn");
+      } else if (status === "unclear") {
+        vfStageState.verify = "warn";
+        vfCards.verify = [{title: "需要再指近一点", meta: data.detail || "画面线索不足，尚不能核验来源", state: "warn"}];
+        vfSetTitle("画面线索不足，暂时无法核验");
+        vfSetStatus("需要补充", "warn");
+      } else if (status === "unavailable") {
+        vfStageState.verify = "warn";
+        vfCards.verify = [{title: "检索暂不可用", meta: "服务暂时不可用，未生成来源校验码", state: "warn"}];
+        vfSetTitle("检索暂时不可用");
+        vfSetStatus("暂不可用", "error");
+      }
+      if (vfActive) {
+        vfRenderStage("verify");
+        vfRenderStageSections();
+      }
+    }
 
     // 镜像 #chain 里最新一拍（li.chain-node）的「标签 · 内容」；收拢行 li.chain-sum 不镜像。
     function vfSyncChain() {
@@ -1082,6 +1357,7 @@
         text = [l, v].filter(Boolean).join(" · ");
         if (!text && last.textContent) text = last.textContent.replace(/\s+/g, " ").trim();
       }
+      if (!text && vfLastMd5) text = "来源 MD5 · " + vfLastMd5;
       if (text) {
         vfMirror.textContent = text;
         vfMirror.hidden = false;
@@ -1092,63 +1368,35 @@
       if (vfActive) vfPosition();
     }
 
-    // 把进度贴片固定在点击点旁：只按点击坐标摆一次，不再跟随看山。
-    // 桌面和手机共用同一算法；优先放左右侧，空间不足再放上下方，并夹在照片边界内。
+    // 大工作台用 CSS 固定居中 / 手机铺满；只有点击点落在窗口外时才补一条细连接线。
     function vfPosition() {
       if (!vfActive || !vfBar || vfBar.hidden || !point) return;
       const anchor = pointToClient(point);
       const area = actualArea();
       if (!anchor || !area) return;
-      const areaRight = area.left + area.width;
-      const areaBottom = area.top + area.height;
-      const vw = window.innerWidth || document.documentElement?.clientWidth || areaRight;
-      const vh = window.innerHeight || document.documentElement?.clientHeight || areaBottom;
-      const margin = 10;
-      const bounds = {
-        left: Math.max(margin, area.left),
-        top: Math.max(margin, area.top),
-        right: Math.min(vw - margin, areaRight),
-        bottom: Math.min(vh - margin, areaBottom)
-      };
-      const spanW = Math.max(160, bounds.right - bounds.left);
-      const wantW = Math.min(300, Math.max(210, spanW - 16));
-      vfBar.style.width = Math.round(wantW) + "px";
-      const bw = vfBar.offsetWidth || wantW;
-      const bh = vfBar.offsetHeight || 66;
-      const gap = 24;
-      const raw = [
-        { left: anchor.x + gap, top: anchor.y - bh / 2 },
-        { left: anchor.x - gap - bw, top: anchor.y - bh / 2 },
-        { left: anchor.x - bw / 2, top: anchor.y + gap },
-        { left: anchor.x - bw / 2, top: anchor.y - gap - bh }
-      ];
-      const overflow = c =>
-        Math.max(0, bounds.left - c.left) + Math.max(0, c.left + bw - bounds.right) +
-        Math.max(0, bounds.top - c.top) + Math.max(0, c.top + bh - bounds.bottom);
-      let chosen = raw[0];
-      let best = Infinity;
-      for (const candidate of raw) {
-        const score = overflow(candidate);
-        if (score < best) { best = score; chosen = candidate; }
-        if (score === 0) break;
+      const rect = typeof vfBar.getBoundingClientRect === "function" ? vfBar.getBoundingClientRect() : null;
+      if (!rect || !(rect.width > 0 && rect.height > 0)) {
+        if (vfLink) vfLink.hidden = true;
+        return;
       }
-      const left = Math.max(bounds.left, Math.min(bounds.right - bw, chosen.left));
-      const top = Math.max(bounds.top, Math.min(bounds.bottom - bh, chosen.top));
-      vfBar.style.left = Math.round(left) + "px";
-      vfBar.style.top = Math.round(top) + "px";
-      vfBar.style.transform = "none";
-      // 连接线从贴片最近边出发，直连点击坐标。
-      const ccx = left + bw / 2;
-      const ccy = top + bh / 2;
+      const vw = window.innerWidth || 0;
+      const inside = anchor.x >= rect.left && anchor.x <= rect.right && anchor.y >= rect.top && anchor.y <= rect.bottom;
+      if (inside || vw < 900) {
+        if (vfLink) vfLink.hidden = true;
+        return;
+      }
+      // 从窗口最近边出发，连到点击坐标。
+      const ccx = rect.left + rect.width / 2;
+      const ccy = rect.top + rect.height / 2;
       const dx = anchor.x - ccx;
       const dy = anchor.y - ccy;
       let sx = ccx, sy = ccy;
-      if (Math.abs(dx) / Math.max(1, bw / 2) >= Math.abs(dy) / Math.max(1, bh / 2)) {
-        sx = dx >= 0 ? left + bw : left;
+      if (Math.abs(dx) / Math.max(1, rect.width / 2) >= Math.abs(dy) / Math.max(1, rect.height / 2)) {
+        sx = dx >= 0 ? rect.right : rect.left;
         sy = ccy;
       } else {
         sx = ccx;
-        sy = dy >= 0 ? top + bh : top;
+        sy = dy >= 0 ? rect.bottom : rect.top;
       }
       if (vfLinkLine) vfLinkLine.setAttribute("d", `M${sx.toFixed(1)} ${sy.toFixed(1)} L${anchor.x.toFixed(1)} ${anchor.y.toFixed(1)}`);
       if (vfLinkDot) {
@@ -1168,25 +1416,30 @@
       vfActive = true;
       vfBar = bar;
       vfMirror = el("vision-float-chain");
+      vfTitle = el("vf-title");
+      vfStatus = el("vf-status");
+      vfMd5 = el("vf-md5");
+      vfMetaSlot = el("vf-meta-slot");
       vfLink = el("vision-float-link");
       vfLinkLine = el("vision-float-link-line");
       vfLinkDot = el("vision-float-link-dot");
       vfMeta = meta;
       vfMetaParent = meta.parentNode;
       vfMetaNext = meta.nextSibling;
-      // 进度行放在链状态镜像之上（与原卡片顺序一致：先「正在识图 + 进度条 + 停止」，再链状态行）
-      if (bar.firstChild) bar.insertBefore(meta, bar.firstChild);
-      else bar.appendChild(meta);            // 原节点整体搬家：id/class/事件/进度更新全部保留
+      // 进度行进入工作台自己的槽位，不再覆盖标题。
+      if (vfMetaSlot && typeof vfMetaSlot.appendChild === "function") vfMetaSlot.appendChild(meta);
+      else if (bar.firstChild) bar.insertBefore(meta, bar.firstChild);
+      else bar.appendChild(meta);
       if (call && call.setAttribute) call.setAttribute("data-vision-float", "true");
       bar.hidden = false;
       if (bar.setAttribute) bar.setAttribute("data-active", "true");
-      vfSyncChain();
+      vfRenderAll();
       vfPosition();
       later(() => { if (vfActive) vfPosition(); }, 0);
       later(() => { if (vfActive) vfPosition(); }, 180);
       if (typeof setInterval === "function") {
         if (vfTimer) clearInterval(vfTimer);
-        vfTimer = setInterval(vfSyncChain, 200);
+        vfTimer = setInterval(vfSyncChain, 220);
       }
     }
 
@@ -1214,6 +1467,7 @@
       if (vfLink) vfLink.hidden = true;
       if (vfLinkLine) vfLinkLine.removeAttribute?.("d");
       vfMeta = null; vfMetaParent = null; vfMetaNext = null; vfMirror = null; vfBar = null;
+      vfTitle = null; vfStatus = null; vfMd5 = null; vfMetaSlot = null;
       vfLink = null; vfLinkLine = null; vfLinkDot = null;
     }
 
@@ -1223,7 +1477,7 @@
       if (vfWanted) vfMount();
       else vfUnmount();
     }
-    // 视口变化时只重新对齐到同一个点击坐标，不做跟随看山的逐帧移动。
+    // 视口变化时只重新对齐连接线，不做跟随看山的逐帧移动。
     if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
       window.addEventListener("resize", () => { if (vfActive) vfPosition(); });
       window.addEventListener("orientationchange", () => { if (vfActive) vfPosition(); });
@@ -1496,7 +1750,8 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     }
 
     function revealBody() {
-      if (chainPending()) { chainOnDone = () => bodyWait(false); return; }
+      // 2026-12-15：主内容框与正文不再排队等证据链逐拍收拢。
+      // 答案一到就立刻显形；证据链仍在卡片底部按真实进度继续播放。
       bodyWait(false);
     }
 
@@ -1513,7 +1768,8 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       return null;
     }
 
-    // 答案到手：补上缺的那几拍（缓存命中 = 没有检索也没有 matched），然后封口等收拢
+    // 答案到手：补上缺的那几拍（缓存命中 = 没有检索也没有 matched），然后封口；
+    // 链继续播完并收拢，但正文此时已经独立显形，不再被链条阻塞。
     function chainSeal(data) {
       if (chainSealed) return;
       if (data && data.status === "ok") {
@@ -2553,7 +2809,13 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       if (!sideBySide) {
         // 20:9 手机相机主界面：工具钮固定在取景画面右下角；有紧凑识物卡时贴卡顶沿上方，收起聊天框时贴画面底部，与「对话」呼出钮平齐
         const dockVisible = !!(dockEl && typeof dockEl.getClientRects === "function" && dockEl.getClientRects().length);
-        left = Math.max(8, stageBox.width - 108);
+        let visibleCount = 2;
+        try {
+          const count = tools.querySelectorAll ? tools.querySelectorAll("button:not([hidden])").length : 0;
+          if (count > 0) visibleCount = count;
+        } catch {}
+        const toolsWidth = visibleCount * 44 + Math.max(0, visibleCount - 1) * 8;
+        left = Math.max(8, stageBox.width - toolsWidth - 12);
         if (islandBox && islandBox.height > 20 && islandBox.top > stageBox.top + 60) {
           top = islandBox.top - stageBox.top - 54;
         } else if (dockVisible) {
@@ -2565,7 +2827,8 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         if (dockEl && typeof dockEl.getClientRects === "function" && dockEl.getClientRects().length) {
           const d = dockEl.getBoundingClientRect();
           const toolsLeft = stageBox.left + left;
-          const overlaps = d.right > toolsLeft && d.left < toolsLeft + 110;   // 底栏真的压在这两个按钮上面
+          const toolsRight = toolsLeft + (tools.offsetWidth || 144);
+          const overlaps = d.right > toolsLeft && d.left < toolsRight;   // 底栏真的压在这些按钮上面
           if (d.height > 0 && overlaps && (!hasFrame || box.bottom > d.top)) {
             top = Math.min(top, d.top - stageBox.top - 52);
           }
@@ -3984,7 +4247,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
 
     // 冻结期间在提示里补一句怎么回到镜头。
     function idleHint(base) {
-      return frozen && frameFromCamera && stream ? base + " · 点底部「实时」继续拍" : base;
+      return frozen && frameFromCamera && stream ? base + " · 点画面下方「实时」继续拍" : base;
     }
 
     // 显式回到实时画面：只有这个入口会恢复镜头，收起讲述不再偷偷恢复。
@@ -4390,6 +4653,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       } else return;
       const node = chainFromEvent(event, data);
       if (node) chainPush(node);
+      vfProgress(event, data);
       el("guide-status").textContent = el("stage-hint").textContent;
     }
 
@@ -4671,6 +4935,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       }
       showNote(...labels[data.status], displayBody);
       responseText = displayBody;
+      vfComplete(data);
       chainSeal(data);            // 答案到手：补上缺拍（命中记忆 / 读原文），封口等收拢
       const guideNudge = el("guide-nudge");
       guideNudge.textContent = responseGuide;
@@ -4846,6 +5111,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       invalidatePoint();
       clearEvidence();
       point = position;
+      vfBeginRun(currentFile?.name || (frameFromCamera ? "摄像头 · 当前帧" : "当前图片"), position);
       keyboardPoint = null;
       call.setAttribute("data-explored", "true");
       heroSeen = true;
@@ -5854,7 +6120,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       const hint = document.createElement("div");
       hint.className = "perspective-first-hint";
       hint.setAttribute("role", "note");
-      hint.textContent = "点左侧头像或上下箭头，换一位答主";
+      hint.textContent = "点头像或左右箭头，换一位答主";
       box.append(hint);
       cancelLater(perspectiveHintTimer);
       perspectiveHintTimer = later(dismissPerspectiveHint, 5200);
@@ -5962,8 +6228,8 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       button.setAttribute("aria-label", direction < 0 ? "上一个观点" : "下一个观点");
       button.title = direction < 0 ? "上一个观点" : "下一个观点";
       button.innerHTML = direction < 0
-        ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg>'
-        : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 10 6 6 6-6"/></svg>';
+        ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>'
+        : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg>';
       button.addEventListener("click", () => cyclePerspective(direction));
       return button;
     }

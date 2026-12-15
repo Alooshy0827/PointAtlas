@@ -16,18 +16,58 @@ export const TUTORIALS = {
       selectors: [],
       kind: 'info',
       title: '我是刘看山！',
-      text: '看到什么，指给我看，我讲给你听。',
+      text: '看到什么，指给我看，我讲给你听。第一次用，我会把每个按钮都指给你看。',
       button: '开始',
+      play: 'wave'
+    },
+    {
+      id: 'child-tabs',
+      page: 'explore',
+      selectors: ['.switcher'],
+      kind: 'info',
+      title: '左上角是三个页面',
+      text: '气泡图标是「探索」，本子图标是「手记」，指南针图标是「藏宝图」。屏幕窄时只显示图标，记住形状就好。',
+      button: '知道了',
+      play: 'point'
+    },
+    {
+      id: 'child-mode',
+      page: 'explore',
+      selectors: ['.topbar-mode'],
+      kind: 'info',
+      title: '右上角是儿童 / 家长模式',
+      text: '现在右上角是「儿童」或看山头像。要看知乎原链接、使用家长搜索等，需要请家长点它并完成家长确认。',
+      button: '继续',
+      play: 'point'
+    },
+    {
+      id: 'child-replay',
+      page: 'explore',
+      selectors: ['.topbar-replay'],
+      kind: 'info',
+      title: '这个小箭头是「重看教程」',
+      text: '如果忘记了某个图标，点这里就能重新跟我走一遍。空间不够时，它只留下回转箭头图标。',
+      button: '明白了',
       play: 'wave'
     },
     {
       id: 'child-camera',
       page: 'explore',
-      selectors: ['#surface', '#empty', '#btn-album'],
+      selectors: ['#surface', '#empty', '#stage-tools'],
       kind: 'info',
       title: '把镜头对准好玩的东西',
-      text: '没有摄像头也没关系，点相册选一张图也行。',
+      text: '镜头里的画面会显示在右边。没有摄像头也没关系，画面下方的相片图标可以从相册选一张图，相机图标可以反转镜头。',
       button: '好',
+      play: 'point'
+    },
+    {
+      id: 'child-tools',
+      page: 'explore',
+      selectors: ['#stage-tools'],
+      kind: 'info',
+      title: '画面下方的小工具',
+      text: '相片图标是「从相册选图」，相机图标是「反转镜头」；拍下照片后还会出现回转箭头，点它回到实时画面。顶栏与画面里的按钮空间不够时，都会自动收成纯图标。',
+      button: '下一步',
       play: 'point'
     },
     {
@@ -45,19 +85,29 @@ export const TUTORIALS = {
       page: 'explore',
       selectors: ['#island'],
       kind: 'info',
-      title: '我在讲，你随时问',
-      text: '我讲的时候，点下面的字就能接着问我。',
+      title: '正文卡会立刻出现',
+      text: '点选后不用等整条查询顺序跑完，主内容框会先弹出来；「观点 1 / 3」旁的左右圆钮可以切换不同答主。',
       button: '我在听',
       play: 'wave'
     },
     {
       id: 'child-voice',
       page: 'explore',
-      selectors: ['#mic', '#radar-btn', '#dock'],
+      selectors: ['#voice-dock', '#dock', '#mic'],
       kind: 'info',
-      title: '还可以开口问',
-      text: '按住麦克风说话，或者点「找宝藏点」，我帮你把整张图扫一遍。',
+      title: '还可以开口或打字问',
+      text: '按住蓝色麦克风说话。若当前不能输入文字，输入框右边的向上箭头会收起，避免点错；能用键盘时才会出现。',
       button: '知道了',
+      play: 'point'
+    },
+    {
+      id: 'child-more',
+      page: 'explore',
+      selectors: ['.dock-above', '#island'],
+      kind: 'info',
+      title: '下面这一排是快捷问题',
+      text: '点问题胶囊可以接着追问；「找宝藏点」的雷达图标会一次扫出画面里多个值得看的地方。',
+      button: '继续',
       play: 'point'
     },
     {
@@ -66,7 +116,7 @@ export const TUTORIALS = {
       selectors: [],
       kind: 'info',
       title: '你完成第一次探索啦！',
-      text: '每次探索都会自动收进手记，点顶栏的「手记」就能回看。',
+      text: '每次探索都会自动收进手记，点左上角本子图标就能回看；如果按钮变成纯图标，长按或悬停会显示名字。',
       button: '继续探索',
       play: 'happy'
     }
@@ -90,7 +140,17 @@ export const TUTORIALS = {
       selectors: ['.switcher'],
       kind: 'info',
       title: '三个页面',
-      text: '探索是主界面；手记自动收录每次发现；藏宝图是出门寻宝的路线。',
+      text: '探索（气泡图标）是主界面；手记（本子图标）自动收录每次发现；藏宝图（指南针图标）是出门寻宝的路线。窄屏会自动只显示图标。',
+      button: '下一步',
+      play: 'point'
+    },
+    {
+      id: 'parent-search',
+      page: 'explore',
+      selectors: ['.topbar-search', '.topbar-search-mobile-toggle'],
+      kind: 'info',
+      title: '家长专属知乎搜索',
+      text: '家长模式顶栏中间会出现知乎搜索框；手机窄屏先显示放大镜图标，点开后原位展开输入框，再点放大镜即可搜索知乎。',
       button: '下一步',
       play: 'point'
     },
@@ -100,7 +160,7 @@ export const TUTORIALS = {
       selectors: ['.topbar-mode'],
       kind: 'info',
       title: '儿童 / 家长模式',
-      text: '默认是儿童模式：外链、发问、分享、清空都收起来了。切到家长模式要长按三秒再答一道加法。',
+      text: '默认是儿童模式：点知乎外链会提醒先切到家长模式，发问、分享、清空都收起来了。切到家长模式要长按三秒再答一道加法。',
       button: '下一步',
       play: 'point'
     },
@@ -113,6 +173,16 @@ export const TUTORIALS = {
       text: '声音、讲解风格、提问频次都在这里；数据只存在这台设备上，可以随时重看教程。',
       button: '下一步',
       play: 'wave'
+    },
+    {
+      id: 'parent-explore',
+      page: 'explore',
+      selectors: ['#stage-tools', '#dock'],
+      kind: 'info',
+      title: '相机与提问按钮',
+      text: '画面下端有选图、反转镜头与回到实时三个图标；点选物体后主内容框会立即出现，收集、识别、知乎检索与来源核验会显示在更大的工作台里。观点切换位于正文标题「观点 1 / 3」旁边。',
+      button: '下一步',
+      play: 'point'
     },
     {
       id: 'parent-map',

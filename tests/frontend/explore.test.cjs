@@ -1581,7 +1581,7 @@ test("方案 A：支持语音时默认收起打字框，点击键盘按钮或改
   assert.equal(get("question-form")["data-collapsed"], "true");
 });
 
-// ── 来源证据链：每一拍至少 1 秒、检索多轮都画、缓存缺拍写「命中记忆」、链收拢后正文才显形 ──
+// ── 来源证据链：每一拍至少 1 秒、检索多轮都画、缓存缺拍写「命中记忆」、正文不等链条收拢 ──
 function fakeClock() {
   let now = 1000000;
   let seq = 0;
@@ -1609,7 +1609,7 @@ const chainNodes = get => get("chain").children
   .filter(li => li.className === "chain-node")
   .map(li => ({kind: li["data-kind"], old: li["data-old"], label: li.children[1].children[0].textContent, value: li.children[1].children[1].textContent}));
 
-test("证据链按真实进度逐拍出现，每拍至少 1 秒，收拢成一行后正文才显形", async () => {
+test("证据链按真实进度逐拍出现，每拍至少 1 秒；主内容框与正文不等链条收拢", async () => {
   const clock = fakeClock();
   const {calls, stream} = controlledStreams();
   const {get, clickPoint} = await openDemo({stream, globals: clock.globals});
@@ -1643,10 +1643,10 @@ test("证据链按真实进度逐拍出现，每拍至少 1 秒，收拢成一�
   assert.match(get("chain-more").textContent, /收起/);
   get("chain-more").fire("click");
   assert.equal(get("chain")["data-open"], "false");
-  assert.equal(get("sheet-card")["data-body"], "wait");  // 链没收拢，正文不露面
+  assert.equal(get("sheet-card")["data-body"], "wait");  // 识别中：等待态，但主内容框仍由 CSS 保持可见
   call.emit("result", {...call.body, ...finding("胡须")});
   await flush();
-  assert.equal(get("sheet-card")["data-body"], "wait");
+  assert.equal(get("sheet-card")["data-body"], "in");    // 答案一到立刻显形，不等链逐拍收拢
   clock.advance(1000);
   await flush();
   const last = get("chain").children.at(-1);
@@ -1658,9 +1658,9 @@ test("证据链按真实进度逐拍出现，每拍至少 1 秒，收拢成一�
   assert.match(sumText, /^来源 · 检索 2 次 → 知乎 · 亲历故事$/);
   assert.match(creditText, /^知乎原文 · 作者甲$/);
   assert.equal(get("chain")["data-state"], "done");
-  clock.advance(400);                                        // 收拢动画走完，正文才显形
+  clock.advance(400);                                        // 收拢动画走完
   await flush();
-  assert.equal(get("sheet-card")["data-body"], "in");    // 收拢完，正文才显形
+  assert.equal(get("sheet-card")["data-body"], "in");    // 正文保持显形
 });
 
 test("缓存命中缺拍时，证据链老实写「命中记忆」，不假装检索过", async () => {

@@ -101,6 +101,10 @@
       <button type="button" class="icon-btn" id="btn-flip" aria-label="反转镜头" title="反转镜头">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 8.2h3.3l1.5-2.1h7.4l1.5 2.1h3.3v10.3h-17z"/><path d="M9.4 12.6a2.7 2.7 0 0 1 4.9-1.5"/><path d="M14.6 13.4a2.7 2.7 0 0 1-4.9 1.5"/><path d="M14.5 9.3v2.1h-2.1"/><path d="M9.5 16.7v-2.1h2.1"/></svg>
       </button>
+      <!-- 回到实时 / 重新取景：放在相机画面下端，不再挤在左栏输入条里。 -->
+      <button type="button" class="icon-btn live stage-resume" id="resume-live" hidden aria-label="回到实时" title="回到实时画面继续拍">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M19.5 4.5v4.2h-4.2"/></svg>
+      </button>
     </div>
     <p class="drag-indicator" id="drag-indicator" hidden>松开手，换成这张图</p>
   </main>
@@ -158,7 +162,44 @@
     <path class="vision-float-link-line" id="vision-float-link-line"></path>
     <circle class="vision-float-link-dot" id="vision-float-link-dot" r="6"></circle>
   </svg>
-  <div class="vision-float" id="vision-float" hidden role="group" aria-label="识图进度">
+  <!-- 来源鉴权工作台：把收集 → 识别 → 知乎检索 → 原文核验画成流线卡片，
+       桌面端放大显示，手机端直接作为窗口展示。原 reply-meta 节点由脚本搬进 #vf-meta-slot。 -->
+  <div class="vision-float" id="vision-float" hidden role="region" aria-label="来源鉴权与识别流程">
+    <header class="vf-head">
+      <div class="vf-head-copy">
+        <span class="vf-kicker"><i>鉴</i> 来源鉴权</span>
+        <strong class="vf-title" id="vf-title">收集画面线索，逐层核验知乎来源</strong>
+      </div>
+      <span class="vf-status" id="vf-status" data-state="running">核验中</span>
+      <code class="vf-md5" id="vf-md5" hidden title="来源 MD5 校验码"></code>
+    </header>
+    <div class="vf-meta-slot" id="vf-meta-slot"></div>
+    <div class="vf-flow" id="vf-flow" aria-label="内容收集、识别、检索与来源核验流向">
+      <svg class="vf-flow-lines" viewBox="0 0 1000 280" preserveAspectRatio="none" aria-hidden="true">
+        <path class="vf-band is-a" d="M85 64 C225 64 225 96 365 96 L365 126 C225 126 225 92 85 92 Z"/>
+        <path class="vf-band is-b" d="M85 112 C220 112 230 154 365 154 L365 184 C230 184 220 142 85 142 Z"/>
+        <path class="vf-band is-c" d="M365 96 C510 96 505 64 635 64 L635 94 C505 94 510 124 365 126 Z"/>
+        <path class="vf-band is-d" d="M365 154 C510 154 505 188 635 188 L635 218 C505 218 510 184 365 184 Z"/>
+        <path class="vf-band is-e" d="M635 64 C770 64 775 102 915 102 L915 136 C775 136 770 94 635 94 Z"/>
+        <path class="vf-band is-f" d="M635 188 C770 188 775 150 915 150 L915 184 C775 184 770 218 635 218 Z"/>
+      </svg>
+      <section class="vf-col" data-vf-stage="collect" aria-label="收集">
+        <h4><i>1</i><span>收集</span></h4>
+        <div class="vf-col-cards" id="vf-col-collect"></div>
+      </section>
+      <section class="vf-col" data-vf-stage="recognize" aria-label="识别">
+        <h4><i>2</i><span>识别</span></h4>
+        <div class="vf-col-cards" id="vf-col-recognize"></div>
+      </section>
+      <section class="vf-col" data-vf-stage="search" aria-label="知乎检索">
+        <h4><i>3</i><span>知乎检索</span></h4>
+        <div class="vf-col-cards" id="vf-col-search"></div>
+      </section>
+      <section class="vf-col" data-vf-stage="verify" aria-label="来源核验">
+        <h4><i>4</i><span>来源核验</span></h4>
+        <div class="vf-col-cards" id="vf-col-verify"></div>
+      </section>
+    </div>
     <p class="vision-float-chain" id="vision-float-chain" aria-hidden="true" hidden></p>
   </div>
 
@@ -190,14 +231,7 @@
               <p class="guide-nudge" id="guide-nudge" hidden></p>
             </div>
           </div>
-          <!-- 知乎圆桌 · 多答主视角：标题条与三张文字卡已改为正文卡左外侧的竖排圆形头像列。
-               容器 #perspective-avatars 必须与 .sheet-card 平级（.guide 的直接子节点），这样它才能
-               绝对定位在 .guide 左侧留出的头像槽里，不被 .sheet-card / .sheet 的 overflow 裁掉。
-               每枚 button.perspective-avatar（data-id / data-active / data-pending / data-lens /
-               data-kind + span.perspective-avatar-initial）由 explore.js 按契约渲染，本页不写死答主；
-               旧 .perspectives-wrap / .perspectives-head / .perspectives-list 结构与对应 CSS 保留备查
-               （旧测试断言仍引用），只是 HTML 不再输出。 -->
-          <div id="perspective-avatars" hidden aria-label="知乎多答主视角圆桌"></div>
+          <!-- 观点切换入口现在收进标题条：放在「观点 N/N」后面，横向排列，不再占用正文左侧。 -->
           <!-- 正文 + 标题条合成同一张纸卡：标题条钉在卡顶（这一页是什么），正文在下面滚动 -->
           <div class="sheet-card">
           <!-- 卡顶：这一页的标题条（天空 / 来源 / 改名称 / 收起） -->
@@ -208,6 +242,7 @@
             <a class="nudge-kicker perspective-author-label" id="perspective-author-label" hidden
                target="_blank" rel="noopener noreferrer"></a>
             <span class="perspective-switch-meta" id="perspective-switch-meta" hidden></span>
+            <div id="perspective-avatars" hidden aria-label="知乎多答主视角圆桌"></div>
             <button type="button" class="guide-handle" id="drawer-handle" aria-expanded="false" aria-controls="sheet">
               <span class="peek-head">
                 <span class="peek" id="peek-title">你发现了什么？</span>
@@ -430,10 +465,7 @@
          点键盘圆钮后，语音长条原位收成麦克风圆钮，并把文字输入放进同一排。 -->
     <div class="dock" id="dock">
       <nav class="controls" id="controls" aria-label="画面与提问">
-      <button type="button" class="icon-btn live" id="resume-live" hidden aria-label="回到实时" title="回到实时画面继续拍">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M19.5 4.5v4.2h-4.2"/></svg>
-      </button>
-      <!-- 上传照片与反转镜头已搬到画面区左下角（.stage-tools），底栏这一排不再留它们 -->
+      <!-- 上传、反转与「回到实时」都在画面区下端；底栏只放输入与语音。 -->
       <div class="voice-dock" id="voice-dock" hidden>
         <button type="button" class="voice-hero" id="mic" aria-pressed="false" data-recording="false" data-transcribing="false"
                 title="按住说话，松开发送；轻点输入文字" hidden>

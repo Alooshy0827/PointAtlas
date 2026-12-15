@@ -8,20 +8,21 @@ const html = fs.readFileSync(path.join(root, "frontend/explore.html"), "utf8");
 const css = fs.readFileSync(path.join(root, "frontend/assets/explore.css"), "utf8");
 const js = fs.readFileSync(path.join(root, "frontend/assets/explore.js"), "utf8");
 
-test("底栏单行保留实时返回、语音/输入与发送，相册和翻转镜头迁至画面区左下角", () => {
+test("底栏单行保留语音/输入与发送，相册、翻转镜头和实时返回迁至画面区下端", () => {
   const controls = html.slice(html.indexOf('<nav class="controls"'), html.indexOf("</nav>", html.indexOf('<nav class="controls"')));
   const stageTools = html.slice(html.indexOf('id="stage-tools"'), html.indexOf("</div>", html.indexOf('id="stage-tools"')));
   const positions = [
-    controls.indexOf('id="resume-live"'),
     controls.indexOf('id="voice-dock"'),
     controls.indexOf('id="question-form"'),
     controls.indexOf('id="ask"')
   ];
   assert.ok(positions.every(pos => pos >= 0));
   assert.deepEqual([...positions].sort((a, b) => a - b), positions);
+  assert.ok(!controls.includes('id="resume-live"'), "实时返回已迁至画面区下端 #stage-tools");
   assert.ok(!controls.includes('id="btn-album"'), "相册上传已迁至画面区左下角 #stage-tools");
   assert.ok(!controls.includes('id="btn-flip"'), "翻转镜头已迁至画面区左下角 #stage-tools");
   assert.ok(stageTools.includes('id="btn-album"') && stageTools.includes('id="btn-flip"'), "#stage-tools 应并排承载相册和翻转镜头");
+  assert.ok(stageTools.includes('id="resume-live"'), "#stage-tools 应承载实时返回按钮");
   assert.ok(!controls.includes('id="typing-toggle"'), "键盘独立按钮已移除，改为轻点语音胶囊");
   assert.match(html, /placeholder="有什么想问看山吗～"/);
 });

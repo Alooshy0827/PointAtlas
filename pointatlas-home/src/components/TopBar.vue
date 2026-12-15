@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { state, openPage, treasureStats, toggleUserMode } from '../store/home.js'
 import { requestTutorial } from '../lib/onboarding.js'
 import { EXPLORE_ASSET_BASE } from '../config.js'
@@ -20,6 +20,97 @@ const modeTitle = computed(() => (isParent.value
   ? '家长模式：点一下切回儿童模式'
   : '儿童模式：点这里由家长解锁'))
 const kanshanImgUrl = EXPLORE_ASSET_BASE + 'kanshan-line-front.png'
+const barEl = ref(null)
+const searchInputEl = ref(null)
+const searchQuery = ref('')
+const searchOpen = ref(false)
+const compact = ref(false)
+let fitFrame = 0
+let barObserver = null
+
+// 顶栏实际高度会随儿童/家长模式与字号变化（儿童态按钮 48px，家长态 40px）。
+// 把实测内容高度写回 --topbar-h，探索页顶部安全距离、手记/藏宝图页起点才能始终对齐。
+function syncTopbarHeight() {
+  if (typeof window === 'undefined') return
+  const el = barEl.value
+  if (!el) return
+  const host = el.closest?.('.home')
+  if (!host?.style) return
+  const box = el.getBoundingClientRect?.()
+  const height = box && box.height > 0 ? box.height : Number(el.offsetHeight) || 0
+  const style = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(el) : null
+  const paddingTop = style ? parseFloat(style.paddingTop) || 0 : 0
+  // CSS 的 top 计算会再加一次 env(safe-area-inset-top)，这里扣掉它，避免刘海屏重复计算。
+  const safeTop = Math.max(0, paddingTop - 6)
+  const baseHeight = height - safeTop
+  if (baseHeight > 0) host.style.setProperty('--topbar-h', Math.round(baseHeight) + 'px')
+}
+
+// 顶栏带文字说明的按钮（页签、重看教程、模式）在空间不足时统一下沉为纯图标，
+// aria-label / title 仍保留含义；搜索框在窄屏另有搜索图标入口。
+function fitTopbar() {
+  if (typeof window === 'undefined') return
+  syncTopbarHeight()
+  cancelAnimationFrame(fitFrame)
+  compact.value = false
+  fitFrame = requestAnimationFrame(() => {
+    const el = barEl.value
+    if (!el) return
+    syncTopbarHeight()
+    const overflow = el.scrollWidth > el.clientWidth + 1
+    if (overflow) compact.value = true
+  })
+}
+
+function openZhihuSearch() {
+  const q = searchQuery.value.trim()
+  if (!q) {
+    searchInputEl.value?.focus?.()
+    return
+  }
+  const url = 'https://www.zhihu.com/search?type=content&q=' + encodeURIComponent(q)
+  try {
+    window.open(url, '_blank', 'noopener,noreferrer')
+  } catch {}
+  searchQuery.value = ''
+  searchOpen.value = false
+}
+
+function expandMobileSearch() {
+  searchOpen.value = true
+  nextTick(() => searchInputEl.value?.focus?.())
+}
+
+function collapseMobileSearch() {
+  searchOpen.value = false
+}
+
+watch(isParent, parent => {
+  if (!parent) searchOpen.value = false
+})
+watch(
+  [isParent, active, mapFound, hasQuest, () => state.journal.length],
+  () => nextTick(fitTopbar)
+)
+
+onMounted(() => {
+  fitTopbar()
+  window.addEventListener('resize', fitTopbar)
+  if (typeof ResizeObserver === 'function' && barEl.value) {
+    barObserver = new ResizeObserver(() => fitTopbar())
+    barObserver.observe(barEl.value)
+  }
+  if (typeof document !== 'undefined' && document.fonts?.ready?.then) {
+    document.fonts.ready.then(() => fitTopbar()).catch(() => {})
+  }
+})
+
+onBeforeUnmount(() => {
+  cancelAnimationFrame(fitFrame)
+  window.removeEventListener('resize', fitTopbar)
+  barObserver?.disconnect?.()
+  barObserver = null
+})
 
 // 儿童态右上角只留「重看教程」和模式开关：齿轮是家长入口，儿童态由样式收掉。
 // 重看的是儿童版教程，不经过设置弹窗。
@@ -29,7 +120,7 @@ function replayTutorial() {
 </script>
 
 <template>
-  <header class="topbar">
+  <header ref="barEl" class="topbar" :data-compact="compact ? 'true' : 'false'">
     <div class="switcher" role="tablist" aria-label="页面切换">
       <button
         v-for="tab in TABS"
@@ -64,6 +155,52 @@ function replayTutorial() {
         <span v-else-if="tab.id === 'map' && mapFound" class="count" :aria-label="`已点亮 ${mapFound} 处宝藏`">{{ mapFound }}</span>
       </button>
     </div>
+
+    <!-- 家长专属：知乎搜索框。儿童态不出现，窄屏先收成搜索图标，点开再展开。 -->
+    <form
+      v-if="isParent"
+      class="topbar-search"
+      role="search"
+      :data-open="searchOpen ? 'true' : 'false'"
+      @submit.prevent="openZhihuSearch"
+    >
+      <button type="submit" class="topbar-search-submit" aria-label="搜索知乎" title="搜索知乎">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="11" cy="11" r="6.4"/>
+          <path d="m16 16 4.2 4.2"/>
+        </svg>
+      </button>
+      <input
+        ref="searchInputEl"
+        v-model="searchQuery"
+        type="search"
+        name="zhihu_search"
+        aria-label="搜索知乎内容"
+        placeholder="搜一搜知乎 · 家长可用"
+        autocomplete="off"
+        enterkeyhint="search"
+      />
+      <button
+        type="button"
+        class="topbar-search-close"
+        aria-label="收起搜索"
+        title="收起搜索"
+        @click="collapseMobileSearch"
+      >×</button>
+    </form>
+    <button
+      v-if="isParent"
+      type="button"
+      class="topbar-search-mobile-toggle"
+      aria-label="打开知乎搜索"
+      title="搜索知乎"
+      @click="expandMobileSearch"
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="11" cy="11" r="6.4"/>
+        <path d="m16 16 4.2 4.2"/>
+      </svg>
+    </button>
 
     <!-- 右侧操作组：模式开关与设置三个页面都在。
          设置是全站唯一入口，打开的是 Vue 的设置弹窗；不再带 data-settings-trigger，

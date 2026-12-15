@@ -88,3 +88,17 @@
   .home[data-user-mode="child"] .topbar .topbar-replay:active,
   .home[data-user-mode="child"] .topbar .topbar-mode:active { transform: none; }
 }
+
+/* 顶栏空间不足时，儿童态的「重看教程 / 儿童」也收成纯图标；教程里会解释图标含义。 */
+.home[data-user-mode="child"] .topbar[data-compact="true"] .topbar-replay,
+.home[data-user-mode="child"] .topbar[data-compact="true"] .topbar-mode {
+  width: 48px;
+  min-width: 48px;
+  padding: 0;
+  gap: 0;
+  justify-content: center;
+}
+.home[data-user-mode="child"] .topbar[data-compact="true"] .replay-label,
+.home[data-user-mode="child"] .topbar[data-compact="true"] .mode-label {
+  display: none;
+}

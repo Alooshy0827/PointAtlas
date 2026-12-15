@@ -3110,6 +3110,9 @@
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
 }
+/* 儿童态顶栏按钮高 48px + 上下各 6px padding = 60px；先给首屏一个正确值，
+   TopBar 挂载后还会按真实渲染高度写回 --topbar-h。 */
+.home[data-user-mode="child"] { --topbar-h: 60px; }
 .home .topbar .switcher {
   flex: none; gap: 4px;
 }
@@ -3533,6 +3536,45 @@
     max-width: 1800px !important;
     grid-template-columns: minmax(286px, 326px) minmax(0, 1fr);
     gap: 20px 24px;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   2026-12-15 · 顶栏自适应：带文字的图标按钮在空间不够时降级为纯图标
+   由 TopBar.vue 用 scrollWidth 测量后写 data-compact；文字隐藏后 aria-label/title
+   仍说明用途，首次教程会逐步解释这些图标。 */
+.home .topbar[data-compact="true"] .tab-label,
+.home .topbar[data-compact="true"] .replay-label,
+.home .topbar[data-compact="true"] .mode-label {
+  display: none !important;
+}
+.home .topbar[data-compact="true"] .switcher-tab,
+.home .topbar[data-compact="true"] .topbar-replay,
+.home .topbar[data-compact="true"] .topbar-mode {
+  width: 44px;
+  min-width: 44px;
+  padding-left: 0;
+  padding-right: 0;
+  gap: 0;
+  justify-content: center;
+}
+.home .topbar[data-compact="true"] .topbar-replay {
+  width: 48px;
+  min-width: 48px;
+}
+
+/* 家长搜索框：在中等宽度先缩窄，把空间留给最右侧模式和设置。 */
+@media (min-width: 601px) and (max-width: 980px) {
+  .home .topbar .topbar-search {
+    min-width: 118px;
+    flex-basis: 220px;
+    padding-right: 4px;
+  }
+  .home .topbar .topbar-search input {
+    font-size: .78rem;
+  }
+  .home .topbar .topbar-search input::placeholder {
+    color: transparent;
   }
 }
 .jnl-cover {

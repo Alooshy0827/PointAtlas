@@ -9,17 +9,31 @@ const homeCss = fs.readFileSync(path.join(root, "pointatlas-home/src/styles/home
 const html = fs.readFileSync(path.join(root, "frontend/explore.html"), "utf8");
 const exploreJs = fs.readFileSync(path.join(root, "frontend/assets/explore.js"), "utf8");
 
-test("桌面顶栏只保留图标+短文字页面入口与设置", () => {
+test("顶栏保留图标+短文字页面入口与设置，家长模式显示知乎搜索框", () => {
   assert.match(topbar, /<span class="tab-label">\{\{ tab\.name \}\}<\/span>/);
   assert.match(topbar, /class="topbar-settings"/);
-  assert.ok(!topbar.includes("topbar-search"), "搜索框已从顶栏删除");
+  assert.match(topbar, /v-if="isParent"[\s\S]*?class="topbar-search"/, "搜索框只给家长模式");
+  assert.match(topbar, /placeholder="搜一搜知乎 · 家长可用"/);
+  assert.match(topbar, /https:\/\/www\.zhihu\.com\/search\?type=content&q=/);
+  assert.match(topbar, /encodeURIComponent\(q\)/);
   assert.ok(!topbar.includes("topbar-today"), "今天有什么已从顶栏删除");
 });
 
-test("手机端单行只留页面图标和设置，不再出现搜索与今日入口", () => {
+test("手机端保留页面图标和设置，家长搜索先收成放大镜再原位展开", () => {
   assert.match(homeCss, /\.home \.topbar \.topbar-today\s*\{\s*display:\s*none !important/);
-  assert.ok(!topbar.includes("openMobileSearch"));
-  assert.ok(!topbar.includes("topbar-search-mobile-toggle"));
+  assert.match(topbar, /class="topbar-search-mobile-toggle"/);
+  assert.match(topbar, /class="topbar-search-close"/);
+  assert.match(homeCss, /\.home \.topbar \.topbar-search\[data-open="true"\]/);
+  assert.match(homeCss, /\.home \.topbar:has\(\.topbar-search\[data-open="true"\]\) \.switcher/);
+});
+
+test("顶栏空间不足时图标按钮自动降级为纯图标并保留可访问名称", () => {
+  assert.match(topbar, /:data-compact="compact \? 'true' : 'false'"/);
+  assert.match(topbar, /el\.scrollWidth > el\.clientWidth \+ 1/);
+  assert.match(topbar, /class="switcher-tab"[\s\S]*?:aria-label="tab\.name"/);
+  assert.match(homeCss, /\.home \.topbar\[data-compact="true"\] \.tab-label/);
+  assert.match(homeCss, /\.home \.topbar\[data-compact="true"\] \.replay-label/);
+  assert.match(homeCss, /\.home \.topbar\[data-compact="true"\] \.mode-label/);
 });
 
 test("翻转镜头设置持久化且底栏不放相机切换，快捷按钮位于画面区左下角", () => {
