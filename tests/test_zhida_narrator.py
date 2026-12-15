@@ -14,6 +14,27 @@ SCI = {"author": "小游", "evidence": "蜂巢的材料是蜂蜡。"}
 
 
 class NarratorTests(unittest.IsolatedAsyncioTestCase):
+    async def test_quiz_requires_a_supported_answer_and_distinct_choices(self):
+        source = dict(author="阿禾", title="蜂巢的材料", url="https://zhuanlan.zhihu.com/p/11",
+                      evidence="蜜蜂建造蜂巢时，用的是自己分泌的蜂蜡。蜂蜡可以被塑造成不同形状。")
+        valid = dict(available=True, question="蜜蜂用什么材料建造蜂巢？", correct="A. 蜂蜡",
+                     distractors=["B. 泥土", "C. 松果"], explanation="蜜蜂用自己分泌的蜂蜡建造蜂巢。")
+        with patch.object(gen, "qwen_followup_available", return_value=True), \
+             patch.object(gen, "_request_qwen_followup", return_value=valid) as model:
+            result = await gen.generate_zhihu_quiz(label="蜂巢", source=source)
+            self.assertEqual(result["options"][result["answer_index"]], "蜂蜡")
+            self.assertEqual(result["source_author"], source["author"])
+            for bad in (dict(available="false"), dict(correct="树脂", explanation="蜜蜂用树脂建造自己的蜂巢。"),
+                        dict(distractors=["Ｂ．蜂蜡。", "C. 松果"]), dict(distractors=[None, "松果"]),
+                        dict(explanation="一只蜜蜂每天能分泌500克蜂蜡。"),
+                        dict(explanation="蜜蜂用自己分泌的蜂蜡建造蜂巢。蜂巢可以用作天气预报。")):
+                with self.subTest(bad=bad):
+                    model.return_value = {**valid, **bad}
+                    self.assertIsNone(await gen.generate_zhihu_quiz(label="蜂巢", source=source))
+            model.return_value = valid
+            negative = dict(source, evidence="这种蜂建造蜂巢时用的不是蜂蜡，而是从树皮上刮下来的木纤维。")
+            self.assertIsNone(await gen.generate_zhihu_quiz(label="蜂巢", source=negative))
+
     async def test_photo_observation_is_scoped_to_the_post(self):
         for label, title, evidence in (
                 ("花朵", "可以分享你相册里的花吗？", "它长着羽状的复叶，花朵是明亮的鹅黄色。"),

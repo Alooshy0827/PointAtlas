@@ -222,6 +222,8 @@ class ExplanationTests(unittest.TestCase):
     def test_oddly_worded_followup_can_reuse_evidence(self):
         old = answered("树叶", "有些树叶在秋天可能会变成红色。")
         self.narrate.side_effect = None
+        old.update(perspectives=[{"id": "p0", "author": "小草"}, {"id": "p1", "author": "阿禾"}],
+                   active_perspective_id="p1")
         self.narrate.return_value = "阿禾说，有些树叶秋天可能变红。"
         d = dict(status="recognized", label="树叶", previous_explanation=old)
         with patch.object(exp, "search_posts", AsyncMock(side_effect=AssertionError("unneeded search"))):
@@ -229,6 +231,8 @@ class ExplanationTests(unittest.TestCase):
         self.assertEqual(answer["narration"], "zhida")
         self.assertEqual(answer["source"], old["source"])
         self.assertEqual(self.narrate.await_args.kwargs["previous_text"], old["text"])
+        self.assertEqual(answer.get("active_perspective_id"), "p1")
+        self.assertEqual(answer["perspectives"], old["perspectives"])
         self.assertEqual(self.narrate.await_args.kwargs["question"], "刚刚说它会变成什么颜色呀？")
 
     def test_followup_seeks_new_evidence_only_when_needed(self):

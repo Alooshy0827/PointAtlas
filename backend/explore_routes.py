@@ -311,13 +311,13 @@ class Session:
     detail: dict | None = None
     explanation: dict | None = None
     active_answer: tuple[int, int, dict] | None = None
-    quiz_cache: dict[tuple[int, str], dict] = field(default_factory=dict)
+    quiz_cache: dict[tuple[int, str, str, str], dict] = field(default_factory=dict)
     # 其它视角的讲述先在后台写好存这儿：点「另一视角」时直接端出来，不用等直答再想 3 秒
     perspective_cache: dict[tuple[int, int, str], dict] = field(default_factory=dict)
     perspective_tasks: list[asyncio.Task] = field(default_factory=list, repr=False)
     last_status: str = ""
     last_question: str = ""
-    first_tellings: dict[tuple[str, str, str, str], dict] = field(default_factory=dict)
+    first_tellings: dict[tuple[str, str, str, str, bool], dict] = field(default_factory=dict)
     memory: CompanionMemory = field(default_factory=CompanionMemory)
     memory_generation: int = 0
     custom_sources: dict[tuple[str, str], str] = field(default_factory=dict, repr=False)
@@ -493,6 +493,7 @@ async def upload_image(request: Request, session: Session = Depends(current_sess
         session.cancel_scene()
         session.forget_detail()
         session.first_tellings.clear()
+        session.quiz_cache.clear()
         session.frame, session.version, session.selection = frame, version, 0
         session.warm_scene(frame)
     return {"version": version, "width": frame.width, "height": frame.height}
@@ -599,7 +600,8 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
     matched = False
     if status == "recognized":
         await run.progress("recognized", {"detail": result["detail"], "region": result["region"]})
-        key = (detail.get("object", ""), detail["label"], detail.get("scene_context", ""), detail.get("domain", ""))
+        key = (detail.get("object", ""), detail["label"], detail.get("scene_context", ""),
+               detail.get("domain", ""), point.live_capture)
         persona = session.memory.persona
         content_style = persona.content_style
         preferred_kind = content_style if content_style in {"science", "story"} else ""
@@ -963,10 +965,14 @@ async def speak_answer(selection: SpeechSelection, request: Request, session: Se
             or run is None or not run.terminal.is_set()):
         raise stale()
     answer = await run.result()
-    if (session.active_answer is not None
-            and session.active_answer[0] == selection.version
-            and session.active_answer[1] == selection.selection):
-        answer = session.active_answer[2]
+    active = session.active_answer
+    if active is not None and active[:2] == (selection.version, selection.selection):
+        answer = active[2]
+
+    def superseded():
+        # Switching authors replaces the narration without changing the point.
+        return session.run is not run or session.active_answer is not active
+
     raw_text = (answer.get("text") or "").strip()
     if answer.get("status") not in {"ok", "unclear", "no_match", "unavailable", "clarify"} or not 0 < len(raw_text) <= MAX_SPEECH_CHARS:
         raise HTTPException(422, "当前内容暂不支持语音生成。")
@@ -1014,18 +1020,18 @@ async def speak_answer(selection: SpeechSelection, request: Request, session: Se
     try:
         wav = await asyncio.shield(primary)
     except asyncio.CancelledError:
-        if not asyncio.current_task().cancelling() and session.run is not run:
+        if not asyncio.current_task().cancelling() and superseded():
             raise stale() from None
         raise
     except HTTPException:
-        if session.run is not run:
+        if superseded():
             raise stale() from None
         raise
     except Exception:
-        if session.run is not run:
+        if superseded():
             raise stale() from None
         raise HTTPException(503, "定制语音暂时不可用。") from None
-    if session.run is not run:
+    if superseded():
         raise stale()
     if selection.segment is None:
         return Response(wav, media_type="audio/wav")
@@ -1100,6 +1106,8 @@ async def sync_memory(body: MemorySync, session: Session = Depends(current_sessi
         session.custom_sources.clear()
         session.memory_generation += 1
         session.memory.reset()
+        session.cancel_perspective_warm()
+        session.quiz_cache.clear()
         session.first_tellings.clear()
         session.explanation = None
         session.last_status = session.last_question = ""
@@ -1157,28 +1165,35 @@ def _warm_perspectives(session: Session, perspectives: list, label: str, query: 
     点「另一视角」原本要等直答现场重新组织一段话（约 3 秒），体感像卡住；
     答案一给出就在后台把另外几张卡讲稿写好存进 session，点的时候直接端出来。
     """
+    active_id = (session.explanation or {}).get("active_perspective_id", "p0")
     pending = [
         p for p in perspectives or ()
-        if isinstance(p, dict) and p.get("id") and p.get("evidence") and p.get("author") and not p.get("active")
+        if isinstance(p, dict) and p.get("id") and p.get("evidence") and p.get("author")
+        and p["id"] != active_id
     ]
     if not pending:
         return
     key_base = (session.version, session.selection)
     style = session.memory.persona.content_style
-    live = bool((session.detail or {}).get("live_capture", False))
+    live = bool(session.operation and session.operation.live_capture)
+    generation = session.memory_generation
+
+    def expired():
+        return (session.closed or (session.version, session.selection) != key_base
+                or session.memory_generation != generation)
 
     async def warm_all():
         # Delay and serialize background perspective warming so it never collides
         # with an immediate user follow-up or triggers Zhihu QPS rate limiting.
         await asyncio.sleep(1.5)
         for idx, p in enumerate(pending):
-            if session.closed or (session.version, session.selection) != key_base:
+            if expired():
                 return
             if idx > 0:
                 await asyncio.sleep(0.8)
             out = None
             for attempt in (0, 1):
-                if session.closed or (session.version, session.selection) != key_base:
+                if expired():
                     return
                 try:
                     out = await explain_perspective_source(p, label, query=query, persona_style=style, live_capture=live)
@@ -1192,7 +1207,7 @@ def _warm_perspectives(session: Session, perspectives: list, label: str, query: 
                 print(f"perspective_warm retry id={p.get('id')} attempt={attempt} status={(out or {}).get('status')}", flush=True)
                 if attempt == 0:
                     await asyncio.sleep(0.8)
-            if session.closed or (session.version, session.selection) != key_base:
+            if expired():
                 return
             if isinstance(out, dict) and out.get("status") == "matched":
                 session.perspective_cache[(key_base[0], key_base[1], str(p["id"]))] = out
@@ -1210,23 +1225,26 @@ async def switch_perspective(body: PerspectiveRequest, session: Session = Depend
             or run is None or not run.terminal.is_set()
             or not isinstance(session.explanation, dict)):
         raise stale()
-    perspectives = session.explanation.get("perspectives") or []
+    previous = session.explanation
+    base = dict(await run.result())
+    if not base.get("sources"):
+        raise stale()
+    perspectives = previous.get("perspectives") or []
     picked = next((p for p in perspectives if isinstance(p, dict) and p.get("id") == body.perspective_id), None)
     if picked is None:
         raise HTTPException(404, "未找到对应的知乎视角。")
-    label = (session.detail or {}).get("label") or (await run.result()).get("detail") or "这个细节"
-    query = session.explanation.get("query", "")
+    label = (session.detail or {}).get("label") or base.get("detail") or "这个细节"
+    query = previous.get("query", "")
+    live = bool(session.operation and session.operation.live_capture)
     cache_key = (body.version, body.selection, body.perspective_id)
     explanation = session.perspective_cache.get(cache_key)
     if explanation is None:
         explanation = await explain_perspective_source(
             picked, label, query=query,
             persona_style=session.memory.persona.content_style,
-            live_capture=bool((session.detail or {}).get("live_capture", False)),
+            live_capture=live,
         )
-        if isinstance(explanation, dict) and explanation.get("status") == "matched":
-            session.perspective_cache[cache_key] = explanation
-    if session.closed or body.version != session.version or body.selection != session.selection or session.run is not run:
+    if session.closed or session.run is not run or session.explanation is not previous:
         raise stale()
     source = explanation.get("source")
     if isinstance(source, dict):
@@ -1237,7 +1255,7 @@ async def switch_perspective(body: PerspectiveRequest, session: Session = Depend
     matched = explanation.get("status") == "matched" and source is not None
     if not matched:
         raise HTTPException(422, explanation.get("text") or "这个视角暂时无法讲述。")
-    base = dict(await run.result())
+    session.perspective_cache[cache_key] = explanation
     base.update(
         status="ok",
         text=explanation["text"],
@@ -1246,19 +1264,29 @@ async def switch_perspective(body: PerspectiveRequest, session: Session = Depend
         sources=[source],
         perspectives=_public_perspectives(perspectives, body.perspective_id),
     )
+    base.pop("source_md5", None)
     if source.get("source_md5"):
         base["source_md5"] = source["source_md5"]
-    if session.explanation.get("zhihu_question"):
-        base["zhihu_question"] = session.explanation["zhihu_question"]
-        base["zhihu_question_url"] = session.explanation.get("zhihu_question_url", "")
+    from backend.agents.guide_dialogue import build_followups, build_guidance
+    base["guide"] = build_guidance(
+        status="ok", mode=base["mode"], label=label, narration=base["narration"],
+        question=session.last_question, persona=session.memory.persona, live_capture=live,
+        photo_items=session.memory.photo_items, sub_detail=base.get("sub_detail", ""),
+        scene_terms=session.frame.native_cache.scene_terms,
+    )
+    base["followups"] = build_followups(
+        base["mode"], label, session.last_question, narration=base["narration"], persona=session.memory.persona,
+    )
     session.explanation = {
-        **session.explanation,
+        **previous,
+        "guide": base["guide"],
         "kind": explanation["kind"],
         "text": explanation["text"],
         "source": source,
         "narration": explanation.get("narration", "zhida"),
         "active_perspective_id": body.perspective_id,
     }
+    session.memory.replace_photo_answer(detail=label, text=base["text"], guide=base["guide"], mode=base["mode"])
     session.cancel_speech()
     session.active_answer = (body.version, body.selection, base)
     return base
@@ -1286,15 +1314,17 @@ async def build_quiz(body: QuizRequest, session: Session = Depends(current_sessi
             or run is None or not run.terminal.is_set()
             or not isinstance(session.explanation, dict)):
         raise stale()
-    source = session.explanation.get("source")
-    if not isinstance(source, dict) or not source.get("evidence"):
+    previous = session.explanation
+    source = previous.get("source")
+    result = await run.result()
+    if not result.get("sources") or not isinstance(source, dict) or not source.get("evidence"):
         return {"available": False}
-    cache_key = (body.version, str(source.get("url") or source.get("evidence")[:40]))
+    label = (session.detail or {}).get("label") or result.get("detail") or "这个细节"
+    cache_key = (body.version, label, source_md5(source) or source.get("url", ""), source["evidence"])
     if cache_key in session.quiz_cache:
         return dict(session.quiz_cache[cache_key])
-    label = (session.detail or {}).get("label") or (await run.result()).get("detail") or "这个细节"
     quiz = await generate_quiz_for_source(label=label, source=source)
-    if session.closed or body.version != session.version or body.selection != session.selection:
+    if session.closed or session.run is not run or session.explanation is not previous:
         raise stale()
     if not quiz:
         return {"available": False}

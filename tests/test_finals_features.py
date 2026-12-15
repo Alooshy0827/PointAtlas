@@ -1,6 +1,7 @@
 """Unit & API tests for S3 Finals features: Zhihu perspectives, hotspots, quiz, inspirations."""
 from __future__ import annotations
 
+import asyncio
 import json
 from unittest.mock import AsyncMock, patch
 import unittest
@@ -56,6 +57,28 @@ class SourcePerspectivesTests(unittest.TestCase):
         lenses = {p["lens"] for p in persps}
         self.assertIn("story", lenses)
 
+    def test_roundtable_does_not_repeat_authors_to_fill_slots(self):
+        detail = {"status": "recognized", "label": "屋脊兽", "object": ""}
+        for authors, expected in ((["阿禾", "阿禾", "阿禾"], 1), (["阿禾", "艺旅", " 阿禾 "], 2)):
+            with self.subTest(authors=authors):
+                items = [dict(item, AuthorName=name) for item, name in zip(ROOF_ITEMS, authors)]
+                primary = match_source(items, detail, ["屋脊兽"])
+                views = match_perspectives(items, detail, ["屋脊兽"], *primary)
+                self.assertEqual(len(views), expected)
+                self.assertEqual(len({p["author"] for p in views}), expected)
+
+    def test_hotspots_keep_one_scale_at_top_left_and_ignore_invalid_points(self):
+        spots = _parse_hotspots(json.dumps([
+            {"x": 90, "y": 80, "label": "屋脊兽"},
+            {"x": 600, "y": 450, "label": "日晷"},
+            {"x": -30, "y": 770, "label": "飞檐"},
+            {"x": 2000, "y": 300, "label": "石狮"},
+            {"x": True, "y": 0.6, "label": "瓦片"},
+        ]))
+        self.assertEqual([(p["x"], p["y"]) for p in spots], [(0.09, 0.08), (0.6, 0.45)])
+        percent = _parse_hotspots('[{"x": 90, "y": 80, "label": "屋脊兽"}]')
+        self.assertEqual((percent[0]["x"], percent[0]["y"]), (0.9, 0.8))
+
     def test_parse_hotspots_normalizes_dedups_and_filters_unsafe(self):
         raw = json.dumps([
             {"x": 680, "y": 420, "label": "屋脊兽", "teaser": "为什么小兽排在屋檐上？"},
@@ -88,7 +111,103 @@ class FinalsRoutesTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(up.status_code, 200)
 
     async def asyncTearDown(self):
+        self.app.state.sessions.close()
         await self.client.aclose()
+
+    async def _roundtable(self, *, live=False):
+        detail = {"status": "recognized", "label": "屋脊兽", "object": ""}
+        primary = match_source(ROOF_ITEMS, detail, ["屋脊兽"])
+        views = match_perspectives(ROOF_ITEMS, detail, ["屋脊兽"], *primary)
+        answer = dict(status="matched", narration="zhida", text="屋脊兽可以保护屋顶。",
+                      kind=primary[0], source=primary[1], perspectives=views)
+        with patch.object(explore_routes, "inspect_detail", return_value=detail), \
+             patch.object(explore_routes, "explain_detail", return_value=answer), \
+             patch("backend.agents.zhida_narrator.qwen_followup_available", return_value=False):
+            response = await self._request("point", x=0.5, y=0.5, request_id="r1",
+                                           interaction="direct", live_capture=live)
+        self.assertEqual(response.status_code, 200)
+        self.session = self.app.state.sessions.lookup(self.headers["Authorization"])
+        self.alt = dict(answer, kind=views[1]["kind"], source=views[1], text="换了一位答主。")
+
+    async def _request(self, path, **fields):
+        return await self.client.post("/api/explore/" + path, headers=self.headers,
+                                      json=dict(version=1, selection=1, **fields))
+
+    async def test_quiz_uses_active_passage_and_detail_even_for_one_url(self):
+        await self._roundtable()
+        with patch.object(explore_routes, "generate_quiz_for_source", return_value={"available": True}) as quiz:
+            await self._request("quiz")
+            self.session.explanation["source"]["evidence"] = "屋脊兽是用琉璃烧制的。"
+            await self._request("quiz")
+            self.session.detail["label"] = "琉璃"
+            await self._request("quiz")
+            self.assertEqual(quiz.await_count, 3)
+
+    async def test_late_quiz_and_speech_are_stale_after_switch(self):
+        await self._roundtable()
+        quiz_started, speech_started, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+        async def slow_quiz(**kwargs):
+            quiz_started.set()
+            await release.wait()
+            return {"available": True}
+
+        async def slow_speech(*args, **kwargs):
+            speech_started.set()
+            try:
+                await release.wait()
+            except asyncio.CancelledError:
+                pass  # Simulate a provider returning audio despite cancellation.
+            return b"old voice"
+
+        with patch.object(explore_routes, "generate_quiz_for_source", slow_quiz), \
+             patch.object(explore_routes, "remote_speech_enabled", return_value=True), \
+             patch.object(explore_routes, "_synthesize_speech", slow_speech), \
+             patch.object(explore_routes, "explain_perspective_source", return_value=self.alt):
+            quiz = asyncio.create_task(self._request("quiz"))
+            speech = asyncio.create_task(self._request("speech"))
+            await asyncio.wait_for(asyncio.gather(quiz_started.wait(), speech_started.wait()), 2)
+            switched = await self._request("perspective", perspective_id="p1")
+            release.set()
+            results = await asyncio.gather(quiz, speech)
+        self.assertEqual(switched.status_code, 200)
+        self.assertEqual([r.status_code for r in results], [409, 409])
+        self.assertFalse(self.session.quiz_cache)
+
+    async def test_reset_during_switch_cannot_restore_the_old_answer(self):
+        await self._roundtable()
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def slow_view(*args, **kwargs):
+            started.set()
+            await release.wait()
+            return self.alt
+
+        with patch.object(explore_routes, "explain_perspective_source", slow_view):
+            task = asyncio.create_task(self._request("perspective", perspective_id="p1"))
+            await asyncio.wait_for(started.wait(), 2)
+            reset = await self.client.post("/api/explore/memory", headers=self.headers, json={"reset": True})
+            release.set()
+            result = await task
+        self.assertEqual(reset.status_code, 200)
+        self.assertEqual(result.status_code, 409)
+        self.assertIsNone(self.session.explanation)
+        self.assertFalse(self.session.perspective_cache)
+
+    async def test_live_roundtable_keeps_camera_context_and_updates_prompts(self):
+        await self._roundtable(live=True)
+        with patch.object(explore_routes, "explain_perspective_source", return_value=self.alt) as narrator:
+            switched = await self._request("perspective", perspective_id="p1")
+        self.assertEqual(switched.status_code, 200)
+        self.assertTrue(narrator.await_args.kwargs["live_capture"])
+        self.assertEqual(switched.json()["mode"], "story")
+        self.assertEqual(switched.json()["followups"][0], "它有什么用？")
+        self.assertEqual(len(self.session.memory.photo_turns), 1)
+        self.assertEqual(self.session.memory.persona.total_turns, 1)
+        context = self.session.memory.build_photo_context("屋脊兽")
+        self.assertIn(self.alt["text"], context)
+        self.assertIn(switched.json()["guide"], context)
+        self.assertNotIn("屋脊兽可以保护屋顶", context)
 
     async def test_perspective_switch_and_quiz_and_hotspots_and_inspirations(self):
         detail = {"status": "recognized", "label": "屋脊兽", "object": "", "bbox": [0.4, 0.2, 0.3, 0.3]}
@@ -128,10 +247,10 @@ class FinalsRoutesTests(unittest.IsolatedAsyncioTestCase):
         }
         fake_quiz = {
             "available": True,
-            "question": "古人最早在屋脊上放屋脊兽，最实在的作用是什么？",
-            "options": ["吓跑停在屋顶的小鸟", "盖住铁钉防止雨水渗漏", "当成屋顶避雷针"],
+            "question": "答主看到排头骑着凤凰的小人叫什么？",
+            "options": ["天马行空", "仙人指路", "凤凰展翅"],
             "answer_index": 1,
-            "explanation": "屋脊兽最早用来罩住固定瓦片的大铁钉，挡住雨水渗进木头。",
+            "explanation": "排头那位骑着凤凰的小人叫仙人指路。",
             "source_author": "古建漫游者",
             "source_title": "故宫屋脊兽回忆",
             "source_url": "https://zhuanlan.zhihu.com/p/3001",

@@ -851,8 +851,11 @@ def match_perspectives(items, detail, anchors, primary_kind: str, primary_source
         pid = _post_id(url)
         return tuple(pid) if isinstance(pid, list) else pid
 
+    def author_key(name):
+        return " ".join(_text(name).split()).casefold()
+
     used_posts = {_post_key(primary_source["url"])}
-    used_authors = {primary_source.get("author", "").strip()}
+    used_authors = {author_key(primary_source.get("author"))}
     remaining_items = [
         item for item in items
         if isinstance(item, dict) and _post_url(item.get("Url")) and _post_key(item["Url"]) not in used_posts
@@ -864,12 +867,9 @@ def match_perspectives(items, detail, anchors, primary_kind: str, primary_source
         if not remaining_items:
             break
         pref = kind_order[(idx - 1) % len(kind_order)]
-        # Exclude already-used authors first so roundtable showcases distinct Zhihu voices
-        fresh_author_items = [
-            it for it in remaining_items
-            if _text(it.get("AuthorName")) not in used_authors
-        ]
-        pool = fresh_author_items or remaining_items
+        pool = [it for it in remaining_items if author_key(it.get("AuthorName")) not in used_authors]
+        if not pool:
+            break
         nxt = match_source(pool, detail, anchors, refused=primary_source,
                            different_post=True, use_scene_context=use_scene_context,
                            preferred_kind=pref)
@@ -881,7 +881,7 @@ def match_perspectives(items, detail, anchors, primary_kind: str, primary_source
         if post_key in used_posts:
             break
         used_posts.add(post_key)
-        used_authors.add(n_source.get("author", "").strip())
+        used_authors.add(author_key(n_source.get("author")))
         remaining_items = [
             it for it in remaining_items
             if _post_key(str(it.get("Url", ""))) not in used_posts

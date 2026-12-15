@@ -235,7 +235,7 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
             and (not focus or previous_kind == "story" or focus[0] != "经历")):
         try:
             out = await attempt(previous_kind, previous_source, label, previous.get("query", query))
-            for field in ("zhihu_question", "zhihu_question_url", "perspectives"):
+            for field in ("zhihu_question", "zhihu_question_url", "perspectives", "active_perspective_id"):
                 if previous.get(field):
                     out[field] = previous[field]
             return out

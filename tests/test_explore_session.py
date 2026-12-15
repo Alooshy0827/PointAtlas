@@ -179,6 +179,12 @@ class ExploreSessionTests(unittest.IsolatedAsyncioTestCase):
         session = self.app.state.sessions.lookup(self.auth["Authorization"])
         self.assertEqual(next(iter(session.frame.labels.values()))["label"], "饮料瓶")
 
+    async def test_cached_telling_does_not_cross_from_camera_to_photo(self):
+        with patch("backend.agents.zhida_narrator.qwen_followup_available", return_value=False):
+            await self.point(interaction="direct", live_capture=True)
+            await self.point(2, interaction="direct", live_capture=False)
+        self.assertEqual([call.args[0]["live_capture"] for call in self.explain.await_args_list], [True, False])
+
     async def test_cached_telling_uses_new_context_and_updates_last_guide(self):
         qwen = "backend.agents.zhida_narrator"
         self.inspect.side_effect = [DETAIL, {**DETAIL, "label": "车票"}]

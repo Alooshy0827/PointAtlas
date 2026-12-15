@@ -355,6 +355,19 @@ class CompanionMemory:
     treasure_history: list[dict] = field(default_factory=list)
     active_quest: dict | None = None
 
+    @staticmethod
+    def _photo_answer(text: str, guide: str, mode: str) -> dict:
+        return {
+            "text": _clean_text(text, 160),
+            "guide": _clean_text(guide, 90),
+            "mode": mode if mode in {"story", "science", "observation"} else "observation",
+        }
+
+    def replace_photo_answer(self, *, detail: str, text: str, guide: str, mode: str) -> None:
+        """A perspective switch changes the answer, without adding another child interaction."""
+        if self.photo_turns and self.photo_turns[-1]["detail"] == _clean_text(detail, 24):
+            self.photo_turns[-1].update(self._photo_answer(text, guide, mode))
+
     def record_turn(
         self,
         *,
@@ -369,8 +382,6 @@ class CompanionMemory:
     ) -> None:
         clean_detail = _clean_text(detail, 24)
         clean_q = _clean_text(question, 80)
-        clean_text = _clean_text(text, 160)
-        clean_guide = _clean_text(guide, 90)
         if clean_detail and clean_detail not in self.photo_items:
             self.photo_items.append(clean_detail)
             self.photo_items = self.photo_items[-MAX_ITEMS_PER_PHOTO:]
@@ -385,9 +396,7 @@ class CompanionMemory:
             self.photo_turns.append({
                 "detail": clean_detail,
                 "question": clean_q,
-                "text": clean_text,
-                "guide": clean_guide,
-                "mode": mode if mode in {"story", "science", "observation"} else "observation",
+                **self._photo_answer(text, guide, mode),
                 "emotion": emotion if emotion in (_WARM_EMOTIONS | _CALM_EMOTIONS) else "",
             })
             self.photo_turns = self.photo_turns[-MAX_PHOTO_TURNS:]

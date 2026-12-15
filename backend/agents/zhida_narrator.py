@@ -927,6 +927,27 @@ async def narrate_third_party_fallback(
     return {"text": text, "guide": guide, "followups": followups}
 
 
+def _quiz_supported(correct: str, explanation: str, evidence: str) -> bool:
+    """Use a positive source sentence and check the whole explanation, including its ending."""
+    answer = _plain(correct)
+    if not answer or answer not in _plain(explanation):
+        return False
+    # The prompt asks for one fact. A second sentence may repeat the subject
+    # while introducing an unrelated claim that passes a word overlap check.
+    if len(re.findall(r"[^。！？!?；;\n]+", explanation.rstrip("。！？!?"))) != 1:
+        return False
+    for sentence in re.split(r"[。！？!?；;\n]", unicodedata.normalize("NFKC", evidence)):
+        if answer not in _plain(sentence) or _has_negation(sentence):
+            continue
+        try:
+            accepted = _grounded_script(explanation, sentence, sentence, "science")
+        except ZhidaUnavailable:
+            continue
+        if accepted == explanation:
+            return True
+    return False
+
+
 async def generate_zhihu_quiz(*, label: str, source: dict) -> dict | None:
     """Generate a single grounded 3-option child-friendly trivia challenge from the matched Zhihu source."""
     if not isinstance(source, dict) or not qwen_followup_available():
@@ -942,9 +963,9 @@ async def generate_zhihu_quiz(*, label: str, source: dict) -> dict | None:
         "请严格依据下方知乎原文里明确写出的正面事实，出 1 道有趣的 3 选 1 选择题。",
         "规则：",
         "1. 题干 12-36 字，口语自然有趣，不考晦涩参数、不考否定排除题；",
-        "2. correct 是唯一明确符合原文正面事实的正确选项（4-18 字）；",
+        "2. correct 是唯一正确选项，直接摘取原文中一句肯定陈述里的连续词语（2-18 字），不要带选项编号；",
         "3. distractors 是 2 个与原文事实相反或孩子容易猜错的干扰项（各 4-18 字），绝不能和 correct 意思相近；",
-        "4. explanation 用 1 句 16-60 字刘看山温柔口语直接揭晓真相（禁止出现“原文明确说”“反向证明”“未被提及”“干扰项”等评卷腔）；",
+        "4. explanation 用一句 16-60 字的口语解释同一句原文，包含 correct 的原词，保留条件和可能性，不添加新事实；",
         "5. 若原文只有泛泛评价、没有足够具体的正面事实，返回 {\"available\":false}。",
         "只返回 JSON：{\"available\":true,\"question\":\"...\",\"correct\":\"...\",\"distractors\":[\"...\",\"...\"],\"explanation\":\"...\"}。",
         f"当前探索对象：{label}",
@@ -956,27 +977,34 @@ async def generate_zhihu_quiz(*, label: str, source: dict) -> dict | None:
         result = await _request_qwen_followup(prompt, temperature=0.3, max_tokens=280)
     except ZhidaUnavailable:
         return None
-    if not isinstance(result, dict) or not result.get("available"):
+    if not isinstance(result, dict) or result.get("available") is not True:
         return None
-    question = str(result.get("question") or "").strip()
-    correct = re.sub(r"^[A-Ca-c][.、:：\s]+", "", str(result.get("correct") or "").strip())
     distractors = result.get("distractors")
-    explanation = str(result.get("explanation") or "").strip()
-    if (not (8 <= len(question) <= 48)
-            or not (2 <= len(correct) <= 24)
-            or not isinstance(distractors, list) or len(distractors) != 2
+    if (not isinstance(distractors, list) or len(distractors) != 2
+            or not all(isinstance(value, str) for value in
+                       (result.get("question"), result.get("explanation"), result.get("correct"), *distractors))):
+        return None
+    question = result["question"].strip()
+    explanation = result["explanation"].strip()
+    if (not (8 <= len(question) <= 48) or _has_negation(question)
             or not (10 <= len(explanation) <= 95)):
         return None
     if re.search(r"原文(?:明确|中)?(?:说|未提及)|反向证明|干扰项|不符合事实", explanation):
         return None
-    raw_opts = [correct] + [re.sub(r"^[A-Ca-c][.、:：\s]+", "", str(d or "").strip()) for d in distractors]
     clean_opts: list[str] = []
-    for text in raw_opts:
-        if not (2 <= len(text) <= 24) or text in clean_opts:
+    seen = set()
+    for raw in (result["correct"], *distractors):
+        text = re.sub(r"^[A-Ca-c][.、:\s]+", "", unicodedata.normalize("NFKC", raw).strip())
+        key = _plain(text).casefold()
+        if not (2 <= len(text) <= 24) or not key or key in seen:
             return None
-        if not is_explore_safe(text, age=7) or not _safe_input(text):
+        if _LINK_OR_CITATION.search(text) or not is_explore_safe(text, age=7) or not _safe_input(text):
             return None
         clean_opts.append(text)
+        seen.add(key)
+    correct = clean_opts[0]
+    if not _quiz_supported(correct, unicodedata.normalize("NFKC", explanation), evidence):
+        return None
     if (not is_explore_safe(question, age=7) or not _safe_input(question)
             or not is_explore_safe(explanation, age=7) or not _safe_input(explanation)
             or _LINK_OR_CITATION.search(question) or _LINK_OR_CITATION.search(explanation)):

@@ -613,21 +613,23 @@ def _parse_hotspots(raw: str) -> list[dict]:
             return []
     if not isinstance(items, list):
         return []
-    cleaned: list[dict] = []
-    seen_labels: set[str] = set()
+    # Infer units across the image. A point at (90, 80) in a 1000-unit grid
+    # is near the top left even though both coordinates also fit a percentage.
+    points = []
     for item in items:
-        if not isinstance(item, dict):
+        if not isinstance(item, dict) or any(isinstance(item.get(k), bool) for k in ("x", "y")):
             continue
         try:
-            x = float(item.get("x"))
-            y = float(item.get("y"))
-        except (TypeError, ValueError):
+            x, y = float(item.get("x")), float(item.get("y"))
+        except (TypeError, ValueError, OverflowError):
             continue
-        if not (math.isfinite(x) and math.isfinite(y)):
-            continue
-        # Tolerate 0..100 or 0..1000 coordinate outputs from VLMs cleanly
-        if x > 1.0 or y > 1.0:
-            scale = 1000.0 if max(x, y) > 100.0 else 100.0
+        if 0 <= x <= 1000 and 0 <= y <= 1000:
+            points.append((item, x, y))
+    scale = 1000.0 if any(max(x, y) > 100 for _, x, y in points) else 100.0
+    cleaned: list[dict] = []
+    seen_labels: set[str] = set()
+    for item, x, y in points:
+        if max(x, y) > 1.0:
             x /= scale
             y /= scale
         x = max(0.08, min(0.92, x))
