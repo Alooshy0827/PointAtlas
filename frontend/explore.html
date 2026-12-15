@@ -526,6 +526,21 @@
     <p class="media-gate-tip" id="media-gate-tip" hidden></p>
   </aside>
 
+  <!-- 儿童模式外链提醒 / 家长模式外链确认：独立探索页由 explore.js 驱动；
+       主页 /home/ 由 App.vue 的统一链接拦截与弹层接管（此节点保持隐藏）。 -->
+  <div class="solo-gate link-gate" id="link-gate" hidden role="alertdialog" aria-modal="true"
+       aria-labelledby="link-gate-title" aria-describedby="link-gate-note">
+    <div class="solo-gate-card link-gate-card">
+      <strong class="solo-gate-title" id="link-gate-title">儿童模式提醒</strong>
+      <p class="solo-gate-note" id="link-gate-note">当前处于儿童模式，需要切换至家长模式后才能打开链接。</p>
+      <p class="link-gate-url" id="link-gate-url" hidden></p>
+      <div class="link-gate-actions">
+        <button type="button" class="solo-gate-cancel" id="link-gate-cancel">先不去</button>
+        <button type="button" class="solo-gate-option link-gate-ok" id="link-gate-ok">知道了</button>
+      </div>
+    </div>
+  </div>
+
   <input type="file" id="upload" accept="image/jpeg,image/png,image/webp" hidden>
   <input type="file" id="camera" accept="image/jpeg,image/png,image/webp" capture="environment" hidden>
 </div>

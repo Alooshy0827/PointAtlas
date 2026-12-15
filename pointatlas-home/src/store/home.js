@@ -90,6 +90,8 @@ export const state = reactive({
   modeSwitch: null,
   // 离开应用去知乎前的确认：存着待打开的链接
   linkConfirm: '',
+  // 儿童模式点到外部链接时的提醒：不跳转，也不直接打开家长门禁
+  linkReminder: false,
 })
 
 let messageSeq = 0
@@ -267,10 +269,21 @@ function startRestTimer() {
   restTimer = setInterval(tickUsage, REST_TICK_MS)
 }
 
-// ── 离开应用去知乎前的确认 ────────────────────────────────
-// 家长模式下点知乎外链：先弹确认，确认后才在新标签打开；儿童模式外链本来就收起，不会走到这里。
+// 儿童模式点到外部链接：先提醒切换家长模式，不直接跳转或弹家长门禁。
+export function showChildLinkReminder() {
+  state.linkConfirm = ''
+  state.linkReminder = true
+}
+
+export function dismissLinkReminder() {
+  state.linkReminder = false
+}
+
+// ── 离开应用去外部链接前的确认 ────────────────────────────────
+// 家长模式下点知乎原文/外链：先弹确认，确认后才在新标签打开；儿童模式走上面的模式提醒。
 export function askExternal(url) {
   if (!url || isChildMode()) return false
+  state.linkReminder = false
   state.linkConfirm = String(url)
   return true
 }

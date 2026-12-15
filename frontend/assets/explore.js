@@ -96,6 +96,22 @@
     return "";
   }
 
+  const EXTERNAL_LINK_BASE = "https://pointatlas.local/";
+  // 任何离开当前站点的 HTTP(S) 链接（知乎原文/答主外链与第三方外链）都算外链；
+  // 站内相对路径、同源地址、mailto/javascript 等不在此列。
+  function isExternalLinkHref(value, base = EXTERNAL_LINK_BASE) {
+    const raw = String(value || "").trim();
+    if (!raw) return false;
+    try {
+      const url = new URL(raw, base || EXTERNAL_LINK_BASE);
+      if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+      const baseUrl = new URL(base || EXTERNAL_LINK_BASE);
+      return url.origin !== baseUrl.origin || /(?:^|\.)zhihu\.com$/i.test(url.hostname);
+    } catch {
+      return false;
+    }
+  }
+
   function imageError(file) {
     if (!file || !IMAGE_MIMES.includes(file.type)) return "请选择 JPG、PNG 或 WebP 格式的图片。";
     if (!file.size || file.size > 8 * 1024 * 1024) return "请选择 8 MB 以内的非空图片。";
@@ -4269,6 +4285,8 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       if (event.key !== "Escape") return;
       // 正在输入框里打字时按 Esc（关输入法候选、关弹层）不该把整轮探索清掉
       if (event.target?.closest?.("input,textarea,select,[contenteditable]")) return;
+      // 外链提醒 / 确认开着时，Esc 只关这张卡，不穿透去清探索状态
+      if (linkGateOpen) { event.preventDefault?.(); dismissLinkGate(); return; }
       // 设置面板开着时，Esc 先收设置
       if (memoryOpen) { event.preventDefault?.(); setMemoryOpen(false); return; }
       if (!frozen) return;
@@ -7417,18 +7435,113 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     }
     applyUserMode(readUserMode());
     window.addEventListener("pointatlas:mode-changed", ev => applyUserMode(ev?.detail?.mode));
-    // 儿童模式的外链由脚本兜底拦截：按钮能隐藏，动态生成的答主/出处链接也必须收起。
+
+    // ── 独立探索页的外链提醒 / 家长确认 ─────────────────────────
+    // 儿童模式先提醒切换家长模式，不跳转、不直接弹家长门禁；
+    // 家长模式仍先弹确认，点「继续打开」后才在新标签打开。
+    // 主页 /home/ 由 App.vue 统一接管（Vue 弹层在页面叠层之上），此处只服务独立探索页。
+    const CHILD_LINK_REMINDER = "当前处于儿童模式，需要切换至家长模式后才能打开链接。";
+    let linkGateOpen = false;
+    let linkGateKind = "";
+    let pendingExternalUrl = "";
+
+    function embeddedInHomeExplore() {
+      return typeof document !== "undefined"
+        && typeof document.querySelector === "function"
+        && !!document.querySelector(".home .explore-root");
+    }
+
+    function currentPageHref() {
+      if (typeof location !== "undefined" && location.href) return location.href;
+      return EXTERNAL_LINK_BASE;
+    }
+
+    function showLinkGate(kind, url) {
+      const gate = el("link-gate");
+      if (!gate) return;
+      linkGateKind = kind === "confirm" ? "confirm" : "reminder";
+      pendingExternalUrl = linkGateKind === "confirm" ? String(url || "") : "";
+      linkGateOpen = true;
+      gate.setAttribute("data-kind", linkGateKind);
+      gate.setAttribute("role", linkGateKind === "reminder" ? "alertdialog" : "dialog");
+
+      const title = el("link-gate-title");
+      const note = el("link-gate-note");
+      const urlEl = el("link-gate-url");
+      const cancel = el("link-gate-cancel");
+      const ok = el("link-gate-ok");
+      if (linkGateKind === "reminder") {
+        if (title) title.textContent = "儿童模式提醒";
+        if (note) note.textContent = CHILD_LINK_REMINDER;
+        if (urlEl) { urlEl.textContent = ""; urlEl.hidden = true; }
+        if (cancel) cancel.hidden = true;
+        if (ok) ok.textContent = "知道了";
+      } else {
+        if (title) title.textContent = "要打开这个外部链接吗？";
+        if (note) note.textContent = "这会在新标签页打开外部网站，内容由对方发布，指间万象无法替它把关。";
+        if (urlEl) { urlEl.textContent = pendingExternalUrl; urlEl.hidden = !pendingExternalUrl; }
+        if (cancel) cancel.hidden = false;
+        if (ok) ok.textContent = "继续打开";
+      }
+      gate.hidden = false;
+      if (ok && typeof ok.focus === "function") {
+        try { ok.focus({preventScroll: true}); } catch { ok.focus(); }
+      }
+    }
+
+    function dismissLinkGate() {
+      const gate = el("link-gate");
+      if (gate) gate.hidden = true;
+      linkGateOpen = false;
+      linkGateKind = "";
+      pendingExternalUrl = "";
+    }
+
+    function confirmLinkGate() {
+      if (!linkGateOpen || linkGateKind !== "confirm" || !pendingExternalUrl) return;
+      const url = pendingExternalUrl;
+      dismissLinkGate();
+      try {
+        if (typeof window !== "undefined" && typeof window.open === "function") {
+          window.open(url, "_blank", "noopener,noreferrer");
+        }
+      } catch {}
+    }
+
+    const linkGateCancel = el("link-gate-cancel");
+    if (linkGateCancel && typeof linkGateCancel.addEventListener === "function") {
+      linkGateCancel.addEventListener("click", dismissLinkGate);
+    }
+    const linkGateOk = el("link-gate-ok");
+    if (linkGateOk && typeof linkGateOk.addEventListener === "function") {
+      linkGateOk.addEventListener("click", () => {
+        if (linkGateKind === "confirm") confirmLinkGate();
+        else dismissLinkGate();
+      });
+    }
+    const linkGateEl = el("link-gate");
+    if (linkGateEl && typeof linkGateEl.addEventListener === "function") {
+      linkGateEl.addEventListener("click", event => {
+        if (event && event.target === linkGateEl) dismissLinkGate();
+      });
+    }
+
+    // 任何离开本站的 HTTP(S) 链接都由脚本统一兜底：
+    // 动态生成的答主/出处/灵感链接即使没有 data-parent-only，也不会在儿童态直接打开。
     if (typeof document.addEventListener === "function") {
       document.addEventListener("click", event => {
+        if (embeddedInHomeExplore()) return;
         const link = event.target && event.target.closest ? event.target.closest("a[href]") : null;
         if (!link) return;
         const href = link.getAttribute("href") || "";
+        if (!isExternalLinkHref(href, currentPageHref())) return;
+        let targetUrl = href;
+        try { targetUrl = new URL(href, currentPageHref()).href; } catch {}
+        event.preventDefault();
+        event.stopPropagation();
+        if (typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
         const child = (el("call")?.getAttribute("data-user-mode") || "child") !== "parent";
-        if (child && /^https?:\/\/(?:[a-z0-9-]+\.)*zhihu\.com(?:\/|$)/i.test(href)) {
-          event.preventDefault();
-          event.stopPropagation();
-          setWhisper("外链只在家长模式开放哦～", 2400);
-        }
+        showLinkGate(child ? "reminder" : "confirm", targetUrl);
       }, true);
     }
 
@@ -7937,7 +8050,16 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
   }
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = {imageArea, imagePoint, safeSourceUrl, imageError, makeClock, parseSseEvents, encodeWav16k};
+    module.exports = {
+      imageArea,
+      imagePoint,
+      safeSourceUrl,
+      isExternalLinkHref,
+      imageError,
+      makeClock,
+      parseSseEvents,
+      encodeWav16k
+    };
   }
   if (typeof document !== "undefined") start();
 })();

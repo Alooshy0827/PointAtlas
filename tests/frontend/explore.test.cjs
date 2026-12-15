@@ -164,6 +164,13 @@ async function openDemo({stream, quiz, customSpeech, Audio, AudioContext, create
     querySelectorAll: () => [],
     querySelector: selector => (selector === ".sheet-card" ? get("sheet-card")
       : selector === ".nudge-avatar" ? frame : null)};
+  const docListeners = new Map();
+  document.addEventListener = (name, handler) => {
+    if (!docListeners.has(name)) docListeners.set(name, []);
+    docListeners.get(name).push(handler);
+  };
+  const opened = [];
+  browser.open = (...args) => { opened.push(args); };
   vm.runInNewContext(fs.readFileSync(scriptPath, "utf8"), {
     document,
     window: {...browser, Audio, AudioContext, visualViewport, innerHeight: visualViewport ? 800 : undefined,
@@ -175,6 +182,20 @@ async function openDemo({stream, quiz, customSpeech, Audio, AudioContext, create
     ...(stream ? {TextDecoder, ReadableStream} : {}), ...globals
   });
   await flush();
+  const fireDocument = (type, attrs = {}) => {
+    const event = {
+      type,
+      defaultPrevented: false,
+      propagationStopped: false,
+      immediatePropagationStopped: false,
+      preventDefault() { this.defaultPrevented = true; },
+      stopPropagation() { this.propagationStopped = true; },
+      stopImmediatePropagation() { this.immediatePropagationStopped = true; },
+      ...attrs
+    };
+    for (const handler of docListeners.get(type) || []) handler(event);
+    return event;
+  };
   const choose = name => {
     const input = get("upload");
     input.files = [photo(name)];
@@ -189,7 +210,7 @@ async function openDemo({stream, quiz, customSpeech, Audio, AudioContext, create
     browser.fire("click", {isTrusted: true});
     get("surface").fire("click", {detail: 1, clientX: x, clientY: y});
   };
-  return {get, points, uploads, stops, clickPoint, speech, files, requests, choose, document, frame};
+  return {get, points, uploads, stops, clickPoint, speech, files, requests, choose, document, frame, fireDocument, opened};
 }
 
 test("手机键盘缩小可视区域时抬高输入栏，失焦后恢复", async () => {
@@ -1837,4 +1858,51 @@ test("知乎暂无合适出处时自动突出「去知乎发问」反哺入口",
   get("ask-zhihu-trigger").fire("click");
   assert.equal(get("zhihu-ask-card").hidden, false);
   assert.match(get("zhihu-ask-draft").value, /日晷/);
+});
+
+function externalAnchor(href) {
+  return {
+    getAttribute(name) { return name === "href" ? href : null; },
+    closest(selector) { return selector === "a[href]" ? this : null; }
+  };
+}
+
+test("独立探索页：儿童点外链先提醒，家长点外链确认后才打开新标签", async () => {
+  const {get, fireDocument, opened} = await openDemo({upload: false});
+  const call = get("call");
+  const reminder = "当前处于儿童模式，需要切换至家长模式后才能打开链接。";
+
+  call.setAttribute("data-user-mode", "child");
+  const childEvent = fireDocument("click", {
+    target: externalAnchor("https://www.zhihu.com/question/1/answer/2")
+  });
+  assert.equal(childEvent.defaultPrevented, true);
+  assert.equal(childEvent.propagationStopped, true);
+  assert.equal(childEvent.immediatePropagationStopped, true);
+  assert.equal(opened.length, 0);
+  assert.equal(get("link-gate").hidden, false);
+  assert.equal(get("link-gate").getAttribute("data-kind"), "reminder");
+  assert.equal(get("link-gate-title").textContent, "儿童模式提醒");
+  assert.equal(get("link-gate-note").textContent, reminder);
+  assert.equal(get("link-gate-url").hidden, true);
+  assert.equal(get("link-gate-cancel").hidden, true);
+  assert.equal(get("link-gate-ok").textContent, "知道了");
+  get("link-gate-ok").fire("click");
+  assert.equal(get("link-gate").hidden, true);
+
+  call.setAttribute("data-user-mode", "parent");
+  const parentEvent = fireDocument("click", {
+    target: externalAnchor("https://www.zhihu.com/question/9/answer/9")
+  });
+  assert.equal(parentEvent.defaultPrevented, true);
+  assert.equal(opened.length, 0, "确认前不能打开新标签");
+  assert.equal(get("link-gate").hidden, false);
+  assert.equal(get("link-gate").getAttribute("data-kind"), "confirm");
+  assert.equal(get("link-gate-title").textContent, "要打开这个外部链接吗？");
+  assert.equal(get("link-gate-url").textContent, "https://www.zhihu.com/question/9/answer/9");
+  assert.equal(get("link-gate-cancel").hidden, false);
+  assert.equal(get("link-gate-ok").textContent, "继续打开");
+  get("link-gate-ok").fire("click");
+  assert.equal(get("link-gate").hidden, true);
+  assert.deepEqual(opened, [["https://www.zhihu.com/question/9/answer/9", "_blank", "noopener,noreferrer"]]);
 });

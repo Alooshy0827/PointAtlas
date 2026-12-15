@@ -36,12 +36,17 @@ test("朝向、坐下、扫描和等待状态真实写入 3D 状态", () => {
   assert.match(explore, /if \(mascot3d\) \{\s*mascot3d\.dispose\(\);\s*mascot3d = null;/s);
 });
 
-test("儿童模式动态知乎外链由脚本兜底拦截", () => {
+test("儿童模式动态知乎原文/外链先提醒切换家长模式", () => {
   const explore = read("frontend/assets/explore.js");
   const app = read("pointatlas-home/src/App.vue");
-  assert.match(explore, /外链只在家长模式开放哦/);
+  const reminder = read("pointatlas-home/src/components/LinkReminder.vue");
+  const phrase = "当前处于儿童模式，需要切换至家长模式后才能打开链接。";
+  assert.ok(explore.includes(phrase));
+  assert.ok(reminder.includes(phrase));
   assert.match(explore, /event\.preventDefault\(\);\s*event\.stopPropagation\(\);/s);
   assert.match(app, /if \(state\.userMode === 'child'\) \{\s*event\.preventDefault\(\)/s);
+  assert.match(app, /showChildLinkReminder\(\)/);
+  assert.match(app, /<LinkReminder v-if="state\.linkReminder"/);
 });
 
 test("教程仅对儿童自动开播，且无摄像头行动步指向可点击示范图", () => {

@@ -1,6 +1,15 @@
 <script setup>
 import { defineAsyncComponent, onMounted, onBeforeUnmount } from 'vue'
-import { state, boot, settleOverlay, unlockParentMode, closeParentGate, askExternal, finishModeSwitch } from './store/home.js'
+import {
+  state,
+  boot,
+  settleOverlay,
+  unlockParentMode,
+  closeParentGate,
+  askExternal,
+  showChildLinkReminder,
+  finishModeSwitch
+} from './store/home.js'
 import ExploreStage from './components/ExploreStage.vue'
 import TopBar from './components/TopBar.vue'
 import MessageStack from './components/MessageStack.vue'
@@ -10,6 +19,7 @@ import SettingsDialog from './components/SettingsDialog.vue'
 import OnboardingOverlay from './components/OnboardingOverlay.vue'
 import ParentGate from './components/ParentGate.vue'
 import LinkConfirm from './components/LinkConfirm.vue'
+import LinkReminder from './components/LinkReminder.vue'
 import KidRestReminder from './components/KidRestReminder.vue'
 import ModeSwitchOverlay from './components/ModeSwitchOverlay.vue'
 
@@ -22,17 +32,32 @@ const TreasureSheet = defineAsyncComponent(() => import('./components/TreasureSh
 
 onMounted(boot)
 
-// 家长模式点知乎外链：先弹确认再走；儿童模式外链本来就收起来了
+// 所有离开本站的 HTTP(S) 链接（知乎原文/答主外链及第三方外链）统一按模式处理：
+// 儿童态先提醒切换家长模式；家长态仍走离站确认。
+function externalHref(href) {
+  try {
+    const url = new URL(href, window.location.href)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return ''
+    if (!/(?:^|\.)zhihu\.com$/i.test(url.hostname) && url.origin === window.location.origin) return ''
+    return url.href
+  } catch {
+    return ''
+  }
+}
+
 function onLinkClick(event) {
   const anchor = event.target?.closest?.('a[href]')
   if (!anchor) return
   const href = anchor.getAttribute('href') || ''
-  if (!/^https?:\/\/([a-z0-9-]+\.)*zhihu\.com\//i.test(href)) return
+  const targetUrl = externalHref(href)
+  if (!targetUrl) return
   if (state.userMode === 'child') {
     event.preventDefault()
+    event.stopImmediatePropagation()
+    showChildLinkReminder()
     return
   }
-  if (askExternal(href)) event.preventDefault()
+  if (askExternal(targetUrl)) event.preventDefault()
 }
 
 onMounted(() => document.addEventListener('click', onLinkClick, true))
@@ -83,6 +108,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onLinkClick, true))
 
     <!-- 离开应用去知乎前的确认 -->
     <LinkConfirm v-if="state.linkConfirm" />
+    <LinkReminder v-if="state.linkReminder" />
 
   </div>
 </template>

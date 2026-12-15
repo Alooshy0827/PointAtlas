@@ -6113,6 +6113,24 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
   75% { transform: translateX(5px); }
 }
 
+/* 外链提醒 / 家长模式外链确认：复用家长门禁的纸卡外壳，只补链接与按钮排布 */
+.link-gate-card { width: min(380px, 100%); }
+.link-gate-url {
+  margin: 0 0 14px; padding: 8px 10px;
+  border: 1.5px dashed #8fb4da; border-radius: 10px 13px 9px 12px;
+  background: #eaf3fc; color: #46566b;
+  font-size: 14px; line-height: 1.45; text-align: left;
+  overflow-wrap: anywhere;
+}
+.link-gate-url[hidden] { display: none; }
+.link-gate-actions {
+  display: flex; align-items: center; justify-content: center;
+  flex-wrap: wrap; gap: 10px;
+}
+.link-gate-actions .solo-gate-cancel { margin-top: 0; }
+.link-gate-actions .solo-gate-option { min-width: 104px; }
+.link-gate-actions [hidden] { display: none; }
+
 /* ── 过滤机制动画：非模态浮卡（pointer-events:none），播放期间不挡任何探索功能 ── */
 .safety-anim {
   position: fixed; z-index: 300;

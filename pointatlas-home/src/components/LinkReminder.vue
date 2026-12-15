@@ -1,0 +1,25 @@
+<script setup>
+// 儿童模式点到知乎原文/外链：只提醒需要先切家长模式，不跳转也不直接弹家长确认框。
+import { dismissLinkReminder } from '../store/home.js'
+import { useEscape } from '../lib/useEscape.js'
+
+useEscape(dismissLinkReminder)
+</script>
+
+<template>
+  <div
+    class="gate"
+    role="alertdialog"
+    aria-modal="true"
+    aria-labelledby="link-reminder-title"
+    aria-describedby="link-reminder-note"
+  >
+    <div class="gate-card">
+      <strong class="gate-title" id="link-reminder-title">儿童模式提醒</strong>
+      <p class="gate-note" id="link-reminder-note">当前处于儿童模式，需要切换至家长模式后才能打开链接。</p>
+      <div class="link-confirm-actions">
+        <button type="button" class="onb-ok" @click="dismissLinkReminder">知道了</button>
+      </div>
+    </div>
+  </div>
+</template>
