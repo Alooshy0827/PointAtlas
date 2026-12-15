@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from backend.agents import explanation as exp
+from backend.provenance import source_md5
 
 
 def answered(label, text, question="", **detail):
@@ -28,12 +29,14 @@ class ExplanationTests(unittest.TestCase):
         self.assertIn("阿禾", answer["text"])
         self.assertIn("阿禾写道：“去年冬天，我在树林里捡到", answer["text"])
         self.assertIn(answer["source"]["evidence"], passage)
+        self.assertEqual(answer["source"]["source_md5"], source_md5(answer["source"]))
 
     def test_unavailable_photo_narration_quotes_the_source_photo_observation(self):
         source = dict(author="阿禾", title="分享你拍到的昆虫照片", evidence="这只蝴蝶的翅膀上有两条细纹。")
         result = asyncio.run(exp._narrate_source("science", source, "翅膀", "翅膀", "", ""))
         self.assertEqual(result["narration"], "excerpt")
         self.assertEqual(result["source"], source)
+        self.assertNotIn("source_md5", result["source"])
         self.assertIn("知乎作者阿禾说的是原文里的那张照片。", result["text"])
         self.assertIn("“" + source["evidence"] + "”", result["text"])
 
@@ -136,9 +139,23 @@ class ExplanationTests(unittest.TestCase):
         self.assertEqual([c.kwargs["source"]["url"] for c in self.narrate.await_args_list], [story["Url"], fact["Url"]])
         self.assertEqual(answer["query"], search.await_args.args[0])
         self.assertEqual([d["author"] for e, d in events if e == "matched"], ["阿禾", "小石"])
+        self.assertEqual([d.get("source_md5") for e, d in events if e == "matched"],
+                         [source_md5(story), source_md5(fact)])
         self.assertEqual((answer["source"]["url"], credit["source"], credit["narration"]),
                          (fact["Url"], answer["source"], "attribution"))
         self.assertIn("小石", credit["text"])
+
+    def test_perspective_explanation_recomputes_source_md5(self):
+        self.narrate.side_effect = None
+        self.narrate.return_value = "阿禾讲到，蚕茧可以保护里面的蛹。"
+        perspective = {
+            "author": "阿禾", "title": "蚕茧的用处", "kind": "science",
+            "url": "https://www.zhihu.com/question/10/answer/20",
+            "evidence": "蚕茧可以保护里面的蛹，让它安稳生长。",
+        }
+        result = asyncio.run(exp.explain_perspective(perspective, "蚕茧"))
+        self.assertEqual(result["status"], "matched")
+        self.assertEqual(result["source"]["source_md5"], source_md5(perspective))
 
     def test_second_same_batch_refusal_finishes_without_source_or_third_narration(self):
         rows = [

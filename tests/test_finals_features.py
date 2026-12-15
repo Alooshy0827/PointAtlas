@@ -12,6 +12,7 @@ from backend.agents.point_vision import _parse_hotspots
 from backend.agents.source_match import extract_zhihu_question, match_perspectives, match_source
 from backend.agents.zhida_narrator import generate_zhihu_quiz
 from backend.explore_web import create_app
+from backend.provenance import source_md5
 from test_explore_web import png
 
 
@@ -154,8 +155,12 @@ class FinalsRoutesTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(pt.status_code, 200)
             body = pt.json()
             self.assertEqual(body["zhihu_question"], "为什么故宫屋檐上要排一排屋脊兽？")
+            self.assertEqual(body["source_md5"], source_md5(explanation["source"]))
+            self.assertEqual(body["sources"][0]["source_md5"], body["source_md5"])
             self.assertEqual(len(body["perspectives"]), 2)
             self.assertTrue(body["perspectives"][0]["active"])
+            self.assertEqual([p["source_md5"] for p in body["perspectives"]],
+                             [source_md5(perspectives[0]), source_md5(perspectives[1])])
 
             # 2. Switch perspective to p1
             sw = await self.client.post(
@@ -166,8 +171,11 @@ class FinalsRoutesTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(sw.status_code, 200)
             sw_body = sw.json()
             self.assertEqual(sw_body["sources"][0]["author"], "古建漫游者")
+            self.assertEqual(sw_body["source_md5"], source_md5(alt_explanation["source"]))
+            self.assertEqual(sw_body["sources"][0]["source_md5"], sw_body["source_md5"])
             self.assertTrue(sw_body["perspectives"][1]["active"])
             self.assertFalse(sw_body["perspectives"][0]["active"])
+            self.assertEqual(sw_body["perspectives"][1]["source_md5"], sw_body["source_md5"])
 
             # 3. Unknown perspective returns 404
             bad = await self.client.post(

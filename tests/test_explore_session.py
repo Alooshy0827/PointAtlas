@@ -9,11 +9,14 @@ from httpx import ASGITransport, AsyncClient
 
 from backend.agents import explanation
 from backend.explore_web import create_app
+from backend.provenance import attach_source_md5, source_md5
 from test_explore_web import png
 
 DETAIL = {"status": "recognized", "object": "车票", "label": "小孔", "bbox": [.1, .2, .1, .1]}
-SOURCE = {"title": "车票如何检票？", "author": "测试作者", "url": "https://www.zhihu.com/question/1/answer/2",
-          "evidence": "测试证据"}
+SOURCE = attach_source_md5({
+    "title": "车票如何检票？", "author": "测试作者", "url": "https://www.zhihu.com/question/1/answer/2",
+    "evidence": "测试证据",
+})
 EXPLANATION = {"status": "matched", "kind": "science", "text": "测试讲述", "narration": "zhida", "query": "纸车票 小孔", "source": SOURCE}
 
 
@@ -223,10 +226,13 @@ class ExploreSessionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await next_event(), ("searching", {"query": "树叶"}))
                 search.set()
                 self.assertEqual(await next_event(), ("matched", {"author": "阿禾", "title": hit["Title"],
-                                                                 "kind": "science"}))
+                                                                 "kind": "science",
+                                                                 "source_md5": source_md5(hit)}))
                 narration.set()
                 event, result = await next_event()
                 self.assertEqual((event, result["status"], result["sources"][0]["url"]), ("result", "ok", hit["Url"]))
+                self.assertEqual(result["source_md5"], source_md5(hit))
+                self.assertEqual(result["sources"][0]["source_md5"], source_md5(hit))
                 self.assertIsNone(await next_event())
 
             await self.upload(2)  # Run the legacy request independently with the same image and providers.
@@ -249,7 +255,8 @@ class ExploreSessionTests(unittest.IsolatedAsyncioTestCase):
             followup = await self.point(3, interaction="direct", question="能换个说法吗？", stream=True)
             events = sse_events(followup.text)
             self.assertEqual(events[:-1], [recognized, ("matched", {"author": SOURCE["author"],
-                                              "title": SOURCE["title"], "kind": EXPLANATION["kind"]})])
+                                              "title": SOURCE["title"], "kind": EXPLANATION["kind"],
+                                              "source_md5": SOURCE["source_md5"]})])
             self.assertEqual(events[-1][0], "result")
             self.assertEqual(events[-1][1]["text"], narrate.return_value)
             credit = await self.point(4, interaction="direct", question="谁写的？", stream=True)
@@ -436,6 +443,7 @@ class ExploreSessionTests(unittest.IsolatedAsyncioTestCase):
         a, b = await asyncio.gather(self.point(2, question="小孔"), self.point(2, question="小孔"))
         self.assertEqual(a.json(), b.json())
         self.assertEqual(a.json()["sources"], [SOURCE])
+        self.assertEqual(a.json()["source_md5"], SOURCE["source_md5"])
         self.assertEqual(a.json()["query"], EXPLANATION["query"])
         self.assertEqual(a.json()["mode"], "science")
         self.assertEqual(self.explain.await_count, 1)
@@ -465,7 +473,7 @@ class ExploreSessionTests(unittest.IsolatedAsyncioTestCase):
     async def test_direct_rename_starts_fresh_and_restores_on_new_upload(self):
         await self.point(interaction="direct")
         self.inspect.return_value = {**DETAIL, "label": "徽章", "method": "child_confirmed"}
-        new_source = {**SOURCE, "title": "徽章的设计"}
+        new_source = attach_source_md5({**SOURCE, "title": "徽章的设计"})
         self.explain.return_value = {**EXPLANATION, "source": new_source}
         corrected = (await self.point(2, interaction="direct", rename=True, question="徽章")).json()
         self.assertEqual((corrected["detail"], corrected["sources"]), ("徽章", [new_source]))

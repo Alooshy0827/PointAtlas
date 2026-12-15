@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, patch
 
 from backend.agents import source_match as sm
 from backend.agents import zhihu_search as zs
+from backend.provenance import source_md5
 
 
 def row(text, title="蚕茧的用处", url="https://www.zhihu.com/question/10/answer/20"):
@@ -266,6 +267,30 @@ class SourceMatchTests(unittest.TestCase):
         self.assertIn("梅花瓣一样的凹槽", src["evidence"])
         self.assertIn("一圈圈凹纹", src["evidence"])
         self.assertNotIn("无关的回忆", src["evidence"])
+
+    def test_matched_source_and_perspectives_carry_stable_md5(self):
+        detail = {"label": "蚕茧"}
+        first = row("蚕茧可以保护里面的蛹，让它安稳生长。", title="蚕茧的用处 - 知乎",
+                    url="https://www.zhihu.com/question/10/answer/20")
+        second = row("蚕茧由蚕丝构成，能够保护里面的蛹。", title="蚕茧的结构",
+                     url="https://zhuanlan.zhihu.com/p/30")
+        second["AuthorName"] = "另一位作者"
+
+        primary = sm.match_source([first], detail, ["蚕茧"])
+        self.assertIsNotNone(primary)
+        kind, source = primary
+        self.assertRegex(source["source_md5"], r"^[0-9a-f]{32}$")
+        self.assertEqual(source["source_md5"], source_md5(first))
+
+        same_post = dict(first, Url=first["Url"] + "?utm_source=search#fragment")
+        kind_again, source_again = sm.match_source([same_post], detail, ["蚕茧"])
+        self.assertEqual((kind_again, source_again["source_md5"]), (kind, source["source_md5"]))
+
+        perspectives = sm.match_perspectives([first, second], detail, ["蚕茧"], kind, source, limit=3)
+        self.assertEqual(len(perspectives), 2)
+        self.assertEqual(perspectives[0]["source_md5"], source["source_md5"])
+        for perspective in perspectives:
+            self.assertEqual(perspective["source_md5"], source_md5(perspective))
 
 
 if __name__ == "__main__":

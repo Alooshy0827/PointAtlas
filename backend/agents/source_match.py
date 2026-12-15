@@ -13,6 +13,7 @@ from .object_detail import (
     is_animal_owner, keywords, question_search_terms, safe_open_noun, unsafe_lookup_text, _public_noun_groups,
 )
 from .point_vision import VISION_DOMAINS
+from ..provenance import attach_source_md5
 
 
 RELATED = {
@@ -753,7 +754,9 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
                     or rejected and evidence != sentence and _repeats_passage(evidence, rejected)):
                 continue
             kind = "science" if (not focus and preferred_kind == "science" and science) else ("story" if story else "science")
-            source = {"title":title, "author":author, "url":url, "evidence":evidence}
+            source = attach_source_md5({
+                "title":title, "author":author, "url":url, "evidence":evidence,
+            })
             rank = (not inferred, score)
             if best is None or rank > best[0]:
                 best = (rank, kind, source)
@@ -826,6 +829,7 @@ def match_perspectives(items, detail, anchors, primary_kind: str, primary_source
     """Extract up to `limit` distinct real Zhihu author perspectives from one search batch."""
     if not isinstance(primary_source, dict) or not primary_source.get("url"):
         return []
+    primary_source = attach_source_md5(primary_source)
     lens, lens_label = _classify_lens(primary_kind, primary_source)
     picked: list[dict] = [{
         "id": "p0",
@@ -838,6 +842,8 @@ def match_perspectives(items, detail, anchors, primary_kind: str, primary_source
         "url": primary_source.get("url", ""),
         "active": True,
     }]
+    if primary_source.get("source_md5"):
+        picked[0]["source_md5"] = primary_source["source_md5"]
     if not items or limit <= 1:
         return picked
 
@@ -870,6 +876,7 @@ def match_perspectives(items, detail, anchors, primary_kind: str, primary_source
         if not nxt:
             break
         n_kind, n_source = nxt
+        n_source = attach_source_md5(n_source)
         post_key = _post_key(n_source["url"])
         if post_key in used_posts:
             break
@@ -883,7 +890,7 @@ def match_perspectives(items, detail, anchors, primary_kind: str, primary_source
         # If two non-story perspectives share the same lens label, distinguish the second clearly
         if any(p["lens"] == n_lens for p in picked) and n_lens == "principle":
             n_lens, n_label = "funfact", "另一视角"
-        picked.append({
+        item = {
             "id": f"p{len(picked)}",
             "lens": n_lens,
             "lens_label": n_label,
@@ -893,5 +900,8 @@ def match_perspectives(items, detail, anchors, primary_kind: str, primary_source
             "evidence": n_source.get("evidence", ""),
             "url": n_source.get("url", ""),
             "active": False,
-        })
+        }
+        if n_source.get("source_md5"):
+            item["source_md5"] = n_source["source_md5"]
+        picked.append(item)
     return picked

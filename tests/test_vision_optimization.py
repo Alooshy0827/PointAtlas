@@ -13,6 +13,7 @@ from PIL import Image, ImageDraw
 from backend.agents import explanation, object_detail as obj, point_vision as vision
 from backend.agents.native_cache import FrameVisionCache
 from backend.agents.source_match import match_source, plan_search
+from backend.provenance import source_md5
 
 
 def post(title, sentence, number=1):
@@ -358,7 +359,10 @@ class SearchGrounding(unittest.TestCase):
                     explanation, "narrate", AsyncMock(side_effect=explanation.ZhidaUnavailable())):
                 answer = asyncio.run(explanation.explain_detail(dict(detail, status="recognized", open_label=True)))
                 self.assertEqual([c.args[0] for c in search.await_args_list], [first, second])
-                self.assertEqual(answer["source"], dict(title="观察笔记", author="作者2", url=good["Url"], evidence=text))
+                self.assertEqual(answer["source"], {
+                    "title": "观察笔记", "author": "作者2", "url": good["Url"], "evidence": text,
+                    "source_md5": source_md5(good),
+                })
                 self.assertNotIn("zhihu_question", answer)
                 self.assertEqual(len(answer["perspectives"]), 1)
 

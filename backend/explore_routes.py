@@ -29,6 +29,7 @@ from backend.agents import journal_related, treasure_map
 from backend.explore_asr import MAX_ASR_BYTES, AsrUnavailable, remote_asr_enabled, transcribe_bailian_asr
 from backend.explore_speech import fetch_bailian_speech, read_limited, speech_provider, split_speech_segments
 from backend.explore_timing import PointTiming, timed
+from backend.provenance import attach_source_md5, source_md5
 
 router = APIRouter(prefix="/api/explore")
 MAX_FILE_BYTES = 8 * 1024 * 1024
@@ -196,7 +197,7 @@ def _public_perspectives(items: list[dict] | None, active_id: str = "p0") -> lis
         if not ev:
             # 没有可读依据的视角，点了也只会弹「没能切过去」——压根别放进卡片
             continue
-        out.append({
+        row = {
             "id": str(item["id"]),
             "lens": str(item.get("lens") or "principle"),
             "lens_label": str(item.get("lens_label") or "行家拆解"),
@@ -206,7 +207,11 @@ def _public_perspectives(items: list[dict] | None, active_id: str = "p0") -> lis
             "excerpt": ev[:88] + ("…" if len(ev) > 88 else ""),
             "url": str(item.get("url") or ""),
             "active": str(item["id"]) == active_id,
-        })
+        }
+        digest = source_md5(row)
+        if digest:
+            row["source_md5"] = digest
+        out.append(row)
     return out
 
 
@@ -622,6 +627,11 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
                     query_detail["photo_context"] = photo_ctx
             explanation = await explain_detail(query_detail, question, on_progress=run.progress)
         source = explanation.get("source")
+        if isinstance(source, dict):
+            traced = attach_source_md5(source)
+            if traced is not source:
+                source = traced
+                explanation = {**explanation, "source": source}
         matched = explanation["status"] == "matched" and source is not None
         is_fallback = (
             explanation["status"] == "fallback"
@@ -632,6 +642,8 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
             "unavailable" if explanation["status"] == "unavailable" else "no_match"),
             text=explanation["text"], mode=explanation["kind"], narration=explanation.get("narration", "none"),
             sources=[source] if matched else [], query=explanation.get("query", ""))
+        if matched and isinstance(source, dict) and source.get("source_md5"):
+            result["source_md5"] = source["source_md5"]
         if matched and explanation.get("zhihu_question"):
             result["zhihu_question"] = explanation["zhihu_question"]
             result["zhihu_question_url"] = explanation.get("zhihu_question_url", "")
@@ -1217,6 +1229,11 @@ async def switch_perspective(body: PerspectiveRequest, session: Session = Depend
     if session.closed or body.version != session.version or body.selection != session.selection or session.run is not run:
         raise stale()
     source = explanation.get("source")
+    if isinstance(source, dict):
+        traced = attach_source_md5(source)
+        if traced is not source:
+            source = traced
+            explanation = {**explanation, "source": source}
     matched = explanation.get("status") == "matched" and source is not None
     if not matched:
         raise HTTPException(422, explanation.get("text") or "这个视角暂时无法讲述。")
@@ -1229,6 +1246,8 @@ async def switch_perspective(body: PerspectiveRequest, session: Session = Depend
         sources=[source],
         perspectives=_public_perspectives(perspectives, body.perspective_id),
     )
+    if source.get("source_md5"):
+        base["source_md5"] = source["source_md5"]
     if session.explanation.get("zhihu_question"):
         base["zhihu_question"] = session.explanation["zhihu_question"]
         base["zhihu_question_url"] = session.explanation.get("zhihu_question_url", "")

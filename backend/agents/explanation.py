@@ -6,6 +6,7 @@ from inspect import isawaitable
 import re
 
 from ..explore_timing import timed
+from ..provenance import attach_source_md5
 from .content_safety import is_explore_safe
 from .narration_audit import NarrationRejected, answers_followup, audit_narration_llm, specific_followup
 from .object_detail import question_search_terms, safe_instrument_pair, unsafe_lookup_text
@@ -49,8 +50,11 @@ async def _narrate_source(kind, source, label, query, question, previous_text, o
                           persona_style="balanced", emotion="", live_capture=False):
     # The model can supply only the spoken script. Citations always come from
     # the matched search hit, including when narration degrades to an excerpt.
-    await _progress(on_progress, "matched", {"author": source.get("author", ""),
-                                             "title": source.get("title", ""), "kind": kind})
+    source = attach_source_md5(source)
+    matched = {"author": source.get("author", ""), "title": source.get("title", ""), "kind": kind}
+    if source.get("source_md5"):
+        matched["source_md5"] = source["source_md5"]
+    await _progress(on_progress, "matched", matched)
     if question and qwen_followup_available():
         try:
             with timed("narration"):
@@ -164,6 +168,9 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
                     "text": "刚才那段是看山小百科的第三方 AI 补充。我没找到能引用的知乎原文。"
                             "你可以点「去知乎发问」，邀请知乎答主来写！"}
         if previous_source:
+            previous_source = attach_source_md5(previous_source)
+            if previous_source is not previous.get("source"):
+                previous = {**previous, "source": previous_source}
             author = previous_source["author"]
             return {**previous, "narration": "attribution",
                     "text": f"这一段来自知乎作者{author}。你可以打开下方的原文，找到这句话的出处。"}
@@ -339,6 +346,7 @@ async def explain_perspective(perspective: dict, label: str, *, query: str = "",
         "url": perspective.get("url", ""),
         "evidence": perspective.get("evidence", ""),
     }
+    source = attach_source_md5(source)
     kind = "story" if perspective.get("kind") == "story" else "science"
     try:
         return await _audited_source(kind, source, label or "这个细节", query, "", "",
