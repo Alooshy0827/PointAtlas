@@ -91,7 +91,7 @@
   .home .rest-btn:active { transform: none; }
 }
 
-/* 家长设置里的阈值选项：一排小纸签（整张设置弹窗只在家长态渲染） */
+/* 家长设置里的阈值选项：一排纸签（整张设置弹窗只在家长态渲染） */
 .home .h-sheet.paper-sheet .rest-opts {
   display: inline-flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end;
 }

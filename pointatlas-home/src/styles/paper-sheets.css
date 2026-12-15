@@ -68,7 +68,7 @@
 .home .h-sheet.paper-sheet .h-sheet-head .x:active,
 .home .h-sheet.tsheet .h-sheet-head .x:active { transform: translateY(2px); box-shadow: 0 1px 0 #b5ccd9; }
 
-/* ── 3. 正文：纸面上摆一张张小纸片 ───────────────────────────────── */
+/* ── 3. 正文：纸面上摆一张张纸片 ───────────────────────────────── */
 .home .h-sheet.paper-sheet .h-sheet-body,
 .home .h-sheet.tsheet .h-sheet-body {
   background: transparent;

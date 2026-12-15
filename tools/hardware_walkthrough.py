@@ -643,7 +643,7 @@ def step_projection(report: Report, ctx: dict, args) -> None:
 
             blit_center("投影走查：把四角 L 标记对齐灰色垫子", int(fh * 0.03),
                         font_title, (255, 246, 224))
-            blit_center("64 px 标题：小纸陪你读绘本", int(fh * 0.42),
+            blit_center("64 px 标题：刘看山陪你读绘本", int(fh * 0.42),
                         font_title, (255, 246, 224))
             blit_center("40 px 提示：把书放到光框中间", int(fh * 0.53),
                         font_hint, (255, 246, 224))
@@ -1146,7 +1146,7 @@ def step_voice(report: Report, ctx: dict, args) -> None:
             return
         print(f"  请说：{args.expected}", flush=True)
         _cue("麦克风录音")
-        _announce("请说：小纸，讲一讲这一页。听到下一声提示后开始说。",
+        _announce("请说：刘看山，讲一讲这一页。听到下一声提示后开始说。",
                   report.out_dir)
         _start_beep()
         rec.start()
@@ -1278,7 +1278,7 @@ def step_tts(report: Report, ctx: dict, args) -> None:
     except Exception as exc:                         # noqa: BLE001
         _add(report, "tts", FAIL, f"TTS 模块不可用：{exc!r}")
         return
-    text = "你好呀，我是小纸。把书放到光里，我们开始读吧。"
+    text = "你好呀，我是刘看山。把书放到光里，我们开始读吧。"
     path = report.out_dir / "tts.wav"
     try:
         print(f"  合成：{text}", flush=True)
@@ -1372,7 +1372,7 @@ def step_live(report: Report, ctx: dict, args) -> None:
     input("  完成 7 步教程和 5 条交互抽查后，回车继续填写结果...")
 
     status, checks, note = _ask_items([
-        ("t_welcome", "教程第 1 步：欢迎页出现，小纸开口说话"),
+        ("t_welcome", "教程第 1 步：欢迎页出现，刘看山开口说话"),
         ("t_place", "教程第 2 步：放书光框出现，放书后自动进入下一步"),
         ("t_listen", "教程第 3 步：听故事有声音"),
         ("t_point", "教程第 4 步：指一指/捏一下被识别并有反馈"),
@@ -1471,7 +1471,7 @@ def main(argv=None) -> int:
     ap.add_argument("--mic", default="", help="麦克风设备索引或名称")
     ap.add_argument("--loopback", default="",
                     help="回环输入设备索引或名称（如“立体声混音”）")
-    ap.add_argument("--expected", default="小纸，讲一讲这一页",
+    ap.add_argument("--expected", default="刘看山，讲一讲这一页",
                     help="语音步骤期望孩子说的话")
     ap.add_argument("--projection-seconds", type=float, default=12.0)
     ap.add_argument("--align-inset", type=float, default=0.02,

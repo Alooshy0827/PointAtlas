@@ -173,7 +173,7 @@ def run(base: str, root: Path, timeout: float) -> int:
     # ---- TTS ----
     r = timed("POST /api/tts",
               lambda: requests.post(f"{base}/api/tts",
-                                    data={"text": "你好，我是小纸"},
+                                    data={"text": "你好，我是刘看山"},
                                     timeout=timeout))
     if r is not None and r.status_code == 200:
         j = r.json()

@@ -5130,7 +5130,7 @@ body {
   align-self: flex-start;
   background: #dcefd9;
 }
-/* 每一行偏好做成一张虚线小纸卡 */
+/* 每一行偏好做成一张虚线边框的纸卡 */
 #call .memory-panel .pref-row {
   align-items: center;
   gap: 6px;

@@ -88,7 +88,7 @@ class TestChildIntents(unittest.TestCase):
                           text)
 
     def test_chat_invitation_to_read(self):
-        # 真机 ASR 原句：小纸，今天陪我读点书
+        # 从语音转写中取出不带称呼的阅读邀请。
         self.assertIs(intent.decide("今天陪我读点书").intent, intent.Intent.CHAT)
 
     def test_confirm_allowed_only_when_asked(self):

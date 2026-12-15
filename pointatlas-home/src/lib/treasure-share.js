@@ -117,7 +117,7 @@ function paper(height, badge) {
   if (!ctx) throw new Error('当前浏览器无法生成手账图片。')
   ctx.fillStyle = PAPER
   ctx.fillRect(0, 0, 750, height)
-  // 固定分布的细小纸纹与两笔微错开的边线。
+  // 固定分布的细密纸纹与两笔微错开的边线。
   ctx.fillStyle = 'rgba(107, 77, 40, .07)'
   for (let i = 0; i < 4500; i++) ctx.fillRect(i * 137 % 750, (i * 97 + i * i) % height, 2, 1)
   ctx.strokeStyle = INK

@@ -448,17 +448,17 @@ def s_video_url():
     return ok, "video 路由已补 url" if ok else "前端拿不到可播放 URL"
 
 
-@run("IP·小纸八视图素材与状态切帧应可用")
+@run("IP·刘看山三视图素材与状态切帧应可用")
 def s_mascot_assets():
     assets = ROOT / "frontend" / "assets"
-    need = ["mascot-hero.png", "mascot-front.png", "mascot-left45.png",
-            "mascot-right45.png", "mascot-back.png"]
+    need = ["kanshan-front.png", "kanshan-side.png", "kanshan-profile.png"]
     missing = [n for n in need if not (assets / n).exists()]
     html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
     backend = (ROOT / "backend" / "main.py").read_text(encoding="utf-8")
     preview = ROOT / "frontend" / "mascot_preview.html"
+    demo = preview.read_text(encoding="utf-8") if preview.is_file() else ""
     ok = (not missing and "setMascot" in html and '"/assets"' in backend
-          and preview.exists())
+          and all(name in html and name in demo for name in need))
     return ok, (f"缺图={missing}，状态切帧已接线，预览页={preview.exists()}"
                 if ok else f"缺图={missing} / 接线不完整")
 
@@ -469,7 +469,7 @@ def s_mascot_http():
     from backend.main import app
     with TestClient(app) as client:
         page = client.get("/")
-        img = client.get("/assets/mascot-front.png")
+        img = client.get("/assets/kanshan-front.png")
     ok = (page.status_code == 200 and "text/html" in page.headers.get("content-type", "")
           and img.status_code == 200
           and img.headers.get("content-type", "").startswith("image/"))

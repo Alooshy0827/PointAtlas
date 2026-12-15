@@ -256,7 +256,7 @@ class _SafeOutputs(StaticFiles):
 
 app.mount("/outputs", _SafeOutputs(directory=str(OUTPUT_DIR)), name="outputs")
 
-# 网页/平板 Demo 由能力层同源托管；吉祥物八视图放在 frontend/assets/，
+# 网页/平板 Demo 由能力层同源托管；刘看山三视图放在 frontend/assets/，
 # 否则 <img src="assets/..."> 会 404（现场最容易出现「图不见了」）。
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 if (FRONTEND_DIR / "assets").exists():

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>小纸 · 指间万象桌面伙伴｜状态与八视图预览</title>
+<title>刘看山 · 指间万象桌面伙伴｜三视图与状态预览</title>
 <style>
   :root {
     --teal:#4CAAA4; --butter:#E9B44C; --cream:#FFF9E9; --cocoa:#5A3B22;
@@ -49,32 +49,29 @@
 </style>
 </head>
 <body>
-  <h1>小纸 · 指间万象桌面伙伴</h1>
-  <p class="lede">八视图状态切帧预览（纯静态，不依赖后端，可直接用浏览器打开）。<br>
-  真实页面：<code>frontend/index.html</code>；小纸定位与后续计划见 <code>README.md</code> §12。</p>
+  <h1>刘看山 · 指间万象桌面伙伴</h1>
+  <p class="lede">这里展示刘看山在本地阅读控制台中的朝向和动作。点击下方按钮，查看听你说话、思考和回应时的样子。</p>
 
-  <h2>01｜角色配色（同时覆盖网页 UI 主色）</h2>
+  <h2>01｜阅读控制台配色</h2>
   <div class="palette">
-    <div class="swatch"><i style="background:#4CAAA4"></i><span>书封青绿 #4CAAA4</span></div>
-    <div class="swatch"><i style="background:#E9B44C"></i><span>书页暖黄 #E9B44C</span></div>
+    <div class="swatch"><i style="background:#4CAAA4"></i><span>青绿 #4CAAA4</span></div>
+    <div class="swatch"><i style="background:#E9B44C"></i><span>暖黄 #E9B44C</span></div>
     <div class="swatch"><i style="background:#FFF9E9"></i><span>奶油白 #FFF9E9</span></div>
-    <div class="swatch"><i style="background:#5A3B22"></i><span>五官深棕 #5A3B22</span></div>
+    <div class="swatch"><i style="background:#5A3B22"></i><span>文字深棕 #5A3B22</span></div>
   </div>
 
-  <h2>02｜八视图里挑出的 5 张状态帧</h2>
+  <h2>02｜刘看山的三个朝向</h2>
   <div class="views">
-    <div class="view"><img src="assets/mascot-hero.png" alt="原版正面"><b>原版正面</b><small>初始态大图</small></div>
-    <div class="view"><img src="assets/mascot-front.png" alt="正面"><b>正面</b><small>待机 / 开心</small></div>
-    <div class="view"><img src="assets/mascot-left45.png" alt="左前45度"><b>左前 45°</b><small>思考 / 准备动画</small></div>
-    <div class="view"><img src="assets/mascot-right45.png" alt="右前45度"><b>右前 45°</b><small>聆听 / 没看清</small></div>
-    <div class="view"><img src="assets/mascot-back.png" alt="背面"><b>背面</b><small>转身 / 探索态备用</small></div>
+    <div class="view"><img src="assets/kanshan-profile.png" alt="刘看山朝左"><b>左侧面</b><small>思考 / 准备动画</small></div>
+    <div class="view"><img src="assets/kanshan-front.png" alt="刘看山正面"><b>正面</b><small>待机 / 开心</small></div>
+    <div class="view"><img src="assets/kanshan-side.png" alt="刘看山朝右前方"><b>右前方</b><small>聆听 / 没看清</small></div>
   </div>
 
   <h2>03｜状态演示（点击按钮看切帧与动效）</h2>
   <div class="demo">
     <div class="stage">
-      <img id="hero" src="assets/mascot-hero.png" alt="小纸">
-      <div class="bubble" id="line">嗨，我是小纸，把书翻开吧</div>
+      <img id="hero" src="assets/kanshan-front.png" alt="刘看山">
+      <div class="bubble" id="line">嗨，我是刘看山，把书翻开吧</div>
     </div>
     <div>
       <div class="btns">
@@ -83,29 +80,27 @@
         <button data-mood="thinking" data-view="left">思考</button>
         <button data-mood="happy" data-view="front">动画就绪</button>
         <button data-mood="sad" data-view="right">没看清</button>
-        <button data-mood="idle" data-view="back">转身</button>
+        <button data-mood="turn" data-view="left">转身</button>
       </div>
       <p class="note" id="desc">待机：正面 + 3.4s 呼吸浮动。所有状态只换 PNG 与 CSS 动画，不用 3D、不引依赖。</p>
     </div>
   </div>
 
-  <h2>04｜为什么投影端不直接放彩色小纸</h2>
-  <p class="note">README §8.4：投影只能加光不能减光，纸面投不出深色块与黑色描边；§7.4：投影端反馈只用光，不用图标、不做弹窗。
-  所以彩色吉祥物放在<strong>网页/平板 Demo 与大屏</strong>（赛场设备清单里明确提供），投影端继续保持纯光效。
-  若要在投影像里出现，只能转成单色加色发光剪影、放在书页外空白区、角色高度 ≥96px、2× 超采样 + 外发光，并默认关闭。详见方案文档 L5。</p>
+  <h2>04｜桌面投影</h2>
+  <p class="note">控制台展示刘看山。投影端用光点和光圈标记孩子指到的位置，让书上的文字和插图保持清晰。</p>
 
 <script>
 const VIEWS = {
-  hero:'assets/mascot-hero.png', front:'assets/mascot-front.png',
-  left:'assets/mascot-left45.png', right:'assets/mascot-right45.png',
-  back:'assets/mascot-back.png'
+  hero:'assets/kanshan-front.png', front:'assets/kanshan-front.png',
+  left:'assets/kanshan-profile.png', right:'assets/kanshan-side.png'
 };
 const LINES = {
-  idle:['嗨，我是小纸，把书翻开吧','待机：正面 + 3.4s 呼吸浮动。'],
-  listening:['我在看这一页啦','聆听：右前 45° + 轻微点头，对应识别/提问中。'],
-  thinking:['小纸正在准备动画…','思考：左前 45° + 左右轻摆，对应后台生成。'],
+  idle:['嗨，我是刘看山，把书翻开吧','待机：正面 + 3.4s 呼吸浮动。'],
+  turn:['我们看看这一边。','转身时朝向左侧。'],
+  listening:['我在看这一页啦','聆听：右前方 + 轻微点头，对应识别/提问中。'],
+  thinking:['我在准备动画…','思考：左侧面 + 左右轻摆，对应后台生成。'],
   happy:['好啦，我们一起看吧！','动画就绪：正面 + 弹跳一下。'],
-  sad:['小纸没看清，再试一次好吗？','降级/失败：右前 45° + 摇头，和后端 degraded 状态对应。']
+  sad:['我没看清，再试一次好吗？','降级/失败：右前方 + 摇头，和后端 degraded 状态对应。']
 };
 document.querySelectorAll('.btns button').forEach(btn => {
   btn.onclick = () => {
