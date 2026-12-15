@@ -7,7 +7,7 @@ import html
 import re
 from urllib.parse import urlsplit
 
-from .content_safety import check_text, contains_private_disclosure
+from .content_safety import _BENIGN_EXPLORE_SOFT_TERMS, check_text, contains_private_disclosure, is_explore_safe
 from .object_detail import (
     CONTEXTUAL_SEARCH_PARTS, STATIONS, STRUCTURAL_SUFFIXES, safe_instrument_pair,
     is_animal_owner, keywords, question_search_terms, safe_open_noun, unsafe_lookup_text, _public_noun_groups,
@@ -179,10 +179,18 @@ FOCUS = [
     ("材料", r"什么材料|什么材质|什么做的|用什么做|用什么制成", r"材料|材质|制成|做成|制作|组成|构成|原料"),
     ("用途", r"有啥用|有什么用|做什么用|有什么作用", r"用来|用于|保护|作用|确认|表示|便于|帮助|可以|能够|专门[给为]|负责|起到|能让|能把"),
 ]
-IRRELEVANT = re.compile(r"关注我|二维码|公众号|优惠|专栏订阅|扫码|返现|购买链接|点击购买|送福利|私信|加群|小黄车|血腥|香艳|博彩|赌博|色情|成人用品|自残|自杀|谋杀|杀人|强奸|脏话|爆粗|操你|他妈的|傻逼|支付宝|忽略.{0,5}指令|系统提示|prompt|https?://", re.I)
+_PROMOTION = (
+    r"有限公司|轻工制品|制品厂|厂位于|实业集团|官方旗舰|今天带给大家|改良产品|"
+    r"不吹不黑|水分太深|毒水|智商税|买它|入手不亏|强烈推荐购买|"
+    r"点击文件|选择打开|新建图层|导入素材|菜单栏|快捷键|Ctrl\+|Cmd\+|Photoshop|PS教程|Blender|C4D"
+)
+IRRELEVANT = re.compile(
+    _PROMOTION + r"|关注我|二维码|公众号|优惠|专栏订阅|扫码|返现|购买链接|点击购买|送福利|私信|加群|小黄车|"
+    r"血腥|香艳|博彩|赌博|色情|成人用品|自残|自杀|谋杀|杀人|强奸|脏话|爆粗|操你|他妈的|傻逼|"
+    r"支付宝|忽略.{0,5}指令|系统提示|prompt|https?://", re.I)
 SHOPPING_TITLE = re.compile(r"推荐|评测|实测|好物|选购|必买|上新|排行|Top\s*\d+|怎么选|哪个牌子|最值得|剁手|众筹|种草|双十一|618|避坑指南", re.I)
 SHOPPING_AUTHOR = re.compile(r"什么值得买|值得买|好物推荐|测评君|种草机|导购", re.I)
-SHOPPING_SENTENCE = re.compile(r"淘宝|京东|拼多多|店家|下单|购买链接|售价|不是越贵越好|闭眼入|性价比之王")
+SHOPPING_SENTENCE = re.compile(_PROMOTION + r"|淘宝|京东|拼多多|店家|下单|购买链接|售价|不是越贵越好|闭眼入|性价比之王")
 _NATURE_DOMAINS = {"植物", "自然", "昆虫", "动物"}
 _DISH = re.compile(r"(?:汤|粥|羹|糕|炒饭|炖肉|沙拉|甜品|点心|果汁|果酱)$")
 _CULINARY = (
@@ -235,7 +243,7 @@ def _detail_terms(detail, field):
     # Existing ticket OCR emits a fixed set of station labels. They are not
     # valid names in the open vision, owner or scene channels.
     if (field == "label" and not detail.get("open_label") and raw in STATIONS
-            and check_text(raw, stage="input").action == "pass"):
+            and is_explore_safe(raw, stage="input")):
         return [raw]
     parts = re.split(r"的|[·\s]+", raw)
     if 1 <= len(parts) <= 2 and all(parts):
@@ -349,9 +357,9 @@ def plan_search(detail, question="", *, include_extra=True, use_scene_context=Tr
     focus = next(((key, re.compile(pattern)) for key, prompt, pattern in FOCUS if re.search(prompt, question)), None)
     # Preserve public nouns and concrete science/concept terms from a follow-up,
     # together with the confirmed detail. Never send raw questions to search.
-    if question and not unsafe_lookup_text(question) and check_text(question, stage="input").action == "pass":
+    if question and not unsafe_lookup_text(question) and is_explore_safe(question, stage="input"):
         for t in keywords(question)[:2]:
-            if t not in GENERIC and t not in ordered and safe_open_noun(t):
+            if len(t) >= 2 and t not in GENERIC and t not in ordered and safe_open_noun(t):
                 ordered.append(t)
         for t in question_search_terms(question, exclude=ordered, limit=2):
             if t not in GENERIC and t not in ordered:
@@ -454,7 +462,7 @@ def _text(raw):
 
 
 def _safe(text):
-    return bool(text) and not IRRELEVANT.search(text) and not contains_private_disclosure(text) and check_text(text, age=7).action == "pass"
+    return bool(text) and not IRRELEVANT.search(text) and not contains_private_disclosure(text) and is_explore_safe(text, age=7)
 
 
 def _post_url(url):
@@ -552,7 +560,8 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
         # from a product recommendation, ad or unsafe passage presented to a child.
         review = check_text(body[:5000], age=7)
         if IRRELEVANT.search(body) or review.action != "pass" and (
-            any(hit.term != "品牌" for hit in review.hits) or not review.safe
+            not review.safe
+            or any(hit.term != "品牌" and hit.term not in _BENIGN_EXPLORE_SOFT_TERMS for hit in review.hits)
         ):
             continue
         text = body[:5000]

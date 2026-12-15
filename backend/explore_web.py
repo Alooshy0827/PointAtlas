@@ -250,6 +250,28 @@ def create_app(*, model_lifespan=nullcontext):
         resp.delete_cookie(PENDING_COOKIE, path="/")
         return resp
 
+    # 儿童内容安全规则概览与只读查询（供主页 8 秒模式切换动画读取真实规则与实时判别结果，不生成内容、不暴露完整词表）
+    from fastapi import Form
+    from backend.agents import content_safety
+    from backend.config import CHILD_AGE
+
+    @app.get("/api/safety/rules")
+    def safety_rules():
+        """儿童内容安全规则概览：分类、词表规模、处置动作。"""
+        return content_safety.rules_snapshot()
+
+    @app.post("/api/safety/check")
+    async def safety_check(text: str = Form(...), stage: str = Form("output"),
+                           age: int = Form(CHILD_AGE)):
+        """敏感内容查询：给一段文本，返回分类命中与处置建议（不生成内容）。"""
+        if stage not in ("input", "output", "book", "prompt"):
+            raise HTTPException(400, "stage 只能是 input/output/book/prompt")
+        res = content_safety.check_text(text, stage=stage, age=age)
+        data = res.to_dict()
+        data["refusal"] = (content_safety.refusal_for(res)
+                           if res.action in ("block", "care", "privacy") else "")
+        return data
+
     @app.get("/")
     async def explore_page(request: Request):
         # 黑客松登记的回调地址为根路径（如 https://60.205.184.168/）：收到 authorization_code / code 时立即完成服务端换票并重定向清理 URL

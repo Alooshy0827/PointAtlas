@@ -1,0 +1,59 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const root = path.join(__dirname, "../..");
+const read = p => fs.readFileSync(path.join(root, p), "utf8");
+
+const topbar = read("pointatlas-home/src/components/TopBar.vue");
+const dialog = read("pointatlas-home/src/components/SettingsDialog.vue");
+const store = read("pointatlas-home/src/store/home.js");
+const stage = read("pointatlas-home/src/components/ExploreStage.vue");
+const exploreJs = read("frontend/assets/explore.js");
+const homeCss = read("pointatlas-home/src/styles/home.css");
+
+test("设置只有一个入口：顶栏齿轮三页常驻，打开的是同一个弹窗", () => {
+  assert.match(topbar, /class="topbar-settings"/);
+  const tpl = topbar.replace(/<!--[\s\S]*?-->/g, "");   // 注释里允许提这个属性名
+  assert.ok(!/data-settings-trigger/.test(tpl), "顶栏不再触发探索页自己那张设置卡");
+  assert.match(topbar, /@click="state\.settings = true"/);
+  assert.match(dialog, /<div class="overlay" @click\.self="state\.settings = false">/);
+});
+
+test("设置分五组：家长与模式 / 新手教程 / 声音与讲解 / 隐私与数据 / 关于", () => {
+  for (const label of ["家长与模式", "新手教程", "声音与讲解", "隐私与数据", "关于"]) {
+    assert.match(dialog, new RegExp(`<p class="panel-label">${label}</p>`), `缺少分组 ${label}`);
+  }
+});
+
+test("模式切换与教程重看都在设置里，且儿童态不显示教程入口", () => {
+  assert.match(dialog, /@click="switchMode"/);
+  assert.match(dialog, /toggleUserMode\(\)/);
+  assert.match(dialog, /<section class="panel" data-parent-only>[\s\S]{0,200}新手教程/);
+});
+
+test("朗读开关即时生效并写回同一份偏好", () => {
+  assert.match(dialog, /getElementById\('read-aloud'\)/);
+  assert.match(dialog, /btn\.click\(\)/);
+  assert.match(dialog, /writeJSON\(KEYS\.prefs, state\.prefs\)/);
+  assert.match(dialog, /flashSaved\('已保存'\)/);
+  assert.match(store, /export function applySpeechPref/);
+  assert.match(stage, /applySpeechPref\(\)/);
+});
+
+test("看山自己那张设置卡仍有入口：从弹窗「去调整」广播过去", () => {
+  assert.match(dialog, /@click="openExploreSettings"/);
+  assert.match(dialog, /pointatlas:open-explore-settings/);
+  assert.match(exploreJs, /addEventListener\("pointatlas:open-explore-settings", \(\) => \{[\s\S]{0,120}setMemoryOpen\(true\)/);
+  // 打开看山设置卡时必须先停掉多视角自动播放（主内容框此时是隐藏的）
+  assert.match(exploreJs, /pointatlas:open-explore-settings[\s\S]{0,200}cancelPerspectiveAutoplay\(\)/);
+});
+
+test("清空数据必须二次确认，危险按钮有专属样式", () => {
+  assert.match(dialog, /const confirmClear = ref\(false\)/);
+  assert.match(dialog, /@click="askClear"/);
+  assert.match(dialog, /@click="doClear"/);
+  assert.match(dialog, /clearAll\(\)/);
+  assert.match(homeCss, /\.h-chip\.is-danger/);
+});

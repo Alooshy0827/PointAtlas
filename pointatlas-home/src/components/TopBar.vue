@@ -1,6 +1,8 @@
 <script setup>
 import { computed } from 'vue'
-import { state, openPage, openCards, closeCards, treasureStats } from '../store/home.js'
+import { state, openPage, treasureStats, toggleUserMode } from '../store/home.js'
+import { requestTutorial } from '../lib/onboarding.js'
+import { EXPLORE_ASSET_BASE } from '../config.js'
 
 // 三个独立页面：探索是默认页，放在最左边；手记与藏宝图各自一页。
 // 图标走微信那套语言：平时细线描边，选中整枚实心填色，不带文字（title / aria-label 说明）。
@@ -10,13 +12,19 @@ const TABS = [
   { id: 'map', name: '藏宝图' }
 ]
 const active = computed(() => state.page)
-const cardsOpen = computed(() => state.homeStage === 'cards')
-const dueCount = computed(() => state.atlas.filter(i => i.due).length)
 const mapFound = computed(() => treasureStats().found)
 const hasQuest = computed(() => !!state.activeQuest)
-function toggleToday() {
-  if (cardsOpen.value) closeCards()
-  else openCards()
+const isParent = computed(() => state.userMode === 'parent')
+const modeLabel = computed(() => (isParent.value ? '家长' : '儿童'))
+const modeTitle = computed(() => (isParent.value
+  ? '家长模式：点一下切回儿童模式'
+  : '儿童模式：点这里由家长解锁'))
+const kanshanImgUrl = EXPLORE_ASSET_BASE + 'kanshan-line-front.png'
+
+// 儿童态右上角只留「重看教程」和模式开关：齿轮是家长入口，儿童态由样式收掉。
+// 重看的是儿童版教程，不经过设置弹窗。
+function replayTutorial() {
+  requestTutorial('child')
 }
 </script>
 
@@ -50,33 +58,52 @@ function toggleToday() {
             <path class="ico-cut" d="M15.4 8.6 13.3 13.3 8.6 15.4l2.1-4.7z"/>
           </g>
         </svg>
+        <span class="tab-label">{{ tab.name }}</span>
         <span v-if="tab.id === 'journal' && state.journal.length" class="count" :aria-label="`手记 ${state.journal.length} 篇`">{{ state.journal.length }}</span>
         <span v-else-if="tab.id === 'map' && hasQuest" class="quest-pip" aria-label="有进行中的寻宝任务"></span>
         <span v-else-if="tab.id === 'map' && mapFound" class="count" :aria-label="`已点亮 ${mapFound} 处宝藏`">{{ mapFound }}</span>
       </button>
     </div>
 
-    <!-- 右侧操作组：探索页随时可打开「今天有什么」与「设置」。
-         设置按钮用 v-show 而不是 v-if：切去印章/星球再切回探索时 DOM 不销毁，explore.js 的绑定不会失效。 -->
-    <div v-show="state.page === 'explore'" class="topbar-actions">
+    <!-- 右侧操作组：模式开关与设置三个页面都在。
+         设置是全站唯一入口，打开的是 Vue 的设置弹窗；不再带 data-settings-trigger，
+         免得探索页脚本把它当成自己那张设置卡的开关（看山设置卡改从弹窗里的「去调整」进）。 -->
+    <div class="topbar-actions">
       <button
         type="button"
-        class="topbar-today"
-        :aria-pressed="cardsOpen"
-        title="查看今日知乎好奇灵感与待回访印章"
-        @click="toggleToday"
+        class="topbar-replay"
+        data-child-only
+        aria-label="重看教程"
+        title="重看教程"
+        @click="replayTutorial"
       >
-        <span>今天有什么</span>
-        <i v-if="dueCount" class="today-dot" aria-hidden="true"></i>
+        <svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true">
+          <!-- 重看：回转箭头 -->
+          <path class="ico-body" d="M12 4.2a7.8 7.8 0 1 1-7.4 5.3l2.1.7A5.6 5.6 0 1 0 12 6.4c-1.5 0-2.9.6-3.9 1.6L10 9.9H4.2V4.1l2.5 2.5A7.8 7.8 0 0 1 12 4.2z"/>
+        </svg>
+        <!-- 儿童看不懂纯图标：按钮上直接写「重看教程」四个字 -->
+        <span class="replay-label">重看教程</span>
+      </button>
+      <button
+        type="button"
+        class="topbar-mode"
+        :data-mode="state.userMode"
+        :aria-label="modeTitle"
+        :title="modeTitle"
+        @click="toggleUserMode"
+      >
+        <img v-if="!isParent" class="mode-avatar" :src="kanshanImgUrl" alt="" aria-hidden="true" />
+        <span class="mode-dot" aria-hidden="true"></span>
+        <span class="mode-label">{{ modeLabel }}</span>
       </button>
       <button
         type="button"
         class="topbar-settings"
-        data-settings-trigger
-        aria-pressed="false"
-        aria-expanded="false"
+        data-parent-only
+        :aria-expanded="state.settings ? 'true' : 'false'"
         aria-label="设置"
-        title="设置：声音、手记与养成记忆"
+        title="设置：模式、教程、声音与数据"
+        @click="state.settings = true"
       >
         <svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true">
           <path class="ico-body" d="M10.69 4.92L10.68 2.59A9.5 9.5 0 0 1 13.32 2.59L13.31 4.92A7.2 7.2 0 0 1 16.08 6.07L17.72 4.41A9.5 9.5 0 0 1 19.59 6.28L17.93 7.92A7.2 7.2 0 0 1 19.08 10.69L21.41 10.68A9.5 9.5 0 0 1 21.41 13.32L19.08 13.31A7.2 7.2 0 0 1 17.93 16.08L19.59 17.72A9.5 9.5 0 0 1 17.72 19.59L16.08 17.93A7.2 7.2 0 0 1 13.31 19.08L13.32 21.41A9.5 9.5 0 0 1 10.68 21.41L10.69 19.08A7.2 7.2 0 0 1 7.92 17.93L6.28 19.59A9.5 9.5 0 0 1 4.41 17.72L6.07 16.08A7.2 7.2 0 0 1 4.92 13.31L2.59 13.32A9.5 9.5 0 0 1 2.59 10.68L4.92 10.69A7.2 7.2 0 0 1 6.07 7.92L4.41 6.28A9.5 9.5 0 0 1 6.28 4.41L7.92 6.07A7.2 7.2 0 0 1 10.69 4.92Z"/>

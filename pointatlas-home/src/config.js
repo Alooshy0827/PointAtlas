@@ -22,7 +22,11 @@ export const KEYS = {
   treasureProgress: 'pointatlas.treasure.progress.v1',
   activeQuest: 'pointatlas.treasure.active.v1',
   treasureCustom: 'pointatlas.treasure.custom.v1',
-  journal: 'pointatlas.journal.v1'
+  journal: 'pointatlas.journal.v1',
+  onboarding: 'pointatlas.onboarding.v1',
+  tutorial: 'pointatlas.tutorial.v2',
+  // 儿童态使用时长（按天累计，只存在本机）：护眼与每日时长提醒用
+  usage: 'pointatlas.home.usage.v1'
 }
 
 // 印章三阶段：见到 → 聊过 → 讲得出

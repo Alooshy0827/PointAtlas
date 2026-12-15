@@ -9,13 +9,13 @@ export const LOCAL_PLANETS = [
   { id: 'build', name: '建筑星球', hint: '人盖出来的东西', color: '#c98b6b', goal: 6 },
   { id: 'nature', name: '自然星球', hint: '山水云雨和石头', color: '#5fa8a0', goal: 6 },
   { id: 'life', name: '生活星球', hint: '每天都会用到的小东西', color: '#d9a441', goal: 6 },
-  // 花时记美术包：24 花信 + 六大功效分组
-  { id: 'huaxin', name: '花信星球', hint: '二十四番花信风', color: '#d98aa5', goal: 24 },
+  // 花时记美术包：21 花信 + 六大功效分组（目标数与内容库实际条数一致）
+  { id: 'huaxin', name: '花信星球', hint: '二十四番花信风', color: '#d98aa5', goal: 21 },
   { id: 'qingre', name: '清热星球', hint: '清热类的花', color: '#4f9d8b', goal: 8 },
   { id: 'liqi', name: '理气星球', hint: '理气类的花', color: '#8fa0d9', goal: 8 },
-  { id: 'huoxue', name: '活血星球', hint: '活血类的花', color: '#c9667a', goal: 8 },
+  { id: 'huoxue', name: '活血星球', hint: '活血类的花', color: '#c9667a', goal: 7 },
   { id: 'zhixue', name: '止血星球', hint: '止血类的花', color: '#9a8f6b', goal: 8 },
-  { id: 'zhike', name: '止咳星球', hint: '止咳平喘类的花', color: '#6fa3c7', goal: 8 },
+  { id: 'zhike', name: '止咳星球', hint: '止咳平喘类的花', color: '#6fa3c7', goal: 6 },
   { id: 'anshen', name: '安神星球', hint: '养心安神类的花', color: '#9b86c9', goal: 8 }
 ]
 

@@ -22,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.datastructures import UploadFile
 from starlette.responses import StreamingResponse
 from backend.agents.companion_memory import CompanionMemory
-from backend.agents.content_safety import check_text, contains_private_disclosure
+from backend.agents.content_safety import contains_private_disclosure, is_explore_safe
 from backend.agents.native_cache import FrameVisionCache
 from backend.agents.planets import classify_labels, public_planets
 from backend.agents import journal_related, treasure_map
@@ -510,6 +510,9 @@ async def get_detail(frame: Frame, point: Point, hint: str, *, explored_objects=
 
 async def resolve(session: Session, point: Point, previous: dict | None, prior_answer: dict | None,
                   run: PointRun):
+    from backend.agents.narration_audit import audit_narration_rules
+    from backend.agents.zhida_narrator import safe_followup_context
+
     question = point.question.strip()
     frame = session.frame
     pixel = round(point.x * (frame.width - 1)), round(point.y * (frame.height - 1))
@@ -607,6 +610,9 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
                 query_detail["preferred_kind"] = preferred_kind
             query_detail["persona_style"] = content_style
             query_detail["live_capture"] = point.live_capture
+            if (question and previous and not is_retry_cmd and session.last_question
+                    and safe_followup_context(session.last_question)):
+                query_detail["prior_question"] = session.last_question
             if point.emotion:
                 query_detail["emotion"] = point.emotion
             if question or session.memory.long_term or session.memory.treasure_history:
@@ -649,8 +655,9 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
     run.check_current()
     guide = ""
     if result["status"] == "ok" and result["narration"] != "attribution":
-        guide = (explanation or {}).get("guide", "") if isinstance(explanation, dict) else ""
-        if (not guide and result["narration"] != "third_party_ai"
+        guide_ok = explanation.get("guide_ok", True)
+        guide = explanation.get("guide", "") if guide_ok else ""
+        if (guide_ok and not guide and result["narration"] != "third_party_ai"
                 and run.memory_generation == session.memory_generation and qwen_followup_available()):
             prev_items = [item for item in session.memory.photo_items if item and item != result["detail"]]
             other_item = _other_scene_hint(result["detail"], frame.native_cache.scene_terms)
@@ -669,6 +676,14 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
                 emotion=point.emotion,
                 live_capture=point.live_capture,
             )
+            # Framing arrives after the audited telling. Check both fields before
+            # concatenating, caching or recording them in conversation memory.
+            framing = audit_narration_rules(text=intro or result["text"], guide=guide,
+                                            live_capture=point.live_capture)
+            if not framing.passed:
+                intro = ""
+            if not framing.guide_ok:
+                guide = ""
             if not intro and need_intro and result["detail"] and not result["text"].startswith(f"这是{result['detail']}"):
                 intro = f"这是{result['detail']}。"
             if intro and not result["text"].startswith(intro):
@@ -712,7 +727,7 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
         session.last_status = result["status"]
         session.last_question = (
             question if question and not contains_private_disclosure(question)
-            and check_text(question, stage="input", age=7).action == "pass" else ""
+            and is_explore_safe(question, stage="input", age=7) else ""
         )
     if guide:
         result["guide"] = guide
@@ -817,7 +832,11 @@ async def point_events(run: PointRun, cached: bool):
                 break
             else:
                 run.changed.clear()
-                await run.changed.wait()
+                try:
+                    await asyncio.wait_for(run.changed.wait(), timeout=8.0)
+                except TimeoutError:
+                    if not run.interrupted and not run.task.done():
+                        yield ": keepalive\n\n"
         result = await run.result()
         yield sse("result", result)
     except HTTPException as exc:
@@ -875,7 +894,11 @@ def _strip_author_for_speech(text: str, answer: dict) -> str:
         cleaned = re.sub(rf"知乎作者{pat}(?:这样解释|写过这样一段经历|说的是原文里的那张照片)[。.]?\s*", "", cleaned)
         cleaned = re.sub(rf"知乎作者{pat}在《[^《》]{{1,45}}》里讲了这样一个例子[。.]?\s*", "", cleaned)
         cleaned = re.sub(rf"知乎作者{pat}介绍过(?:一件叫《[^《》]{{1,30}}》的作品|这样一个例子)[。.]?\s*", "", cleaned)
-        cleaned = re.sub(rf"知乎作者{pat}写道[：:]\s*“([^”]+)”[。.]?", r"\1。", cleaned)
+        cleaned = re.sub(
+            rf"知乎作者{pat}写道[：:]\s*“(.+)”[。.]?\s*$",
+            lambda m: m[1] if m[1].endswith(("。", "！", "？", ".", "!", "?")) else m[1] + "。",
+            cleaned, flags=re.S,
+        )
         cleaned = re.sub(rf"知乎作者{pat}写道[：:]\s*", "", cleaned)
     # Also remove residual meta-references ("作者", "原文") in the remaining body so speech feels natural.
     cleaned = re.sub(r"在(?:这位)?作者(?:讲的|提到的|写到的)?这个例子里[，,]?", "在这个例子里，", cleaned)
@@ -1132,30 +1155,39 @@ def _warm_perspectives(session: Session, perspectives: list, label: str, query: 
     style = session.memory.persona.content_style
     live = bool((session.detail or {}).get("live_capture", False))
 
-    async def warm(p):
-        out = None
-        for attempt in (0, 1):
-            try:
-                out = await explain_perspective_source(p, label, query=query, persona_style=style, live_capture=live)
-            except asyncio.CancelledError:
-                raise
-            except Exception as error:
-                print(f"perspective_warm failed id={p.get('id')} attempt={attempt} error={error!r}", flush=True)
-                out = None
+    async def warm_all():
+        # Delay and serialize background perspective warming so it never collides
+        # with an immediate user follow-up or triggers Zhihu QPS rate limiting.
+        await asyncio.sleep(1.5)
+        for idx, p in enumerate(pending):
+            if session.closed or (session.version, session.selection) != key_base:
+                return
+            if idx > 0:
+                await asyncio.sleep(0.8)
+            out = None
+            for attempt in (0, 1):
+                if session.closed or (session.version, session.selection) != key_base:
+                    return
+                try:
+                    out = await explain_perspective_source(p, label, query=query, persona_style=style, live_capture=live)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as error:
+                    print(f"perspective_warm failed id={p.get('id')} attempt={attempt} error={error!r}", flush=True)
+                    out = None
+                if isinstance(out, dict) and out.get("status") == "matched":
+                    break
+                print(f"perspective_warm retry id={p.get('id')} attempt={attempt} status={(out or {}).get('status')}", flush=True)
+                if attempt == 0:
+                    await asyncio.sleep(0.8)
+            if session.closed or (session.version, session.selection) != key_base:
+                return
             if isinstance(out, dict) and out.get("status") == "matched":
-                break
-            print(f"perspective_warm retry id={p.get('id')} attempt={attempt} status={(out or {}).get('status')}", flush=True)
-            if attempt == 0:
-                await asyncio.sleep(0.8)   # 两张卡同时开口，偶尔有一个会被限流：隔一下再试一次
-        if session.closed or (session.version, session.selection) != key_base:
-            return
-        if isinstance(out, dict) and out.get("status") == "matched":
-            session.perspective_cache[(key_base[0], key_base[1], str(p["id"]))] = out
+                session.perspective_cache[(key_base[0], key_base[1], str(p["id"]))] = out
 
-    for p in pending:
-        task = asyncio.create_task(warm(p))
-        session.track(task)
-        session.perspective_tasks.append(task)
+    task = asyncio.create_task(warm_all())
+    session.track(task)
+    session.perspective_tasks.append(task)
 
 
 @router.post("/perspective")

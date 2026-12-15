@@ -318,3 +318,35 @@ export function stampIcon(nameOrId) {
   const entry = stampEntry(nameOrId)
   return entry ? ICONS[`../assets/stamps/${entry.id}.png`] || '' : ''
 }
+
+// ---------------------------------------------------------------------------
+// 花邮票（花时记美术包）：66 枚，id 与 public/stamps/paper/<id>.png 同名。
+// 实体纸票资源已按 300×400、透明齿孔、调色板 PNG 生成，与 36 枚内容库同规格；
+// 花没有 src/assets/stamps/<id>.png 图标，stampIcon() 对花返回空串，照片走 stampPhoto()。
+// 数量随 FLOWER_LIBRARY 自动变化：已删除 6 枚有毒/成瘾花（hx03、hx04、hx24、f20、f35、f36）。
+// ---------------------------------------------------------------------------
+
+// 花主题：id 与 planets.js 里 7 个花星球一致，供邮票池按主题筛选花邮票。
+export const FLOWER_THEMES = [
+  { id: 'huaxin', name: '花信' },
+  { id: 'qingre', name: '清热' },
+  { id: 'liqi', name: '理气' },
+  { id: 'huoxue', name: '活血' },
+  { id: 'zhixue', name: '止血' },
+  { id: 'zhike', name: '止咳' },
+  { id: 'anshen', name: '安神' }
+]
+
+// 邮票池全集：36 枚内容库 + 66 枚花，共 102 条。邮票册与全屏舞台应遍历它。
+export const STAMP_ENTRIES = [...STAMP_LIBRARY, ...FLOWER_LIBRARY]
+
+// 主题全集：6 个内容库主题 + 7 个花主题。
+export const STAMP_THEMES_ALL = [...STAMP_THEMES, ...FLOWER_THEMES]
+
+// 实体纸票地址（相对 base）：public/stamps/paper/<id>.png，300×400、3:4、透明齿孔。
+export function stampPaper(nameOrId) {
+  const entry = stampEntry(nameOrId)
+  if (!entry) return ''
+  const base = import.meta.env.BASE_URL || './'
+  return `${base}stamps/paper/${entry.id}.png`
+}

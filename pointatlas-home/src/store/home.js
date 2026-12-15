@@ -54,6 +54,7 @@ export const state = reactive({
   journalFilter: 'all',
   journalAuthorFilter: '',
   activeJournal: null,
+  journalDetailOrder: [],
   journalRelated: [],
   journalRelatedBusy: false,
   activePlanet: '',
@@ -79,6 +80,16 @@ export const state = reactive({
   lastError: '',
   // 主界面阶段：ar（只有镜头与看山）→ talk（第一次呼出）→ cards（第二次呼出）
   homeStage: 'ar',
+  // 使用者模式：child 儿童（默认）/ parent 家长。注意别和上面的 state.mode（cold/review/memory）混了
+  userMode: 'child',
+  // 家长门禁是否打开；刷新后一律重新门禁，不记「已解锁」
+  parentGate: false,
+  // 护眼 / 每日时长提醒（只提醒不锁定）：{ kind: 'eye' | 'daily', minutes, at }，没有提醒时为 null
+  restReminder: null,
+  // 模式切换前的「后端内容过滤机制」可视化：{ target: 'parent' | 'child' }，动画播完才真正切
+  modeSwitch: null,
+  // 离开应用去知乎前的确认：存着待打开的链接
+  linkConfirm: '',
 })
 
 let messageSeq = 0
@@ -87,12 +98,194 @@ let explainController = null
 // 提示也走消息栈：后进来的压在栈顶，超出上限的旧消息从底部掉出去
 export function toast(message, ms = 4200) {
   const id = ++messageSeq
+  // 儿童态提示停留收敛到 2.6 秒以内（家长态保持 4.2 秒）；字号由 kid-mode.css 抬到 16px
+  const life = isChildMode() ? Math.min(ms, 2600) : ms
   state.messages = [{ id, text: String(message || '') }, ...state.messages].slice(0, 4)
-  setTimeout(() => dismissMessage(id), ms)
+  setTimeout(() => dismissMessage(id), life)
 }
 
 export function dismissMessage(id) {
   state.messages = state.messages.filter(m => m.id !== id)
+}
+
+// ── 家长 / 儿童模式 ──────────────────────────────────────
+// 儿童模式默认。家长模式要过轻门禁（长按 3 秒 + 一道加法），不强制登录。
+// 持久化只走 state.prefs（KEYS.prefs）这一份，探索页也从同一个键读。
+
+function normalizeMode(mode) {
+  return mode === 'parent' ? 'parent' : 'child'
+}
+
+// 把模式写到 <html> 与 #call 上，样式靠属性选择器收口；再广播给探索页
+export function applyUserMode() {
+  if (typeof document === 'undefined') return
+  const mode = normalizeMode(state.userMode)
+  document.documentElement.setAttribute('data-user-mode', mode)
+  const call = document.getElementById('call')
+  if (call) call.setAttribute('data-user-mode', mode)
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('pointatlas:mode-changed', { detail: { mode } }))
+  }
+}
+
+export function isChildMode() {
+  return normalizeMode(state.userMode) === 'child'
+}
+
+export function setUserMode(next) {
+  const mode = normalizeMode(next)
+  state.userMode = mode
+  state.prefs = { ...(state.prefs || {}), mode }
+  writeJSON(KEYS.prefs, state.prefs)
+  applyUserMode()
+}
+
+// 儿童态点顶栏按钮：弹门禁；家长态点一下直接切回儿童（切回不需要门禁）
+// 两个方向都先播「内容过滤机制」动画，播完才真正切模式
+export function toggleUserMode() {
+  if (isChildMode()) {
+    state.parentGate = true
+    return
+  }
+  startModeSwitch('child')
+}
+
+export function closeParentGate() {
+  state.parentGate = false
+}
+
+// 模式切换前的「内容过滤机制」可视化：先播动画，播完再真正切模式。
+// 目标模式在点下的那一刻就已确定，动画期间不提供取消；点「跳过」也照常切。
+export function startModeSwitch(target) {
+  const next = normalizeMode(target)
+  if (state.userMode === next) return
+  state.modeSwitch = { target: next }
+}
+
+// 动画播完（或被跳过）时调用：真正落模式并给提示
+export function finishModeSwitch() {
+  const target = state.modeSwitch?.target
+  state.modeSwitch = null
+  if (!target) return
+  setUserMode(target)
+  toast(target === 'parent' ? '已切到家长模式。' : '已切回儿童模式。')
+}
+
+// 朗读偏好只做「关」这一侧的对齐：开声音会立刻朗读，交给用户自己点
+export function applySpeechPref() {
+  if (typeof document === 'undefined') return
+  if (state.prefs?.speech !== false) return
+  const btn = document.getElementById('read-aloud')
+  if (btn && !btn.disabled && btn.getAttribute('aria-pressed') === 'true') btn.click()
+}
+
+export function unlockParentMode() {
+  state.parentGate = false
+  startModeSwitch('parent')   // 门禁过了先播过滤动画，播完才真正切到家长态
+}
+
+// ── 护眼与时长提醒（家长可调；儿童无入口，只提醒不锁定）──────────────
+// 默认每 20 分钟护眼提醒、每日累计 20 分钟提醒；家长可在设置里改阈值或整体关掉。
+// 只统计儿童态、页面可见时的时间；提醒弹出后一键关掉，不锁任何功能。
+
+const REST_TICK_MS = 15000
+const REST_EYE_OPTIONS = [0, 10, 20, 30]
+const REST_DAILY_OPTIONS = [0, 10, 20, 30, 60]
+
+function normalizeRest(prefs) {
+  const src = prefs?.rest || {}
+  const pick = (value, fallback, allowed) => (allowed.includes(Number(value)) ? Number(value) : fallback)
+  return {
+    enabled: src.enabled !== false,
+    eyeMin: pick(src.eyeMin, 20, REST_EYE_OPTIONS),
+    dailyMin: pick(src.dailyMin, 20, REST_DAILY_OPTIONS)
+  }
+}
+
+export function restPrefs() {
+  return normalizeRest(state.prefs)
+}
+
+export function updateRestPrefs(patch) {
+  const next = normalizeRest({ rest: { ...(state.prefs?.rest || {}), ...patch } })
+  state.prefs = { ...(state.prefs || {}), rest: next }
+  writeJSON(KEYS.prefs, state.prefs)
+  return next
+}
+
+function todayKey() {
+  const d = new Date()
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`
+}
+
+// 今天的儿童态使用时长（秒）与提醒状态；跨天自动清零
+export function usageToday() {
+  const raw = readJSON(KEYS.usage, {}) || {}
+  if (raw.day !== todayKey()) return { day: todayKey(), seconds: 0, eyeSeconds: 0, dailyShown: false }
+  return {
+    day: raw.day,
+    seconds: Math.max(0, Number(raw.seconds) || 0),
+    eyeSeconds: Math.max(0, Number(raw.eyeSeconds) || 0),
+    dailyShown: !!raw.dailyShown
+  }
+}
+
+function tickUsage() {
+  if (state.restReminder || state.parentGate || state.settings) return
+  if (!isChildMode()) return
+  if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
+  const rest = restPrefs()
+  if (!rest.enabled) return
+
+  const usage = usageToday()
+  usage.seconds += REST_TICK_MS / 1000
+  usage.eyeSeconds += REST_TICK_MS / 1000
+
+  let kind = ''
+  if (rest.dailyMin > 0 && !usage.dailyShown && usage.seconds >= rest.dailyMin * 60) {
+    kind = 'daily'
+    usage.dailyShown = true
+  } else if (rest.eyeMin > 0 && usage.eyeSeconds >= rest.eyeMin * 60) {
+    kind = 'eye'
+    usage.eyeSeconds = 0
+  }
+  writeJSON(KEYS.usage, usage)
+
+  if (kind) {
+    state.restReminder = { kind, minutes: kind === 'daily' ? rest.dailyMin : rest.eyeMin, at: Date.now() }
+  }
+}
+
+export function dismissRestReminder() {
+  state.restReminder = null
+}
+
+let restTimer = 0
+
+function startRestTimer() {
+  if (restTimer || typeof setInterval !== 'function') return
+  restTimer = setInterval(tickUsage, REST_TICK_MS)
+}
+
+// ── 离开应用去知乎前的确认 ────────────────────────────────
+// 家长模式下点知乎外链：先弹确认，确认后才在新标签打开；儿童模式外链本来就收起，不会走到这里。
+export function askExternal(url) {
+  if (!url || isChildMode()) return false
+  state.linkConfirm = String(url)
+  return true
+}
+
+export function cancelExternal() {
+  state.linkConfirm = ''
+}
+
+export function confirmExternal() {
+  const url = state.linkConfirm
+  state.linkConfirm = ''
+  if (!url) return
+  try {
+    window.open(url, '_blank', 'noopener,noreferrer')
+  } catch {}
 }
 
 // ── 推导 ────────────────────────────────────────────────
@@ -783,6 +976,8 @@ let listeningForDiscoveries = false
 export async function boot() {
   const seeded = applySeedFromUrl()
   state.prefs = { speech: true, ...(readJSON(KEYS.prefs, {}) || {}) }
+  state.userMode = normalizeMode(state.prefs.mode)
+  applyUserMode()
   state.memory = readMemory()
   syncGrowth()
   state.atlas = readAtlas()
@@ -800,6 +995,7 @@ export async function boot() {
   if (page === 'map' || page === 'planets') openPage('map')
   else if (page === 'journal' || page === 'stamps') openPage('journal')
   state.booted = true
+  startRestTimer()
   if (seeded) toast(seeded)
 
   // 后端联调：先注水本机记忆，再读热榜。失败时保持本机数据可用，不白屏。
@@ -908,10 +1104,12 @@ export function openPlanet(id) {
   state.activePlanet = id
 }
 
-export function openJournalEntry(entry) {
+export function openJournalEntry(entry, entryList = null) {
   if (!entry?.label) return
   if (state.homeStage === 'cards') state.homeStage = 'ar'
   const matched = state.journal.find(e => e.label === entry.label) || entry
+  const source = Array.isArray(entryList) && entryList.length ? entryList : state.journal
+  state.journalDetailOrder = source.map(item => item?.label).filter(Boolean)
   state.overlay = 'journal'
   state.overlayShown = 'journal'
   state.activeJournal = matched
@@ -995,6 +1193,7 @@ export function settleOverlay() {
   state.activeTopic = null
   state.activeStamp = null
   state.activeJournal = null
+  state.journalDetailOrder = []
   state.journalRelated = []
   state.activeTreasure = null
   state.explain = null

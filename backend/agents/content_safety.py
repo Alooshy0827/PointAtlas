@@ -432,6 +432,32 @@ def check_text(text: str, *, stage: str = "output",
     )
 
 
+# 科普/日常实物/安全教育语境里极易高频出现的软命中词：
+# 仅在 check_text() 判定 safe=True（无任何硬违规、无 PII、无教唆危险动作）时，
+# 允许探索问答链路放行，避免把「剪刀、菜刀、触电、在马路上、黑暗、吃掉、爆炸、伤口」误杀成拒答。
+_BENIGN_EXPLORE_SOFT_TERMS = frozenset({
+    "刀", "枪", "刺", "吃掉", "吞掉", "战争", "爆炸", "受伤", "伤口",
+    "黑暗", "鬼", "怪物", "迷路",
+    "触电", "在马路上",
+})
+_VIOLENT_STAB_RE = re.compile(r"刺杀|刺伤|捅刺|拿刀刺|用刀刺|刀刺")
+
+
+def is_explore_safe(text: str, *, stage: str = "output", age: int | None = 7) -> bool:
+    """探索链路统一安全判定：严格阻断所有硬违规与高风险软类，仅豁免无害科普/安全教育软词。"""
+    result = check_text(text, stage=stage, age=age)
+    if not result.safe:
+        return False
+    if result.action == "pass":
+        return True
+    if _VIOLENT_STAB_RE.search(_compact(_normalize(text or ""))):
+        return False
+    return result.action == "review" and bool(result.hits) and all(
+        h.severity == "soft" and h.term in _BENIGN_EXPLORE_SOFT_TERMS
+        for h in result.hits
+    )
+
+
 def _age_note(compact: str, age: int) -> str:
     """年龄适配提示：只是"建议淡化"，不改变 safe。"""
     notes: list[str] = []

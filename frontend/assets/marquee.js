@@ -1,5 +1,5 @@
-// Apple Intelligence 风格物体点选动效控制器（指间万象定制暖金流光色板，非彩虹色）
-// 点击即显暖金局部呼吸扫描；识别/整图 U²-Net-P 抠图完成后，背景渐暗、主体原色放大浮起、暖金流光沿真实轮廓持续流动并伴随短暂扫光。
+// Apple Intelligence 风格物体点选动效控制器（指间万象定制蓝色流光色板，非彩虹色）
+// 点击即显蓝色局部呼吸扫描；识别/整图 U²-Net-P 抠图完成后，背景渐暗、主体原色放大浮起、蓝色流光沿真实轮廓持续流动并伴随短暂扫光。
 // 若无本地分割模型或超时，则诚实退回后端 region 区域聚焦（或清空），不阻塞原有探索流程。
 import { ObjectHighlight, POINTATLAS_WARM_PALETTE, selectionPath } from "./object-highlight.mjs";
 
@@ -87,7 +87,7 @@ export function createMarquee({
     hudBox.setAttribute("data-tone", tone || "info");
   }
 
-  // 宝藏图谱轮廓层（仅描边 + 暖金跑马灯，不压暗背景）
+  // 宝藏图谱轮廓层（仅描边 + 蓝色跑马灯，不压暗背景）
   const svg = el("svg", {class: "photo-marquee", id: "photo-marquee", viewBox: "0 0 1000 1000", preserveAspectRatio: "none", "aria-hidden": "true"});
   const hotspotGroup = el("g", {"data-kind": "hotspots"});
   svg.append(hotspotGroup);
@@ -221,7 +221,7 @@ export function createMarquee({
     worker.onmessage = event => {
       const msg = event.data || {};
       if (msg.type === "progress") {
-        hud("暖金流光抠图 · 模型加载 " + Math.round(msg.progress || 0) + "%");
+        hud("蓝色流光抠图 · 模型加载 " + Math.round(msg.progress || 0) + "%");
         return;
       }
       if (msg.type === "ready") {
@@ -229,7 +229,7 @@ export function createMarquee({
         state.device = msg.device;
         state.inputSize = msg.inputSize;
         state.loadMs = msg.ms;
-        hud("暖金流光抠图 · " + (msg.device === "webgpu" ? "WebGPU" : "WASM") + " · " + msg.inputSize + "px · 就绪 " + (msg.ms / 1000).toFixed(1) + "s");
+        hud("蓝色流光抠图 · " + (msg.device === "webgpu" ? "WebGPU" : "WASM") + " · " + msg.inputSize + "px · 就绪 " + (msg.ms / 1000).toFixed(1) + "s");
         return;
       }
       if (msg.type === "error") {
@@ -262,10 +262,10 @@ export function createMarquee({
         return;
       }
       job.onDone(msg);
-      hud("暖金流光抠图 · " + (msg.device === "webgpu" ? "WebGPU" : "WASM") + " · " + msg.ms + "ms（预算 " + budgetMs + "ms）");
+      hud("蓝色流光抠图 · " + (msg.device === "webgpu" ? "WebGPU" : "WASM") + " · " + msg.ms + "ms（预算 " + budgetMs + "ms）");
     };
     worker.postMessage({type: "warm", device: forcedDevice, size: targetSize});
-    hud("暖金流光抠图 · 模型加载中…");
+    hud("蓝色流光抠图 · 模型加载中…");
   }
 
   function wholeImagePayload(point) {

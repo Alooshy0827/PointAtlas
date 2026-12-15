@@ -1,0 +1,542 @@
+/* ═══════════════════════════════════════════════════════════════
+   邮票收集册全屏舞台 · StampAtlasStage 专用样式
+   2026-12-15 新增，只服务 src/components/StampAtlasStage.vue。
+   约定：所有选择器统一 jnlsa- 前缀，不与 .jnl-* 手账页样式冲突。
+   视觉延续「蓝边活页探索册」：奶油纸底、天蓝手绘边框、硬边纸影、鹅黄胶带。
+   回退：删除本文件与 StampAtlasStage.vue 即可，不改动任何已有文件。
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ── 全屏舞台根节点：Teleport 到 body，z-index 360 盖过 .page(100) 与 .overlay(120) ── */
+.jnlsa-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 360;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background-color: #fdfbf6;
+  background-image: radial-gradient(rgba(23, 114, 246, .12) 1.15px, transparent 1.25px);
+  background-size: 24px 24px;
+  color: var(--ink, #1e2a38);
+  font-family: var(--body, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+  -webkit-font-smoothing: antialiased;
+  will-change: transform, opacity;
+}
+
+/* ── 顶部纸质标题栏 ── */
+.jnlsa-bar {
+  position: relative;
+  z-index: 6;
+  flex: 0 0 auto;
+  margin: 14px 16px 0;
+  padding: 12px 16px 13px;
+  border-radius: 20px;
+  background: #fff7df;
+  border: 2px solid var(--zhihu-blue, #1772f6);
+  box-shadow: 3px 4px 0 #aac4d7, 0 10px 24px rgba(35, 32, 28, .10);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  opacity: 0;
+  transform: translateY(14px);
+  transition: opacity .34s ease, transform .42s var(--ease-out, cubic-bezier(.28, .72, .04, 1));
+}
+/* 鹅黄胶带：贴在标题栏左上角 */
+.jnlsa-bar::before {
+  content: "";
+  position: absolute;
+  top: -11px;
+  left: 36px;
+  width: 80px;
+  height: 22px;
+  border-radius: 2px;
+  background: rgba(255, 224, 117, .94);
+  border: 1px solid rgba(216, 166, 78, .55);
+  box-shadow: 0 2px 4px rgba(35, 32, 28, .12);
+  transform: rotate(-3deg);
+  pointer-events: none;
+}
+
+.jnlsa-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.jnlsa-title {
+  margin: 0;
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-family: var(--hand, "KuaiLe", "PingFang SC", "Microsoft YaHei", sans-serif);
+  font-size: clamp(1.02rem, 2.1vw, 1.34rem);
+  line-height: 1.25;
+  letter-spacing: .01em;
+  color: var(--ink, #1e2a38);
+}
+.jnlsa-title-mark {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border-radius: 8px;
+  background: var(--zhihu-blue, #1772f6);
+  color: #fff;
+  font-style: normal;
+  font-size: .82rem;
+  font-weight: 800;
+  box-shadow: 0 2px 0 var(--zhihu-blue-press, #0b4bb0);
+  transform: rotate(-4deg);
+}
+.jnlsa-title-count {
+  color: var(--zhihu-blue-deep, #0f5fd6);
+  font-weight: 800;
+}
+
+/* 纸签式关闭按钮：打孔 + × + 文字，微斜贴在右上角 */
+.jnlsa-close {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 15px 0 11px;
+  border-radius: 9px 9px 9px 3px;
+  background: #fffdf8;
+  border: 2px solid var(--zhihu-blue-deep, #0f5fd6);
+  color: var(--zhihu-blue-deep, #0f5fd6);
+  font-size: .85rem;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 2px 3px 0 #aac4d7;
+  transform: rotate(-2deg);
+  cursor: pointer;
+  transition: transform .18s var(--ease-out, cubic-bezier(.28, .72, .04, 1)),
+              box-shadow .18s var(--ease-out, cubic-bezier(.28, .72, .04, 1)),
+              background-color .18s ease;
+}
+.jnlsa-close:hover {
+  transform: rotate(0deg) translateY(-1px);
+  box-shadow: 3px 4px 0 #aac4d7;
+  background: #ffffff;
+}
+.jnlsa-close:active {
+  transform: rotate(0deg) translate(1px, 2px);
+  box-shadow: 1px 1px 0 #aac4d7;
+}
+.jnlsa-close:focus-visible {
+  outline: 2px solid var(--zhihu-blue, #1772f6);
+  outline-offset: 3px;
+}
+.jnlsa-close-hole {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #fdfbf6;
+  border: 2px solid var(--zhihu-blue-deep, #0f5fd6);
+  box-shadow: inset 0 1px 2px rgba(15, 95, 214, .35);
+}
+.jnlsa-close-x {
+  font-size: 1.18rem;
+  font-weight: 900;
+  line-height: 1;
+}
+.jnlsa-close-label { white-space: nowrap; }
+
+.jnlsa-bar-sub {
+  display: flex;
+  align-items: center;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+/* 主题筛选：全部 + 6 个主题 */
+.jnlsa-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.jnlsa-filter {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--pill, 999px);
+  border: 1.5px solid #70a0d1;
+  background: #fdfbf6;
+  color: var(--ink-soft, #46566b);
+  font-size: .8125rem;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 2px 0 rgba(170, 196, 215, .85);
+  cursor: pointer;
+  transition: transform .16s var(--ease-out, cubic-bezier(.28, .72, .04, 1)),
+              background-color .16s ease, color .16s ease,
+              border-color .16s ease, box-shadow .16s ease;
+}
+.jnlsa-filter:hover {
+  transform: translateY(-1px);
+  border-color: var(--zhihu-blue, #1772f6);
+  color: var(--zhihu-blue-deep, #0f5fd6);
+}
+.jnlsa-filter:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 rgba(170, 196, 215, .85);
+}
+.jnlsa-filter.is-active {
+  background: var(--zhihu-blue, #1772f6);
+  border-color: var(--zhihu-blue-deep, #0f5fd6);
+  color: #fff;
+  box-shadow: 0 2px 0 var(--zhihu-blue-press, #0b4bb0);
+}
+.jnlsa-filter:focus-visible {
+  outline: 2px solid var(--zhihu-blue, #1772f6);
+  outline-offset: 2px;
+}
+
+.jnlsa-hint {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: .75rem;
+  font-weight: 600;
+  color: var(--muted, #5b6b80);
+  white-space: nowrap;
+}
+.jnlsa-hint svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--zhihu-blue-deep, #0f5fd6);
+}
+
+/* ── 画布视口：裁切 + 拖拽手势区 ── */
+.jnlsa-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 12px 16px 16px;
+  border-radius: 22px;
+  overflow: hidden;
+  border: 2px solid rgba(23, 114, 246, .30);
+  background-color: #f4eedd;
+  background-image: radial-gradient(rgba(23, 114, 246, .15) 1.2px, transparent 1.3px);
+  background-size: 22px 22px;
+  box-shadow: inset 0 2px 12px rgba(35, 32, 28, .07), 3px 4px 0 #d8e4ef;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  opacity: 0;
+  transform: translateY(14px);
+  transition: opacity .34s ease, transform .42s var(--ease-out, cubic-bezier(.28, .72, .04, 1));
+}
+.jnlsa-viewport.is-dragging { cursor: grabbing; }
+
+/* 拖拽层：屏幕空间位移 + 缩放（transform 由 rAF 写入）；缩放原点取左上角，
+   光标/双指中心锚定通过反算 dragX/dragY 实现，而非改 transform-origin */
+.jnlsa-drag {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+/* 标题栏右侧操作组：复位 + 关闭，不换行、不挤压标题 */
+.jnlsa-bar-actions {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 纸签式复位按钮：默认纸感，缩放偏离 1× 时高亮为蓝底 */
+.jnlsa-reset {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 13px 0 11px;
+  border-radius: 9px 9px 9px 3px;
+  background: #fffdf8;
+  border: 2px solid #70a0d1;
+  color: var(--zhihu-blue-deep, #0f5fd6);
+  font-size: .85rem;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 2px 3px 0 #aac4d7;
+  transform: rotate(1.5deg);
+  cursor: pointer;
+  transition: transform .18s var(--ease-out, cubic-bezier(.28, .72, .04, 1)),
+              box-shadow .18s var(--ease-out, cubic-bezier(.28, .72, .04, 1)),
+              background-color .18s ease, color .18s ease, border-color .18s ease;
+}
+.jnlsa-reset:hover {
+  transform: rotate(0deg) translateY(-1px);
+  border-color: var(--zhihu-blue, #1772f6);
+  box-shadow: 3px 4px 0 #aac4d7;
+}
+.jnlsa-reset:active {
+  transform: rotate(0deg) translate(1px, 2px);
+  box-shadow: 1px 1px 0 #aac4d7;
+}
+.jnlsa-reset:focus-visible {
+  outline: 2px solid var(--zhihu-blue, #1772f6);
+  outline-offset: 3px;
+}
+.jnlsa-reset-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.jnlsa-reset-label { white-space: nowrap; }
+.jnlsa-reset.is-active {
+  background: var(--zhihu-blue, #1772f6);
+  border-color: var(--zhihu-blue-deep, #0f5fd6);
+  color: #fff;
+  box-shadow: 2px 3px 0 var(--zhihu-blue-press, #0b4bb0);
+}
+.jnlsa-reset.is-active:hover {
+  background: var(--zhihu-blue-deep, #0f5fd6);
+  border-color: var(--zhihu-blue-deep, #0f5fd6);
+}
+
+/* 倾斜层：整面向左倾斜约 12°，居中后旋转 */
+.jnlsa-tilt {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) rotate(-12deg);
+  transform-origin: 50% 50%;
+}
+
+/* 横移轨道：多份相同副本首尾相接，translateX 沿倾斜后的局部横轴循环 */
+.jnlsa-strip {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+}
+.jnlsa-copy {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 72px 0;
+}
+
+/* 多行错位：每行有独立的横向偏移 */
+.jnlsa-row {
+  display: flex;
+  align-items: flex-end;
+  gap: clamp(10px, 1.3vw, 18px);
+  padding-left: var(--jnlsa-shift, 0px);
+  padding-right: 30px;
+}
+
+/* ── 单枚邮票 ── */
+.jnlsa-stamp {
+  position: relative;
+  flex: 0 0 auto;
+  width: var(--jnlsa-stamp-w, clamp(82px, 6.6vw, 116px));
+  padding: 0;
+  border: 0;
+  background: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  border-radius: 12px;
+  cursor: pointer;
+  transform: rotate(var(--jnlsa-tilt, 0deg));
+  transition: transform .22s var(--ease-out, cubic-bezier(.28, .72, .04, 1));
+  -webkit-tap-highlight-color: transparent;
+}
+.jnlsa-stamp:hover,
+.jnlsa-stamp:focus-visible {
+  transform: rotate(0deg) translateY(-6px) scale(1.07);
+  z-index: 4;
+}
+.jnlsa-stamp:focus-visible {
+  outline: 2px solid var(--zhihu-blue, #1772f6);
+  outline-offset: 3px;
+}
+/* 循环副本同样可点：视觉重复内容放在 aria-hidden 容器内，克隆按钮 tabindex="-1" 移出 Tab 序；
+   不再禁用指针事件，手型 / hover / 按压反馈沿用 .jnlsa-stamp，点击一律按 entry 解析 */
+.jnlsa-stamp--dup {
+  cursor: pointer;
+}
+.jnlsa-stamp-name {
+  max-width: 100%;
+  padding: 1px 8px;
+  border-radius: var(--pill, 999px);
+  background: rgba(253, 251, 246, .92);
+  border: 1px solid rgba(35, 32, 28, .10);
+  font-size: .72rem;
+  font-weight: 700;
+  line-height: 1.5;
+  color: var(--ink-soft, #46566b);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.jnlsa-stamp[data-collected="true"] .jnlsa-stamp-name {
+  color: var(--zhihu-blue-deep, #0f5fd6);
+  border-color: rgba(23, 114, 246, .35);
+  background: #eaf2ff;
+}
+/* 已收集角标：薄荷绿小圆勾 */
+.jnlsa-stamp-badge {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  z-index: 2;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--fruit-mint, #5fbf9a);
+  color: #fff;
+  border: 2px solid #fdfbf6;
+  font-size: .72rem;
+  font-weight: 900;
+  line-height: 1;
+  box-shadow: 0 2px 5px rgba(35, 32, 28, .25);
+}
+
+/* ── 未收集轻提示（组件内纸签，不调用全局 toast） ── */
+.jnlsa-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 26px;
+  z-index: 20;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: 12px 20px;
+  border-radius: 13px;
+  background: #fff3c4;
+  border: 2px solid var(--zhihu-blue, #1772f6);
+  box-shadow: 3px 4px 0 #aac4d7;
+  color: var(--ink, #1e2a38);
+  font-size: .85rem;
+  font-weight: 700;
+  line-height: 1.55;
+  text-align: center;
+  pointer-events: none;
+  animation: jnlsa-toast-in .28s var(--ease-out, cubic-bezier(.28, .72, .04, 1)) both;
+}
+@keyframes jnlsa-toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(12px) rotate(-1.4deg) scale(.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) rotate(-1.4deg) scale(1);
+  }
+}
+
+/* ── 进入 / 离开阶段：标题栏与画布淡入淡出（根节点 FLIP 由内联 transform 驱动） ── */
+.jnlsa-stage[data-phase="open"] .jnlsa-bar,
+.jnlsa-stage[data-phase="open"] .jnlsa-viewport {
+  opacity: 1;
+  transform: none;
+}
+.jnlsa-stage[data-phase="open"] .jnlsa-bar { transition-delay: .10s; }
+.jnlsa-stage[data-phase="open"] .jnlsa-viewport { transition-delay: .04s; }
+.jnlsa-stage[data-phase="leaving"] .jnlsa-bar,
+.jnlsa-stage[data-phase="leaving"] .jnlsa-viewport {
+  opacity: 0;
+  transform: translateY(8px);
+  transition-duration: .18s;
+  transition-delay: 0s;
+}
+
+/* ── 窄屏：筛选条横向滚动，关闭按钮只留符号 ── */
+@media (max-width: 760px) {
+  .jnlsa-bar {
+    margin: 10px 10px 0;
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .jnlsa-bar::before {
+    left: 22px;
+    width: 60px;
+    height: 18px;
+    top: -9px;
+  }
+  .jnlsa-viewport {
+    margin: 10px;
+    border-radius: 18px;
+  }
+  .jnlsa-bar-actions { gap: 7px; }
+  .jnlsa-close {
+    height: 34px;
+    padding: 0 11px;
+  }
+  .jnlsa-close-label { display: none; }
+  .jnlsa-reset {
+    height: 34px;
+    padding: 0 10px;
+  }
+  .jnlsa-reset-label { display: none; }
+  .jnlsa-reset-icon { width: 17px; height: 17px; }
+  .jnlsa-filters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .jnlsa-filters::-webkit-scrollbar { display: none; }
+  .jnlsa-hint { white-space: normal; }
+  .jnlsa-copy {
+    gap: 18px;
+    padding: 56px 0;
+  }
+}
+@media (max-width: 560px) {
+  .jnlsa-title { font-size: 1.02rem; }
+  .jnlsa-title-mark {
+    width: 22px;
+    height: 22px;
+    font-size: .72rem;
+    border-radius: 6px;
+  }
+  .jnlsa-hint { font-size: .7rem; }
+  .jnlsa-toast {
+    bottom: 16px;
+    padding: 10px 14px;
+    font-size: .8rem;
+  }
+}
+
+/* ── 减少动态效果：关闭自动横移与惯性（JS 同步关闭），只保留淡入 ── */
+@media (prefers-reduced-motion: reduce) {
+  .jnlsa-stage { transition: opacity .2s ease !important; }
+  .jnlsa-bar,
+  .jnlsa-viewport {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  .jnlsa-stamp,
+  .jnlsa-filter,
+  .jnlsa-close,
+  .jnlsa-reset,
+  .jnlsa-toast {
+    transition: none !important;
+    animation: none !important;
+  }
+  .jnlsa-stamp { transform: none !important; }
+  .jnlsa-toast { transform: translateX(-50%) !important; }
+}

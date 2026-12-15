@@ -15,6 +15,7 @@ import {
   toast
 } from '../store/home.js'
 import { formatAgo } from '../lib/format.js'
+import { useEscape } from '../lib/useEscape.js'
 import {
   buildReceiptText,
   buildBountyText,
@@ -24,11 +25,14 @@ import {
 } from '../lib/treasure-share.js'
 import { recommendTreasure, personaGrowthMeta } from '../lib/memory-treasure.js'
 import StampArt from './StampArt.vue'
+import SourceSticker from './SourceSticker.vue'
 
 const childNote = ref('')
 const receiptBusy = ref(false)
 const receiptPreview = ref('')
 const bountyBusy = ref(false)
+
+useEscape(closeOverlay)
 
 const item = computed(() => state.activeTreasure)
 const found = computed(() => (item.value ? isTreasureFound(item.value) : false))
@@ -123,7 +127,9 @@ function deleteCustom() {
         <button type="button" class="x" aria-label="关闭" @click="closeOverlay">×</button>
       </div>
 
-      <div class="h-sheet-body">
+      <div class="h-sheet-body tsheet-body">
+        <!-- 左栏：邮票图 + 标签 + 提示语 + 知乎原帖来源卡（电脑端 ≥900px 与右栏并排，手机端仍是上下结构） -->
+        <div class="tsheet-col is-left">
         <!-- 顶部宝藏名片 -->
         <div class="stamp-hero">
           <StampArt :label="item.target" :planet="item.planet || ''" :thumb="progress?.thumb || ''" />
@@ -131,7 +137,7 @@ function deleteCustom() {
             <div class="tsheet-tags">
               <span v-if="routeInfo" class="tag">{{ routeInfo.name }}</span>
               <span class="tsheet-diff" :title="`寻找难度 ${item.difficulty || 1} 颗星`">难度 {{ stars }}</span>
-              <span v-if="!found && growthMeta?.delta" class="tsheet-growth-tag">
+              <span v-if="!found && growthMeta?.delta && state.userMode !== 'child'" class="tsheet-growth-tag">
                 点亮滋养看山 · {{ growthMeta.label }}
               </span>
             </div>
@@ -148,40 +154,37 @@ function deleteCustom() {
         </div>
 
         <!-- 板块 1：知乎原帖驱动区（整张卡片的核心来源） -->
-        <section v-if="item.zhihu_ready" class="panel tsheet-zhihu">
-          <p class="panel-label"><i>知</i> 这篇知乎原帖在聊什么？</p>
-          <div class="source">
-            <strong class="tsheet-zhihu-title">{{ item.zhihu_title }}</strong>
-            <span class="byline">
-              知乎答主 · @{{ item.zhihu_author || '知乎社区' }}
-            </span>
-            <p v-if="item.zhihu_excerpt" class="tsheet-excerpt">“{{ item.zhihu_excerpt }}”</p>
-            <p class="excerpt">
-              <a :href="item.zhihu_url" target="_blank" rel="noopener noreferrer">去知乎读完整原帖 ↗</a>
-            </p>
-          </div>
-        </section>
+        <SourceSticker
+          v-if="item.zhihu_ready"
+          label="这篇知乎原帖在聊什么？"
+          :title="item.zhihu_title"
+          :author="item.zhihu_author"
+          :url="item.zhihu_url"
+          :excerpt="item.zhihu_excerpt"
+        />
 
         <section v-else-if="item.bounty" class="panel tsheet-bounty">
           <p class="panel-label">? 迷雾悬赏 · 向知乎社区征集线索</p>
           <p class="muted">
             知乎上暂未匹配到适合小朋友的详细科普。拍下实物后，带家长一起去知乎发问征集答主解谜吧！
           </p>
-          <textarea
-            class="tmap-textarea"
-            rows="3"
-            readonly
-            :value="bountyText"
-            aria-label="知乎征集问题文案"
-          ></textarea>
-          <div class="tsheet-inline-actions">
-            <button type="button" class="h-chip" @click="copyBounty">复制提问文案</button>
-            <a class="h-chip is-blue" href="https://www.zhihu.com/" target="_blank" rel="noopener noreferrer">
-              去知乎发问 ↗
-            </a>
-            <button type="button" class="h-chip" :disabled="bountyBusy" @click="retryBounty">
-              {{ bountyBusy ? '检索中…' : '刷新查新回答' }}
-            </button>
+          <div data-parent-only>
+            <textarea
+              class="tmap-textarea"
+              rows="3"
+              readonly
+              :value="bountyText"
+              aria-label="知乎征集问题文案"
+            ></textarea>
+            <div class="tsheet-inline-actions">
+              <button type="button" class="h-chip" @click="copyBounty">复制提问文案</button>
+              <a class="h-chip is-blue" href="https://www.zhihu.com/" target="_blank" rel="noopener noreferrer">
+                去知乎发问 ↗
+              </a>
+              <button type="button" class="h-chip" :disabled="bountyBusy" @click="retryBounty">
+                {{ bountyBusy ? '检索中…' : '刷新查新回答' }}
+              </button>
+            </div>
           </div>
         </section>
 
@@ -194,7 +197,10 @@ function deleteCustom() {
             </button>
           </div>
         </section>
+        </div>
 
+        <!-- 右栏：出门实地验证（去哪找 / 怎么看 / 刘看山引语 / 记忆联结）与已点亮后的回执卡 -->
+        <div class="tsheet-col is-right">
         <!-- 板块 2：根据知乎原帖发起的出门实地验证任务 -->
         <section class="panel tsheet-mission">
           <p class="panel-label">出门实地验证「{{ item.target }}」</p>
@@ -203,11 +209,11 @@ function deleteCustom() {
             <li><b>怎么看</b><span>{{ item.spot_tip }}</span></li>
           </ul>
           <p class="tsheet-fox">刘看山：{{ item.mission_prompt }}</p>
-          <p v-if="!found && memoryReason" class="tsheet-memory-note">★ 记忆联结：{{ memoryReason }}</p>
+          <p v-if="!found && memoryReason && state.userMode !== 'child'" class="tsheet-memory-note">★ 记忆联结：{{ memoryReason }}</p>
         </section>
 
         <!-- 板块 3：已点亮后专属 — 知乎实地回执卡（反哺原帖答主） -->
-        <section v-if="found" class="panel tsheet-receipt">
+        <section v-if="found" class="panel tsheet-receipt" data-parent-only>
           <p class="panel-label"><i>知</i> 实地寻宝回执卡 · 反哺原帖答主</p>
           <p class="muted">
             把孩子在现实中拍到的发现或冒出的新问题写下来，家长确认后去原帖评论区给答主交作业！
@@ -237,6 +243,7 @@ function deleteCustom() {
             </a>
           </div>
         </section>
+        </div>
       </div>
 
       <div class="h-sheet-foot">

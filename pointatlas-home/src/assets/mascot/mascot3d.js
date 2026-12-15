@@ -280,6 +280,29 @@ const CLIPS = {
     T.eye = 1.2;
     T.earL = 0.2; T.earR = 0.2;
     T.tail = Math.sin(t * 6) * 0.4;
+  },
+  waiting(T, t) {   // 等待授权 / 门禁：双手交叠，期待地左右张望
+    T.headYaw = Math.sin(t * 0.8) * 0.18;
+    T.headPitch = -0.06 + Math.sin(t * 1.1) * 0.015;
+    T.squash = Math.sin(t * 1.8) * 0.012;
+    T.earL = Math.max(0, Math.sin(t * 2.2)) * 0.12;
+    T.earR = Math.max(0, Math.sin(t * 2.2 + 1.7)) * 0.12;
+    T.tail = Math.sin(t * 3) * 0.25;
+    hand(T, -1, [0.02, -0.15, 0.11]);
+    hand(T, 1, [0.02, -0.15, 0.11]);
+    T.eye = blink(t, 2.4);
+  },
+  scan(T, t) {      // 雷达扫描：原地小步、脑袋大幅巡视，不抢真正跑动的刚度
+    const ph = t * 9;
+    T.y = 0.02 + Math.abs(Math.sin(ph)) * 0.015;
+    T.pitch = 0.05;
+    T.headYaw = Math.sin(t * 2.6) * 0.45;
+    T.headRoll = Math.sin(t * 1.3) * 0.06;
+    T.legL0 = Math.sin(ph) * 0.34; T.legR0 = -Math.sin(ph) * 0.34;
+    T.legL1 = Math.max(0, Math.cos(ph)) * 0.012; T.legR1 = Math.max(0, -Math.cos(ph)) * 0.012;
+    T.tail = Math.sin(t * 6) * 0.35;
+    T.eye = 1.15;
+    hand(T, -1, [0.06, -0.1, 0.1]); hand(T, 1, [0.06, -0.1, 0.1]);
   }
 };
 
@@ -320,7 +343,57 @@ const SHOTS = {
     hand(T, 1, [0.2, 0.03, 0.0], w); hand(T, -1, [0.2, 0.03, 0.0], w);
   }},
   tilt: {dur: 1.4, apply(T, u, w) { T.headRoll += 0.3 * w; T.earL += 0.25 * w; T.earR -= 0.1 * w; }},
-  shake: {dur: 0.5, apply(T, u, w, t) { T.yaw += Math.sin(t * 34) * 0.22 * w; T.tail += Math.sin(t * 30) * 0.5 * w; }}
+  shake: {dur: 0.5, apply(T, u, w, t) { T.yaw += Math.sin(t * 34) * 0.22 * w; T.tail += Math.sin(t * 30) * 0.5 * w; }},
+  pet: {dur: 1.5, apply(T, u, w, t) {   // 被摸头：往手心蹭、眯眼、抖耳
+    T.headRoll += Math.sin(t * 5) * 0.16 * w;
+    T.headPitch += 0.08 * w;
+    T.y -= 0.03 * w;
+    T.eye *= 1 - 0.75 * w;
+    T.earL += Math.max(0, Math.sin(t * 7)) * 0.25 * w;
+    T.earR += Math.max(0, Math.sin(t * 7 + 2)) * 0.25 * w;
+    T.tail += Math.sin(t * 12) * 0.4 * w;
+    hand(T, 1, HAND.chin, w); hand(T, -1, HAND.hang, w);
+  }},
+  encourage: {dur: 1.4, apply(T, u, w, t) {   // 先轻轻摇头，再举手打气
+    T.headYaw += Math.sin(u * Math.PI * 4) * 0.14 * w;
+    T.headRoll += 0.1 * w;
+    T.tail += Math.sin(t * 9) * 0.3 * w;
+    if (u > 0.5) hand(T, 1, [0.06, 0.2, 0.1], w);
+  }},
+  celebrate: {dur: 1.5, apply(T, u, w, t) {   // 三连跳 + 双手高举 + 半圈庆祝
+    const jump = Math.abs(Math.sin(u * Math.PI * 3)) * 0.16;
+    T.y += jump * w;
+    T.squash += Math.sin(u * Math.PI * 6) * 0.04 * w;
+    hand(T, 1, HAND.up, w); hand(T, -1, HAND.up, w);
+    T.tail += Math.sin(t * 34) * 0.55 * w;
+    T.earL += 0.35 * w; T.earR += 0.35 * w;
+    T.yaw += smooth(clamp((u - 0.55) / 0.45, 0, 1)) * Math.PI * w;
+  }},
+  write: {dur: 1.6, apply(T, u, w, t) {   // 低头在身前记录
+    T.headPitch += 0.16 * w;
+    T.headYaw += 0.12 * w;
+    hand(T, 1, [0.03 + Math.sin(t * 14) * 0.03, -0.1 + Math.cos(t * 14) * 0.02, 0.2], w);
+    hand(T, -1, HAND.knee, w);
+    T.tail += Math.sin(t * 4) * 0.2 * w;
+    T.eye *= 1 - 0.2 * w;
+  }},
+  wakeGreet: {dur: 1.7, apply(T, u, w, t) {   // 揉眼后挥手打招呼
+    T.headRoll += 0.1 * w;
+    T.earL += 0.2 * w;
+    if (u < 0.4) {
+      hand(T, 1, HAND.scratch, w);
+      T.eye *= 1 - 0.6 * w;
+    } else {
+      hand(T, 1, [0.10 + Math.sin(t * 11) * 0.05, 0.25, 0.03], w);
+    }
+  }},
+  salute: {dur: 1.2, apply(T, u, w, t) {   // 立正致意
+    T.squash += 0.03 * w;
+    hand(T, 1, [0.02, 0.26, 0.14], w);
+    T.headPitch -= 0.06 * w;
+    T.earL += 0.15 * w; T.earR += 0.15 * w;
+    T.tail += Math.sin(u * Math.PI) * 0.3 * w;
+  }}
 };
 
 export function createRenderer(canvas) {
@@ -504,6 +577,8 @@ export function createMascot(canvas, options = {}) {
     if (state.moving) return CLIPS.run;
     if (state.sitting) return CLIPS.sit;      // 坐下歇着：设置面板打开时用
     if (state.speaking) return CLIPS.talk;
+    if (state.mood === "scanning") return CLIPS.scan;
+    if (state.mood === "waiting") return CLIPS.waiting;
     if (state.mood === "looking" || state.busy) return CLIPS.look;
     if (state.mood === "curious") return CLIPS.think;
     if (state.mood === "error") return CLIPS.sad;
@@ -641,7 +716,22 @@ export function createMascot(canvas, options = {}) {
         blit.drawImage(renderer.domElement, 0, 0, canvas.width, canvas.height);
       }
     },
-    dispose() { if (!shared) renderer.dispose(); },
+    dispose() {
+      const geometries = new Set();
+      const materials = new Set();
+      scene.traverse(object => {
+        if (object.geometry) geometries.add(object.geometry);
+        const group = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of group) if (material) materials.add(material);
+      });
+      for (const geometry of geometries) geometry.dispose?.();
+      for (const material of materials) material.dispose?.();
+      skeleton.dispose?.();
+      if (!shared) {
+        renderer.dispose();
+        renderer.forceContextLoss?.();
+      }
+    },
     state
   };
 }

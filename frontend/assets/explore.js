@@ -10,7 +10,9 @@
     science: {pose: "/assets/kanshan-line-front.png",   status: "找到一条知乎科普发现"},
     curious: {pose: "/assets/kanshan-line-side.png",    status: "歪头想一想 · 可以换个点或改名称"},
     stopped: {pose: "/assets/kanshan-line-front.png",   status: "歇一下 · 随时可以再指"},
-    error:   {pose: "/assets/kanshan-line-side.png",    status: "暂时没连上，再试一次吧"}
+    error:   {pose: "/assets/kanshan-line-side.png",    status: "暂时没连上，再试一次吧"},
+    waiting: {pose: "/assets/kanshan-line-side.png",    status: "等你点一下授权，我就继续～"},
+    scanning:{pose: "/assets/kanshan-line-side.png",    status: "正在扫描整张图的宝藏点…"}
   };
   const GREETINGS = [
     "点一下画面，我立刻飞过去看！",
@@ -21,6 +23,8 @@
 
   const MEMORY_STORAGE_KEY = "pointatlas.companion.memory.v1";
   const ATLAS_STORAGE_KEY = "pointatlas.atlas.v1";
+  const CAMERA_FACING_KEY = "pointatlas.camera.facing.v1";
+  const PERSPECTIVE_HINT_KEY = "pointatlas.perspective-hint.v1";
   const ASR_TARGET_RATE = 16000;
   const ASR_MAX_MS = 15000;
 
@@ -349,6 +353,7 @@
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     const micButton = el("mic");
     const typingToggle = el("typing-toggle");
+    const flipButton = el("btn-flip");
     const canRecordAsr = micButton.getAttribute("data-remote-asr") === "true"
       && !!cameraApi && typeof AudioCtx === "function";
     const memoryToggle = el("memory-toggle");
@@ -394,6 +399,7 @@
     };
 
     let tokenPromise;
+    let activeSessionToken = "";
     let imageController;
     let pointController;
     let currentFile = null;
@@ -424,6 +430,9 @@
     let recording = false;
     let recorder = null;
     let recordTimer = 0;
+    let micPress = null;
+    let lastMicGestureAt = 0;
+    const HOLD_TO_TALK_MS = 220;
     let micAttempt = 0;
     let openingMic = false;
     let asrController = null;
@@ -645,6 +654,14 @@
         img.setAttribute("src", "/assets/kanshan-line-front.png");
         img.setAttribute("alt", "");
         img.setAttribute("draggable", "false");
+        // 线稿没加载出来就换彩色版顶上：alt 是空的，裂图不显示，只剩一个白圆圈，看着像脸没了
+        if (typeof img.addEventListener === "function") {
+          img.addEventListener("error", () => {
+            if (img.getAttribute("data-fallback") === "true") return;
+            img.setAttribute("data-fallback", "true");
+            img.setAttribute("src", "/assets/kanshan-front.png");
+          });
+        }
         avatar.append(img);
         li.append(avatar);
       }
@@ -760,10 +777,11 @@
     let frozen = false;          // camera 模式下当前帧已冻结
     let frameFromCamera = false; // 后端当前这张图是不是摄像头抓的
     let stream = null;
-    let facing = "environment";
+    let facing = readCameraFacing();
     let capturing = false;
     let cameraAttempt = 0;
     let cameraFailed = false;  // 摄像头没打开：没有画面时显示空状态
+    let grantedMicStream = null;  // 启动时和摄像头一起要到的麦克风流：语音提问直接用，不再弹第二次
 
     // ── 灵动岛与提示 ───────────────────────────────────────────
     // intro 首屏标题 · idle 只剩状态与控制 · busy 进度卡 · bubble 小气泡 · sheet 讲稿纸
@@ -933,27 +951,24 @@
     function outSpot() {
       return islandStandSpot();
     }
-    // 起跳位：优先站在岛的左外侧、跟头像框齐高；左边实在放不下，就站到框的正上方
-    // （离框最近，蹦下去就是一小段弧，不会横穿整个画面）
+    // 起跳位：优先站在岛的左外侧、跟头像框齐高；左边实在放不下（双栏下岛贴着左边缘），
+    // 就站到框的正上方（离框最近，蹦下去就是一小段弧）。
+    // 位置一律按「框」算：早先拿窗口宽高去夹，结果每次都被钉到屏幕角上，看着像先跑到角上再跳回来。
     function approachSpot() {
       const rect = frameBox();
       const size = mascotSize();
       if (!rect) return homeSpot();
       const box = island.getBoundingClientRect();
-      const vw = typeof window !== "undefined" && typeof window.innerWidth === "number" ? window.innerWidth : 1280;
-      let x = box.left - size * 0.62;
-      if (x < 6) {
-        return {
-          x: Math.max(6, Math.min(vw - size - 6, rect.left - size * 0.45)),
-          y: Math.max(56, box.top - size + 4)
-        };
-      }
-      return {x, y: rect.top + rect.height / 2 - size * 0.86};
+      const side = box.left - size * 0.62;
+      if (side >= 6) return {x: side, y: rect.top + rect.height / 2 - size * 0.86};
+      return {x: rect.left + (rect.width - size) / 2, y: Math.max(6, rect.top - size + 8)};
     }
 
     function placeMascot(x, y) {
       mascotPos = {x, y};
       avatar.style.transform = "translate(" + Math.round(x) + "px, " + Math.round(y) + "px)";
+      // 不是拖拽带过来的位移（回家、跑去点位、跟随）：不再「站稳」，恢复原来的呼吸感
+      if (avatar.getAttribute("data-dragging") !== "true") avatar.removeAttribute("data-stand");
       clampWhisper();   // 他挪了，气泡跟着挪：别让它被屏幕裁掉
     }
 
@@ -1030,20 +1045,15 @@
     // 正文显形（bodyWait(false)）时把 p.reply-meta 原样放回 #guide-text；#chain 始终留在 .sheet-bottom。
     let vfActive = false;
     let vfWanted = false;
-    let vfRaf = 0;
     let vfTimer = 0;
     let vfBar = null;
     let vfMirror = null;
     let vfMeta = null;
     let vfMetaParent = null;
     let vfMetaNext = null;
-
-    function vfTwoCol() {
-      try {
-        if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
-        return window.matchMedia("(min-width: 900px) and (min-height: 560px)").matches === true;
-      } catch { return false; }
-    }
+    let vfLink = null;
+    let vfLinkLine = null;
+    let vfLinkDot = null;
 
     // 镜像 #chain 里最新一拍（li.chain-node）的「标签 · 内容」；收拢行 li.chain-sum 不镜像。
     function vfSyncChain() {
@@ -1069,70 +1079,88 @@
         vfMirror.textContent = "";
         vfMirror.hidden = true;
       }
+      if (vfActive) vfPosition();
     }
 
-    // 每帧按看山当前渲染位置 + 照片实际矩形摆浮条：水平以看山为中心并夹在照片左右边内，
-    // 顶边在看山脚（avatar 底边）下约 12px；会超出照片下沿就向上收（不被裁、不出照片）。
+    // 把进度贴片固定在点击点旁：只按点击坐标摆一次，不再跟随看山。
+    // 桌面和手机共用同一算法；优先放左右侧，空间不足再放上下方，并夹在照片边界内。
     function vfPosition() {
-      if (!vfActive || !vfBar || vfBar.hidden) return;
-      if (typeof avatar.getBoundingClientRect !== "function" || typeof photo.getBoundingClientRect !== "function") return;
-      const a = avatar.getBoundingClientRect();
-      const p = photo.getBoundingClientRect();
-      if (!a.width || !p.width || !p.height) return;
-      const margin = 8;
-      // 照片比浮条窄时先把浮条收窄到照片内（CSS 宽 340，这里按照片再夹一次）
-      const availW = Math.max(140, p.width - margin * 2);
-      const wantW = Math.min(340, availW);
-      if (vfBar.offsetWidth > wantW + 0.5) vfBar.style.width = Math.round(wantW) + "px";
+      if (!vfActive || !vfBar || vfBar.hidden || !point) return;
+      const anchor = pointToClient(point);
+      const area = actualArea();
+      if (!anchor || !area) return;
+      const areaRight = area.left + area.width;
+      const areaBottom = area.top + area.height;
+      const vw = window.innerWidth || document.documentElement?.clientWidth || areaRight;
+      const vh = window.innerHeight || document.documentElement?.clientHeight || areaBottom;
+      const margin = 10;
+      const bounds = {
+        left: Math.max(margin, area.left),
+        top: Math.max(margin, area.top),
+        right: Math.min(vw - margin, areaRight),
+        bottom: Math.min(vh - margin, areaBottom)
+      };
+      const spanW = Math.max(160, bounds.right - bounds.left);
+      const wantW = Math.min(300, Math.max(210, spanW - 16));
+      vfBar.style.width = Math.round(wantW) + "px";
       const bw = vfBar.offsetWidth || wantW;
-      const bh = vfBar.offsetHeight || 56;
-      // 水平：以看山中心为中心，夹在照片左右边内
-      const acx = a.left + a.width / 2;
-      const minCx = p.left + margin + bw / 2;
-      const maxCx = p.right - margin - bw / 2;
-      let cx = acx;
-      if (minCx <= maxCx) cx = Math.min(Math.max(cx, minCx), maxCx);
-      else cx = (p.left + p.right) / 2;
-      // 垂直：默认看山脚 +12；若看山气泡被夹到脚下（data-below），让开气泡避免重叠
-      let anchorBottom = a.bottom + 12;
-      if (whisperEl && whisperEl.getAttribute && whisperEl.getAttribute("data-below") === "true" &&
-          typeof whisperEl.getBoundingClientRect === "function") {
-        const w = whisperEl.getBoundingClientRect();
-        if (w.width && w.top >= a.bottom - 4) anchorBottom = Math.max(anchorBottom, w.bottom + 8);
+      const bh = vfBar.offsetHeight || 66;
+      const gap = 24;
+      const raw = [
+        { left: anchor.x + gap, top: anchor.y - bh / 2 },
+        { left: anchor.x - gap - bw, top: anchor.y - bh / 2 },
+        { left: anchor.x - bw / 2, top: anchor.y + gap },
+        { left: anchor.x - bw / 2, top: anchor.y - gap - bh }
+      ];
+      const overflow = c =>
+        Math.max(0, bounds.left - c.left) + Math.max(0, c.left + bw - bounds.right) +
+        Math.max(0, bounds.top - c.top) + Math.max(0, c.top + bh - bounds.bottom);
+      let chosen = raw[0];
+      let best = Infinity;
+      for (const candidate of raw) {
+        const score = overflow(candidate);
+        if (score < best) { best = score; chosen = candidate; }
+        if (score === 0) break;
       }
-      let top = anchorBottom;
-      const maxTop = p.bottom - margin - bh;   // 超出照片下沿：上收
-      if (top > maxTop) top = maxTop;
-      if (top < p.top + margin) top = p.top + margin;
-      // 浮条是 #avatar 的绝对定位子节点（avatar 有 transform，是其包含块），换算成局部坐标
-      const borderL = avatar.clientLeft || 0;
-      const borderT = avatar.clientTop || 0;
-      const localLeft = cx - bw / 2 - (a.left + borderL);
-      const localTop = top - (a.top + borderT);
-      vfBar.style.left = Math.round(localLeft) + "px";
-      vfBar.style.top = Math.round(localTop) + "px";
+      const left = Math.max(bounds.left, Math.min(bounds.right - bw, chosen.left));
+      const top = Math.max(bounds.top, Math.min(bounds.bottom - bh, chosen.top));
+      vfBar.style.left = Math.round(left) + "px";
+      vfBar.style.top = Math.round(top) + "px";
       vfBar.style.transform = "none";
+      // 连接线从贴片最近边出发，直连点击坐标。
+      const ccx = left + bw / 2;
+      const ccy = top + bh / 2;
+      const dx = anchor.x - ccx;
+      const dy = anchor.y - ccy;
+      let sx = ccx, sy = ccy;
+      if (Math.abs(dx) / Math.max(1, bw / 2) >= Math.abs(dy) / Math.max(1, bh / 2)) {
+        sx = dx >= 0 ? left + bw : left;
+        sy = ccy;
+      } else {
+        sx = ccx;
+        sy = dy >= 0 ? top + bh : top;
+      }
+      if (vfLinkLine) vfLinkLine.setAttribute("d", `M${sx.toFixed(1)} ${sy.toFixed(1)} L${anchor.x.toFixed(1)} ${anchor.y.toFixed(1)}`);
+      if (vfLinkDot) {
+        vfLinkDot.setAttribute("cx", anchor.x.toFixed(1));
+        vfLinkDot.setAttribute("cy", anchor.y.toFixed(1));
+      }
+      if (vfLink) vfLink.hidden = false;
     }
-
-    function vfFrame() {
-      vfRaf = 0;
-      if (!vfActive) return;
-      vfPosition();
-      vfRaf = requestFrame(vfFrame);
-    }
-    function vfStartLoop() { if (!vfRaf) vfRaf = requestFrame(vfFrame); }
-    function vfStopLoop() { if (vfRaf) cancelFrame(vfRaf); vfRaf = 0; }
 
     function vfMount() {
       if (vfActive) return;
-      if (!vfTwoCol()) return;
       const bar = el("vision-float");
       if (!bar || typeof document === "undefined" || typeof document.querySelector !== "function") return;
+      if (!point || !pointToClient(point)) return;
       const meta = document.querySelector(".reply-meta");
       if (!meta || !meta.parentNode) return;
       vfActive = true;
       vfBar = bar;
       vfMirror = el("vision-float-chain");
+      vfLink = el("vision-float-link");
+      vfLinkLine = el("vision-float-link-line");
+      vfLinkDot = el("vision-float-link-dot");
       vfMeta = meta;
       vfMetaParent = meta.parentNode;
       vfMetaNext = meta.nextSibling;
@@ -1143,18 +1171,18 @@
       bar.hidden = false;
       if (bar.setAttribute) bar.setAttribute("data-active", "true");
       vfSyncChain();
-      vfPosition();                          // 同步摆好再首帧绘制，避免闪到左上角
-      vfStartLoop();
+      vfPosition();
+      later(() => { if (vfActive) vfPosition(); }, 0);
+      later(() => { if (vfActive) vfPosition(); }, 180);
       if (typeof setInterval === "function") {
         if (vfTimer) clearInterval(vfTimer);
-        vfTimer = setInterval(vfSyncChain, 200);   // 兜底：链节点由后端事件驱动，轮询保证镜像同步
+        vfTimer = setInterval(vfSyncChain, 200);
       }
     }
 
     function vfUnmount() {
       if (!vfActive) return;
       vfActive = false;
-      vfStopLoop();
       if (vfTimer) { clearInterval(vfTimer); vfTimer = 0; }
       // 把 p.reply-meta 原样放回 #guide-text（原 nextSibling 还在就插它前面，否则追加）
       if (vfMeta && vfMetaParent) {
@@ -1173,19 +1201,22 @@
         vfBar.style.width = "";
         vfBar.style.transform = "";
       }
+      if (vfLink) vfLink.hidden = true;
+      if (vfLinkLine) vfLinkLine.removeAttribute?.("d");
       vfMeta = null; vfMetaParent = null; vfMetaNext = null; vfMirror = null; vfBar = null;
+      vfLink = null; vfLinkLine = null; vfLinkDot = null;
     }
 
     // bodyWait(true/false) 是「进入等待 / 正文显形」的唯一收口；这里对账挂载。
     function syncVisionFloat(on) {
       vfWanted = !!on;
-      if (vfWanted && vfTwoCol()) vfMount();
+      if (vfWanted) vfMount();
       else vfUnmount();
     }
-    // 视口跨过断点 / 旋转：按当前等待状态重新对账（手机端 matchMedia 不命中，永远不搬节点）。
+    // 视口变化时只重新对齐到同一个点击坐标，不做跟随看山的逐帧移动。
     if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-      window.addEventListener("resize", () => { if (vfWanted) { if (vfTwoCol()) vfMount(); else vfUnmount(); } });
-      window.addEventListener("orientationchange", () => { if (vfWanted) { if (vfTwoCol()) vfMount(); else vfUnmount(); } });
+      window.addEventListener("resize", () => { if (vfActive) vfPosition(); });
+      window.addEventListener("orientationchange", () => { if (vfActive) vfPosition(); });
     }
     // ── 来源证据链 ────────────────────────────────────────────────
     // 把后端推来的真实进度画成一条看得懂的链：看图 → 认出 → 检索（可能多轮）→ 找到原文 → 读原文。
@@ -1198,6 +1229,7 @@
     let chainSteps = [];        // 已经亮出来的节点
     let chainQueue = [];        // 还没轮到的事件
     let chainTimer = 0;
+let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落点时要能撤掉
     let chainLastAt = 0;        // 上一拍亮出来的时刻
     let chainSealed = false;    // 答案已到手：不再接新节点
     let chainCollapsed = false; // 已经收拢成一行
@@ -1213,6 +1245,8 @@
     function chainReset() {
       cancelLater(chainTimer);
       chainTimer = 0;
+      cancelLater(chainDoneTimer);
+      chainDoneTimer = 0;
       chainSteps = [];
       chainQueue = [];
       chainLastAt = 0;
@@ -1442,7 +1476,8 @@
       }
       const done = chainOnDone;
       chainOnDone = null;
-      if (done) later(done, 300);   // 等「收拢」这一下走完，正文再显形
+      cancelLater(chainDoneTimer);
+      chainDoneTimer = done ? later(() => { chainDoneTimer = 0; done(); }, 300) : 0;   // 等「收拢」这一下走完，正文再显形
     }
 
     // 链还没播完：正文再等一等
@@ -1588,7 +1623,8 @@
       if (guide && guide.getAttribute("data-await") === "true") guide.setAttribute("data-await", "false");
     }
     // 回家：跑到框边 → 蓄力下压 → 蹦成一条弧线缩进框里 → 框里那颗脑袋才亮
-    function enterFrame() {
+    // fromHere：他已经站在外面了，别再先挪到起跳位，直接从脚下起跳
+    function enterFrame(fromHere = false) {
       if (leavingUntil && Date.now() < leavingUntil) return;   // 刚出门，别拽回来
       if (talkingOut) return;          // 讲完的交接正在跑：3D 还在跟着圆框缩，别把 2D 头提前亮出来
       if (talkingHome) {           // 正在框里讲：只跟着框走，别把 3D 换成 2D
@@ -1609,8 +1645,8 @@
         mascotInFrame = false;
         frameHead = false;
         avatar.setAttribute("data-home", "false");
-        const box = island.getBoundingClientRect();
-        placeMascot(box.left + 6, box.top - mascotSize() + 6);
+        const spot = islandStandSpot();   // 双栏下岛贴着顶栏，原来的 box.top - size 会把他顶到屏幕外
+        placeMascot(spot.x, spot.y);
         revealCards();
         return;
       }
@@ -1646,8 +1682,10 @@
         return;
       }
       if (!reduceMotion()) {          // 先挪到起跳位，蹲一下
-        const stand = approachSpot();
-        placeMascot(stand.x, stand.y);
+        if (!fromHere) {
+          const stand = approachSpot();
+          placeMascot(stand.x, stand.y);
+        }
         avatar.setAttribute("data-charge", "true");
         diveTimer = later(() => {
           avatar.setAttribute("data-charge", "false");
@@ -1717,7 +1755,13 @@
     // 出门：框里那颗 2D 先缩到框底不见了，同一位置的 3D 再从头「顶」上来，然后跑走
     let leaveToken = 0;          // 出门动作的凭据：还没播完就又被叫回框里时，这些定时器自己作废
     function leaveFrame() {
-      if (!mascotInFrame) { frameHead = false; syncFrameLive(); return; }
+      // 人已经在外面：框里那颗 2D 灭掉，大只的必须留着给人看见（data-home 不能停在 true）
+      if (!mascotInFrame) {
+        frameHead = false;
+        avatar.setAttribute("data-home", "false");
+        syncFrameLive();
+        return;
+      }
       if (reduceMotion()) {              // 减少动态效果：2D 不沉底、3D 不顶上来，直接换人
         mascotInFrame = false;
         diving = false;
@@ -1856,7 +1900,6 @@
         syncFrameLive();
         avatar.setAttribute("data-home", "false");
         avatar.setAttribute("data-away", "false");
-        play3d("talk");
         if (cv) {                  // 在圆里淡入（240ms），别在圆框还没显形时先蹦出来
           cv.style.transition = "opacity 240ms linear";
           cv.style.opacity = "0";
@@ -1958,7 +2001,9 @@
       const finishOut = () => {
         if (talkingHome) return;                    // 讲到一半又开讲了：enterTalking 接手
         talkingOut = false;
-        avatar.setAttribute("data-home", "true");
+        // 只有他确实还在框里才把大只的藏起来；半路又出门了就必须留着 3D，
+        // 否则大只的藏了、框里那颗 2D 也不亮，看山整只凭空消失（头像框变空白圆圈）
+        avatar.setAttribute("data-home", mascotInFrame ? "true" : "false");
         avatar.removeAttribute("data-talking");     // 画布恢复原尺寸（此时他已经被藏起来了，看不到跳变）
         avatar.removeAttribute("data-sink");
         avatar.style.transition = "";               // 恢复位移过渡（他待会儿还要跑动）
@@ -2169,6 +2214,22 @@
       requestRun(spot.x, spot.y);
     }
 
+    // 站在外面时回家：不再先跑到「起跳位」，直接从脚下起跳落进框里。
+    // 返回 true 表示这一趟已经安排好了，调用方别再 runTo。
+    function jumpFromHere() {
+      if (!frameShown() || !mascotPos) return false;
+      if (talkingHome || talkingOut) return false;                 // 讲述 / 交接中：让原流程处理
+      if (leavingUntil && Date.now() < leavingUntil) return false;  // 刚出门的动作还没播完
+      cancelLater(pendingRun);
+      pendingRun = 0;
+      pendingSpot = null;
+      cancelLater(moveTimer);
+      moveTimer = 0;
+      avatar.setAttribute("data-moving", "false");
+      enterFrame(true);
+      return true;
+    }
+
     // 讲完或回到实时：跑回框边站定，再蓄力蹦进「看山想问」那个头像框。
     function mascotHome() {
       cancelLater(homeTimer);
@@ -2182,6 +2243,7 @@
       if (!settingsHold) mascotHold = null;
       if (!mascotAway && !mascotPinned) {
         if (mascotInFrame) { parkMascot(); return; }
+        if (jumpFromHere()) return;
         const spot = approachSpot();
         runTo(spot.x, spot.y);
         return;
@@ -2189,6 +2251,7 @@
       mascotAway = false;
       mascotPinned = false;
       avatar.setAttribute("data-away", "false");
+      if (jumpFromHere()) return;
       const spot = approachSpot();
       runTo(spot.x, spot.y);
     }
@@ -2207,17 +2270,72 @@
       return {x: area.left + position.x * area.width, y: area.top + position.y * area.height};
     }
 
-    // 小窗：可拖到任意位置；点一下打招呼；拖动后紧跟的那次点击不算。
+    // ── 待机互动：摸头 + 拖拽 ───────────────────────────────────
+    // 只在「待机」阶段生效：还没识别过任何东西时，看山可以摸头、可以拖。
+    // 一旦完成第一次识别（用户第一次指东西），他就回到正常工作状态：
+    // 不再可拖拽，也不再做摸头之类的互动反馈，只保留流程里的状态提示（扫描 / 讲解 / 鼓励）。
+    let hasExplored = false;
+
+    function markExplored() {
+      if (hasExplored) return;
+      hasExplored = true;
+      avatar.setAttribute("data-locked", "true");
+      // 拖拽留下的「停在外面」要收回来：回到正常工作位置
+      mascotPinned = false;
+      mascotAway = false;
+      avatar.setAttribute("data-away", "false");
+      avatar.setAttribute("data-dragging", "false");
+      avatar.removeAttribute("data-stand");
+      parkMascot();
+    }
+
+    // 待机互动（摸头 / 拖拽）只在还没识别过任何东西时生效。
+    // data-locked 只由 markExplored 打上、之后不再摘掉：一旦识别过一次就一直回到工作状态。
+    function isLocked() {
+      return hasExplored || avatar.getAttribute("data-locked") === "true";
+    }
+
+    // 小窗：待机时可拖、可摸头；拖动后紧跟的那次点击不算。
     function initFloating() {
       let drag = null;
       let suppressUntil = 0;
+      let petCount = 0;
+      let petAt = 0;
+
+      // 看得见的那只狐狸（3D 画布 / 放大后的 2D 线稿）比小窗大：按看得见的范围算边界
+      function visibleBox() {
+        const is3d = avatar.getAttribute("data-mascot") === "3d";
+        const node = is3d
+          ? avatar.querySelector(".mascot-3d")
+          : Array.from(avatar.querySelectorAll(".pose-img")).find(img => img.getClientRects().length && getComputedStyle(img).opacity !== "0");
+        return (node && node.getClientRects().length ? node : avatar).getBoundingClientRect();
+      }
+
+      // 拖拽范围：电脑端锁在左栏（岛）里，不越过右栏相机画面；手机端不出页面。
+      function dragLimits() {
+        const vw = typeof window.innerWidth === "number" ? window.innerWidth : 0;
+        const vh = typeof window.innerHeight === "number" ? window.innerHeight : 0;
+        const twoCol = typeof window.matchMedia === "function"
+          && window.matchMedia("(min-width: 900px) and (min-height: 560px)").matches;
+        let right = vw;
+        let top = 8;
+        if (twoCol && island) {
+          const box = island.getBoundingClientRect();
+          if (box.width > 0) right = Math.min(vw, box.right);
+          top = 62;   // 顶栏下沿：别让他钻进顶栏
+        }
+        return {left: 8, top, right: right - 8, bottom: vh - 8};
+      }
+
       kanshanBody.addEventListener("pointerdown", event => {
+        if (isLocked()) return;                       // 已识别过：回到工作状态，不可拖拽
         if (event.button && event.button !== 0) return;
         const rect = avatar.getBoundingClientRect();
         drag = {x: event.clientX, y: event.clientY, left: rect.left, top: rect.top, moved: false};
+        avatar.removeAttribute("data-stand");          // 重新拖起来：不再「站稳」
       });
       window.addEventListener("pointermove", event => {
-        if (!drag) return;
+        if (!drag || isLocked()) return;
         const dx = event.clientX - drag.x;
         const dy = event.clientY - drag.y;
         if (!drag.moved && Math.hypot(dx, dy) <= 6) return;
@@ -2226,11 +2344,14 @@
           avatar.setAttribute("data-dragging", "true");
           setWhisper("起飞啦～", 0);
         }
-        const rect = avatar.getBoundingClientRect();
-        const maxX = typeof window.innerWidth === "number" ? window.innerWidth - rect.width - 8 : Infinity;
-        const maxY = typeof window.innerHeight === "number" ? window.innerHeight - rect.height - 8 : Infinity;
-        const x = Math.max(8, Math.min(maxX, drag.left + dx));
-        const y = Math.max(8, Math.min(maxY, drag.top + dy));
+        // 小窗位置 + 看得见的狐狸相对小窗的偏移 → 整只都留在边界内
+        const vis = visibleBox();
+        const pip = avatar.getBoundingClientRect();
+        const offX = vis.left - pip.left;
+        const offY = vis.top - pip.top;
+        const lim = dragLimits();
+        const x = Math.max(lim.left - offX, Math.min(lim.right - vis.width - offX, drag.left + dx));
+        const y = Math.max(lim.top - offY, Math.min(lim.bottom - vis.height - offY, drag.top + dy));
         if (Math.abs(dx) > 2) avatar.setAttribute("data-facing", dx < 0 ? "left" : "right");
         avatar.setAttribute("data-away", "true");
         mascotAway = true;
@@ -2241,17 +2362,33 @@
         const moved = drag.moved;
         drag = null;
         avatar.setAttribute("data-dragging", "false");
+        if (isLocked()) return;
         if (moved) {
           suppressUntil = Date.now() + 400;
           mascotPinned = true;
-          setWhisper("我就飘在这儿陪你～", 2200);
+          // 松手：停在落点并站稳（先落一下再站直，不再飘）
+          avatar.setAttribute("data-stand", "true");
+          avatar.setAttribute("data-land", "true");
+          later(() => avatar.setAttribute("data-land", "false"), 320);
+          setWhisper("我就站在这儿陪你～", 2200);
         }
       };
       window.addEventListener("pointerup", finishDrag);
       window.addEventListener("pointercancel", finishDrag);
 
       kanshanBody.addEventListener("click", () => {
+        if (isLocked()) return;                       // 已识别过：不做摸头反馈
         if (Date.now() < suppressUntil) return;
+        const now = Date.now();
+        petCount = now - petAt <= 2200 ? petCount + 1 : 1;
+        petAt = now;
+        if (petCount >= 3) {
+          petCount = 0;
+          triggerHop();
+          play3d("pet");
+          setWhisper("哈哈，好痒呀～", 2400);
+          return;
+        }
         triggerHop();
         play3d(busy ? "scratch" : "wave");
         if (busy) {
@@ -2266,10 +2403,182 @@
       });
     }
 
+    // ── 待机寻宝提示：看山跑到画面区提醒一次，再回左栏原位 ──────────────
+    // 胶囊本身由融合主页的 QuestBanner 渲染（.home .quest-banner），探索页只做两件事：
+    // ① 把画面区的位置写进 :root 变量（--pa-photo-*），主页胶囊据此贴到画面上方；
+    // ② 待机时读到胶囊里的提示，让看山跑到画面区提醒一次，再回左栏原位。
+    let tipSeen = "";
+    let tipPoll = 0;
+    let tipReturn = 0;
+    let tipAt = 0;              // 上一次站到胶囊旁边的时间：待机时隔一阵再提醒一次
+    let tipAway = false;        // 这一趟是「去胶囊旁边提醒」：布局变了要跟着重新站位
+    let photoRectKey = "";
+    let toolsRectKey = "";
+    const TIP_REPEAT_MS = 25000;
+
+    function questTipText() {
+      const strong = document.querySelector(".home .quest-banner:not(.is-celebrate) .quest-copy strong");
+      if (!strong) return "";
+      return (strong.textContent || "").replace(/^\s*寻宝\s*[：:]\s*/, "").trim();
+    }
+
+    // 站在画面区左上角：脚踩相框上沿，不压画面中心。
+    // 融合主页的消息栈贴在看山右上方（3D 画布左上角 + 0.66w / 0.14h），站在胶囊旁边时
+    // 这串气泡会盖住胶囊本身 —— 所以有胶囊时整体下移到胶囊下沿以下。
+    function tipSpot() {
+      const box = photo.getBoundingClientRect();
+      const size = mascotSize();
+      const vw = typeof window.innerWidth === "number" ? window.innerWidth : 1280;
+      const vh = typeof window.innerHeight === "number" ? window.innerHeight : 800;
+      const x = Math.round(box.left + 18);
+      let y = Math.round(box.top - size + 34);
+      const bannerEl = document.querySelector(".home .quest-banner:not(.is-celebrate)");
+      if (bannerEl) {
+        const b = bannerEl.getBoundingClientRect();
+        if (b.height > 0) {
+          let stackOffset = -12;                     // 没有 3D 画布时主页退到 .pip 右上角
+          const cv = document.getElementById("kanshan-3d");
+          if (cv) {
+            const cr = cv.getBoundingClientRect();
+            if (cr.height > 40) stackOffset = (cr.top - avatar.getBoundingClientRect().top) + cr.height * 0.14;
+          }
+          y = Math.max(y, Math.round(b.bottom + 8 - stackOffset));
+        }
+      }
+      return {x: Math.max(8, Math.min(vw - size - 8, x)), y: Math.max(64, Math.min(vh - size - 8, y))};
+    }
+
+    function visitQuestTip(tip) {
+      if (!tip) return;
+      if (isLocked() || busy || diving || pendingRun || settingsHold) return;
+      if (avatar.getAttribute("data-dragging") === "true") return;      // 用户正拖着他，别抢
+      const box = photo.getBoundingClientRect();
+      if (!(box.width > 0 && box.height > 0)) return;
+      // 同一个任务只提醒一次太容易错过：待机时隔一阵再跑一趟
+      if (tip === tipSeen && Date.now() - tipAt < TIP_REPEAT_MS) return;
+      tipSeen = tip;
+      tipAt = Date.now();
+      tipAway = true;
+      const spot = tipSpot();
+      const wasHome = mascotInFrame;
+      if (wasHome) leaveFrame();               // 还缩在框里：先顶出来再跑
+      mascotAway = true;
+      mascotPinned = true;                     // 钉住：布局一变别把他拽回左栏
+      mascotTarget = {x: spot.x, y: spot.y};
+      avatar.setAttribute("data-away", "true");
+      // 主页自己刚发过一条任务消息时（.msg-stack 里有 .msg-item），只指个方向，别把同一句话再说一遍
+      const homeMsg = !!document.querySelector(".home .msg-stack .msg-item");
+      setWhisper(homeMsg ? "寻宝提示在这儿，出门找找看～" : "寻宝提示：" + tip + "，出门找找看～", 3400);
+      cancelLater(tipReturn);
+      tipReturn = later(() => {
+        tipReturn = 0;
+        tipAway = false;
+        if (isLocked()) return;                // 这一趟里已经开始识别：markExplored 会把他收回去
+        if (avatar.getAttribute("data-dragging") === "true") return;   // 用户把他拖走了：随他
+        mascotHome();                          // 跑回左栏原位
+      }, 3800);
+      if (wasHome) {
+        // 刚从框里顶出来：等「沉下去 → 顶上来」走完再起跑，别把出门动作盖掉
+        cancelLater(pendingRun);
+        pendingSpot = spot;
+        pendingRun = later(() => {
+          pendingRun = 0;
+          pendingSpot = null;
+          if (!mascotAway || !mascotTarget) return;
+          const live = tipSpot();
+          mascotTarget = {x: live.x, y: live.y};
+          runTo(live.x, live.y);
+        }, 840);
+        return;
+      }
+      runTo(spot.x, spot.y);
+    }
+
+    function pollQuestTip() {
+      tipPoll = later(pollQuestTip, 1500);
+      if (isLocked()) return;
+      const tip = questTipText();
+      if (tip) visitQuestTip(tip);
+    }
+
+    // 画面区位置 → :root 变量；融合主页的寻宝胶囊据此贴到画面上方
+    function publishPhotoRect() {
+      const box = photo.getBoundingClientRect();
+      if (!(box.width > 0 && box.height > 0)) return;
+      const key = Math.round(box.left) + "," + Math.round(box.top) + "," + Math.round(box.width);
+      if (key === photoRectKey) return;
+      photoRectKey = key;
+      const root = document.documentElement;
+      if (!root || !root.style || typeof root.style.setProperty !== "function") return;
+      root.style.setProperty("--pa-photo-left", Math.round(box.left) + "px");
+      root.style.setProperty("--pa-photo-top", Math.round(box.top) + "px");
+      root.style.setProperty("--pa-photo-width", Math.round(box.width) + "px");
+      injectQuestBannerStyle();
+    }
+
+    // 画面区左下角那两个按钮（上传照片 / 反转镜头）跟着相框走：
+    // 相框下面有空白就贴在相框下沿下方、贴相框左边；相框把舞台占满（没空白）时退到相框左下角里面；
+    // 窄屏画面铺满、底栏压在上面时再往上让到底栏上沿。
+    function publishToolsRect() {
+      const tools = el("stage-tools");
+      if (!tools) return;
+      const stageBox = stage.getBoundingClientRect();
+      const box = photo.getBoundingClientRect();
+      const hasFrame = box.width > 0 && box.height > 0;
+      let left = hasFrame ? box.left - stageBox.left : 12;
+      let top;
+      if (hasFrame) {
+        const room = stageBox.bottom - box.bottom;          // 相框下面还剩多少空白
+        top = room >= 60 ? box.bottom - stageBox.top + 14 : box.bottom - stageBox.top - 58;
+      } else {
+        top = stageBox.height - 64;
+      }
+      const dockEl = el("dock");
+      if (dockEl && typeof dockEl.getClientRects === "function" && dockEl.getClientRects().length) {
+        const d = dockEl.getBoundingClientRect();
+        const toolsLeft = stageBox.left + left;
+        const overlaps = d.right > toolsLeft && d.left < toolsLeft + 110;   // 底栏真的压在这两个按钮上面
+        if (d.height > 0 && overlaps && (!hasFrame || box.bottom > d.top)) {
+          top = Math.min(top, d.top - stageBox.top - 52);
+        }
+      }
+      top = Math.max(8, Math.min(stageBox.height - 52, top));
+      left = Math.max(8, left);
+      const key = Math.round(left) + "," + Math.round(top);
+      if (key === toolsRectKey) return;
+      toolsRectKey = key;
+      const root = document.documentElement;
+      if (!root || !root.style || typeof root.style.setProperty !== "function") return;
+      root.style.setProperty("--pa-tools-left", Math.round(left) + "px");
+      root.style.setProperty("--pa-tools-top", Math.round(top) + "px");
+    }
+
+    // 融合主页里把寻宝胶囊从「左栏顶部」挪到「画面区、摄像头画面上方」。
+    // 只在两栏布局生效；变量没写出来之前不注入，胶囊保持主页原来的位置。
+    function injectQuestBannerStyle() {
+      if (document.getElementById("pa-quest-anchor")) return;
+      if (!document.querySelector(".home")) return;      // 独立页没有主页胶囊
+      const style = document.createElement("style");
+      style.id = "pa-quest-anchor";
+      style.textContent = [
+        "@media (min-width: 900px) and (min-height: 560px) {",
+        "  .home .quest-banner:not(.is-celebrate) {",
+        "    top: auto;",
+        "    bottom: calc(100vh - var(--pa-photo-top, 0px) + 10px);",
+        "    left: calc(var(--pa-photo-left, 0px) + var(--pa-photo-width, 0px) / 2);",
+        "    max-width: min(560px, calc(var(--pa-photo-width, 100vw) - 28px));",
+        "  }",
+        "}",
+      ].join("\n");
+      document.head.appendChild(style);
+    }
+
     // ── 刘看山 3D ─────────────────────────────────────────────
     // 状态跟着正式页走：八种情绪、讲述、忙碌、跑动、拖拽、朝向；没有 WebGL 就保留线稿。
     let mascot3d = null;
     let quietFor = 0;
+    let wakeGreetTimer = 0;
+    let stopMascotLoop = null;
 
     function play3d(name) {
       if (mascot3d) mascot3d.play(name);
@@ -2283,6 +2592,12 @@
 
     function readMascot3d() {
       const flag = name => avatar.getAttribute(name) === "true";
+      const facing = avatar.getAttribute("data-facing") === "left" ? "left" : "right";
+      let view = null;
+      if (mascotAway && mascotTarget && mascotPos) {
+        const dx = mascotTarget.x - (mascotPos.x + mascotSize() / 2);
+        view = Math.max(-1.2, Math.min(1.2, dx / Math.max(180, mascotSize())));
+      }
       return {
         mood: currentMood,
         speaking: flag("data-speaking"),
@@ -2290,7 +2605,8 @@
         moving: flag("data-moving"),
         away: mascotAway,
         dragging: flag("data-dragging"),
-        facing: flag("data-facing") ? "left" : "right",
+        facing,
+        view,
         asleep: quietFor > 26,
         sitting: flag("data-sitting")
       };
@@ -2298,7 +2614,7 @@
 
     function startMascot3d() {
       const canvas = el("kanshan-3d");
-      if (!canvas || typeof window.requestAnimationFrame !== "function" || typeof document.createElement !== "function") return;
+      if (mascot3d || !canvas || typeof window.requestAnimationFrame !== "function" || typeof document.createElement !== "function") return;
       let loading;
       try {
         loading = import("./mascot3d.js");
@@ -2326,31 +2642,89 @@
             /* 观察不到就退回每帧读 */
           }
         }
-        const frame = now => {
-          const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
-          last = now;
-          // 缓冲按「显示尺寸」给：画布被 CSS 放大时（讲述态 1.4 倍）缓冲不跟上，画面就是被拉伸出来的糊。
-          // 缩放过程里按 0.2 一档取整：别每帧重建缓冲（重建一次约 1ms，连着 26 帧会掉帧）。
-          const shown = canvasSize || Math.round(canvas.clientWidth);
-          const size = Math.round(shown * Math.max(0.2, Math.ceil(artScale * 5) / 5));
-          if (size > 0 && size !== lastSize) { mascot.setSize(size); lastSize = size; }
-          // 一直没人理它就打个盹；你一点它、它一动就醒，醒来先伸个懒腰。
-          const quiet = currentMood === "ready" && !busy && !remoteSpeech?.playing && !narrating && !mascotAway
-            && avatar.getAttribute("data-whisper-open") !== "true";
-          quietFor = quiet ? quietFor + dt : 0;
-          mascot.setState(readMascot3d());
-          mascot.step(reduceMotion() ? 0 : dt);   // 减少动态效果：时间不往前走，停在静态站姿
-          mascot.render();
-          window.requestAnimationFrame(frame);
+        // 3D 渲染一旦坏掉（WebGL 上下文丢了 / 驱动抽风）就退回 2D 线稿：
+        // data-mascot 一摘，.pose-img 重新显示，看山不会凭空消失。
+        let broken = false;
+        let frameId = 0;
+        let stopLoop = null;
+        const fallbackTo2d = () => {
+          if (broken) return;
+          broken = true;
+          mascot3d = null;
+          stopLoop?.();
+          avatar.removeAttribute("data-mascot");
+          avatar.removeAttribute("data-talking");
+          if (cv3d) { cv3d.style.transition = ""; cv3d.style.opacity = ""; cv3d.style.transform = ""; }
         };
+        const cv3d = el("kanshan-3d");
+        if (cv3d && typeof cv3d.addEventListener === "function") {
+          cv3d.addEventListener("webglcontextlost", event => {
+            event?.preventDefault?.();
+            fallbackTo2d();
+          });
+        }
+        const frame = now => {
+          frameId = 0;
+          if (broken || mascot3d !== mascot || document.hidden) return;
+          try {
+            const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+            last = now;
+            // 看山在头像框里时 3D 画布本来就被 CSS 隐藏，不为不可见画布继续出图。
+            if (avatar.getAttribute("data-home") !== "true") {
+              // 缓冲按「显示尺寸」给：画布被 CSS 放大时（讲述态 1.4 倍）缓冲不跟上，画面就是被拉伸出来的糊。
+              // 缩放过程里按 0.2 一档取整：别每帧重建缓冲（重建一次约 1ms，连着 26 帧会掉帧）。
+              const shown = canvasSize || Math.round(canvas.clientWidth);
+              const size = Math.round(shown * Math.max(0.2, Math.ceil(artScale * 5) / 5));
+              if (size > 0 && size !== lastSize) { mascot.setSize(size); lastSize = size; }
+              // 一直没人理它就打个盹；你一点它、它一动就醒，醒来先伸个懒腰。
+              const quiet = currentMood === "ready" && !busy && !remoteSpeech?.playing && !narrating && !mascotAway
+                && avatar.getAttribute("data-whisper-open") !== "true";
+              const wasAsleep = quietFor > 26;
+              quietFor = quiet ? quietFor + dt : 0;
+              if (wasAsleep && !quiet) {
+                cancelLater(wakeGreetTimer);
+                wakeGreetTimer = later(() => {
+                  wakeGreetTimer = 0;
+                  if (!mascot3d) return;
+                  play3d("wakeGreet");
+                  setWhisper("唔…我醒啦！", 2400);
+                }, 1700);
+              }
+              mascot.setState(readMascot3d());
+              mascot.step(reduceMotion() ? 0 : dt);   // 减少动态效果：时间不往前走，停在静态站姿
+              mascot.render();
+            }
+          } catch {
+            fallbackTo2d();   // 渲染抛错：循环就此停掉，别让它静默卡死在一张空白画布上
+            return;
+          }
+          if (!broken && mascot3d === mascot && !document.hidden) frameId = window.requestAnimationFrame(frame);
+        };
+        const onVisibility = () => {
+          if (document.hidden) {
+            if (frameId) window.cancelAnimationFrame(frameId);
+            frameId = 0;
+          } else if (!broken && mascot3d === mascot && !frameId) {
+            last = typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
+            frameId = window.requestAnimationFrame(frame);
+          }
+        };
+        if (typeof document.addEventListener === "function") document.addEventListener("visibilitychange", onVisibility);
+        stopLoop = () => {
+          if (frameId) window.cancelAnimationFrame(frameId);
+          frameId = 0;
+          if (typeof document.removeEventListener === "function") document.removeEventListener("visibilitychange", onVisibility);
+          if (stopMascotLoop === stopLoop) stopMascotLoop = null;
+        };
+        stopMascotLoop = stopLoop;
         // 立刻同步画第一帧：别让画布「先显示、后出图」。data-mascot 一翻，2D 姿势图立刻
         // display:none，画布要等下一次 rAF 才出图（首帧还要编译着色器），中间那几帧看山是空的——
         // 第一次进入画面时看起来就是「他忽然消失了」。
         // 翻转和首帧在同一任务里做完，浏览器不会在中间插一帧。
-        try {
+        if (!document.hidden) try {
           frame(typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now());
         } catch {
-          window.requestAnimationFrame(frame);
+          frameId = window.requestAnimationFrame(frame);
         }
       }).catch(() => {});
     }
@@ -2545,7 +2919,10 @@
       if (!notes.length) return;
       try {
         toast(downloadNotes(subject, el("kanshan"), noteButtons.map(item => item.note)));
+        play3d("write");
+        setWhisper("手记导出好啦～", 2400);
       } catch {
+        play3d("encourage");
         toast("暂时无法导出手记，可以截屏留念。");
       }
     });
@@ -2756,8 +3133,8 @@
       if (canRecordAsr) {
         micButton.setAttribute("aria-pressed", String(recording));
         el("mic-title").textContent = recording
-          ? "正在听你说… 说完点一下"
-          : transcribing ? "正在听清你说的话…" : "点一下，开口问刘看山";
+          ? "松开发送…"
+          : transcribing ? "正在转写…" : "按住语音问看山";
         el("mic-sub").textContent = recording
           ? "放心慢慢说，说完再点一次发给看山"
           : transcribing ? "马上交给刘看山回答" : "直接说出你的好奇，不用打字";
@@ -2774,6 +3151,7 @@
       }
       syncRadarQuickBtn();
       syncTypingForm();
+      syncCameraFacingControls();
       const isAudible = !!remoteSpeech?.playing;
       guide.setAttribute("data-busy", String(busy || transcribing));
       guide.setAttribute("data-speaking", String(isAudible));
@@ -2796,10 +3174,32 @@
       }
     }
 
+    function readCameraFacing() {
+      try {
+        return window.localStorage?.getItem(CAMERA_FACING_KEY) === "user" ? "user" : "environment";
+      } catch {
+        return "environment";
+      }
+    }
+
+    function syncCameraFacingControls() {
+      for (const option of ["environment", "user"]) {
+        el("pref-camera-" + option)?.setAttribute("data-active", String(facing === option));
+      }
+    }
+
+    function setCameraFacing(nextFacing) {
+      facing = nextFacing === "user" ? "user" : "environment";
+      try { window.localStorage?.setItem(CAMERA_FACING_KEY, facing); } catch {}
+      syncCameraFacingControls();
+      if (stream && mode === "camera") startCamera(true, true);
+      setWhisper(facing === "user" ? "已切到前置镜头。" : "已切到后置镜头。", 1800);
+    }
+
     function setNameInput(active) {
       editingName = active;
       el("question-form").setAttribute("data-editing-name", String(active));
-      question.placeholder = active ? "输入你指的物品或部位名称" : "也可以在这里打字追问…";
+      question.placeholder = active ? "输入你指的物品或部位名称" : "有什么想问看山吗～";
       el("question-label").textContent = active ? question.placeholder : "关于这个细节，你还想问什么？";
       el("ask").setAttribute("aria-label", active ? "按这个名称探索" : "发送问题");
       el("name-detail").textContent = missingName ? "填写名称" : active ? "取消改名" : "改名称";
@@ -3284,18 +3684,24 @@
       photo.style.transform = "";
     }
 
-    // 没有摄像头画面、也没选图：显示空状态和快捷入口，镜头打开或选图后立即隐去。
+    // 没有摄像头画面、也没选图：显示空状态和快捷入口。
+    // 待机（还没识别过任何东西）时左栏不能空着：镜头打开也照常显示引导与「看山的奇妙问题」轮播，
+    // 第一次识别开始（data-explored=true）后才收起来。
     function syncEmpty() {
-      emptyEl.hidden = !(mode === "still" && !currentFile && !stream);
+      const noMedia = mode === "still" && !currentFile && !stream;
+      const idle = call.getAttribute("data-explored") !== "true" && islandState === "idle";
+      emptyEl.hidden = !(noMedia || idle);
     }
 
     function showMedia() {
       call.setAttribute("data-mode", mode);
       call.setAttribute("data-frozen", String(frozen));
       photo.setAttribute("data-show", isLive() ? "cam" : "still");
-      const flipLabel = cameraApi ? "翻转镜头" : "拍实物";
-      el("btn-flip").setAttribute("aria-label", flipLabel);
-      el("btn-flip").title = flipLabel;
+      const flipLabel = cameraApi ? "反转镜头" : "拍实物";
+      if (flipButton) {
+        flipButton.setAttribute("aria-label", flipLabel);
+        flipButton.title = flipLabel;
+      }
       // 冻结期间始终给出回到实时画面的入口，别让用户猜怎么恢复镜头。
       const canResume = frozen && frameFromCamera && !!stream;
       el("resume-live").hidden = !canResume;
@@ -3323,9 +3729,10 @@
 
     function enterLive(explicit) {
       if (!explicit && (busy || point)) {
-        toast("摄像头已就绪，点翻转镜头图标可切到实时画面。");
+        toast("摄像头已就绪，点反转镜头图标可切到实时画面。");
         return;
       }
+      if (frozen || point || keyboardPoint) clearFrozenExploration();
       collapseIsland();
       mascotHome();
       setMode("camera", false);
@@ -3335,68 +3742,189 @@
       actions();
     }
 
-    async function startCamera(switchFacing = false, explicit = true) {
+    // ── 麦克风 + 摄像头授权闸门 ────────────────────────────────
+    // 打开页面就把两样权限一次要到手（一次弹窗），免得先弹摄像头、点语音时再弹一遍麦克风。
+    // 第一次进来（或微信里每次）先在背景下方给一条提示，说明为什么要这两样权限。
+    const MEDIA_COOKIE = "pa_media_consent";
+    const micConstraint = () => ({channelCount: 1, echoCancellation: true, noiseSuppression: true});
+    const inWeChat = () => {
+      try {
+        return typeof navigator !== "undefined" && /MicroMessenger/i.test(String(navigator.userAgent || ""));
+      } catch {
+        return false;
+      }
+    };
+    const hasConsentCookie = () => {
+      try {
+        if (typeof document === "undefined" || typeof document.cookie !== "string") return false;
+        return new RegExp("(?:^|;\\s*)" + MEDIA_COOKIE + "=1").test(document.cookie);
+      } catch {
+        return false;
+      }
+    };
+    const writeConsentCookie = () => {
+      try {
+        if (typeof document === "undefined" || typeof document.cookie !== "string") return;
+        const secure = typeof location !== "undefined" && location.protocol === "https:" ? "; Secure" : "";
+        document.cookie = MEDIA_COOKIE + "=1; path=/; max-age=31536000; SameSite=Lax" + secure;
+      } catch {}
+    };
+    // 合并授权拿到的音频轨另存一份（真浏览器才有 getAudioTracks / MediaStream；测试替身里没有就走老路）
+    function keepMicStream(source) {
+      try {
+        if (!source || typeof source.getAudioTracks !== "function" || typeof window.MediaStream !== "function") return;
+        const tracks = source.getAudioTracks().filter(track => track && track.readyState !== "ended");
+        if (tracks.length) grantedMicStream = new window.MediaStream(tracks);
+      } catch {}
+    }
+    function dropMicStream() {
+      if (!grantedMicStream) return;
+      try { for (const track of grantedMicStream.getTracks?.() || []) track.stop?.(); } catch {}
+      grantedMicStream = null;
+    }
+    async function requestMicStream() {
+      if (!cameraApi) return new Error("media unsupported");
+      const before = currentMood;
+      setMood("waiting");
+      try {
+        const mic = await cameraApi.getUserMedia({audio: micConstraint()});
+        keepMicStream(mic);
+        if (!grantedMicStream) for (const track of mic.getTracks?.() || []) track.stop?.();
+        if (currentMood === "waiting") setMood(before === "waiting" ? "ready" : before);
+        return null;
+      } catch (error) {
+        if (currentMood === "waiting") setMood(before === "waiting" ? "ready" : before);
+        return error || new Error("microphone");
+      }
+    }
+    const gateTipText = wechat => wechat
+      ? "还没拿到权限：点右上角「⋯」→ 设置 → 把麦克风和摄像头都改成「允许」，再点上面的按钮重试。"
+      : "还没拿到权限：点地址栏左边的锁图标，把麦克风和摄像头改成「允许」，再点上面的按钮重试。";
+
+    function showMediaGate(wechat, tip) {
+      const gate = el("media-gate");
+      if (!gate) return;
+      gate.hidden = false;
+      setMood("waiting");
+      const tipEl = el("media-gate-tip");
+      if (tipEl) {
+        tipEl.textContent = tip || "";
+        tipEl.hidden = !tip;
+      }
+      // 微信每次打开都会重新弹系统授权，所以「帮我同意麦克风 / 摄像头」每次都留着；
+      // 其它环境只在没拿到权限时把这两颗亮出来，给人一个能点的手势入口
+      const retry = wechat || !!tip;
+      const mic = el("media-gate-mic");
+      const cam = el("media-gate-cam");
+      if (mic) mic.hidden = !retry;
+      if (cam) cam.hidden = !retry;
+    }
+    function hideMediaGate() {
+      const gate = el("media-gate");
+      if (gate) gate.hidden = true;
+      if (currentMood === "waiting") setMood("ready");
+    }
+    // 提示条上的按钮：都在用户手势里再要一次权限（微信 / 部分浏览器不认页面加载时的那次自动请求）
+    async function askFromGate(kind) {
+      const wechat = inWeChat();
+      if (!cameraApi) {
+        showMediaGate(wechat, "这个环境不支持麦克风和摄像头，直接点相册选一张图也能探索。");
+        return;
+      }
+      try {
+        if (kind === "mic") {
+          const error = await requestMicStream();
+          if (error) throw error;
+        } else if (kind === "cam") {
+          const error = await startCamera(false, true);
+          if (error) throw error;
+        } else {
+          const error = await startCamera(false, true, false);
+          if (error) throw error;
+          // 摄像头已经可用；麦克风另行申请，拒绝时也不回滚实时画面。
+          await requestMicStream();
+        }
+        writeConsentCookie();
+        play3d("salute");
+        hideMediaGate();
+      } catch {
+        showMediaGate(wechat, gateTipText(wechat));
+      }
+    }
+
+    async function startCamera(switchFacing = false, explicit = true, withAudio = false) {
       if (!cameraApi) {
         cameraFailed = true;
         showMedia();
         toast("这个环境不支持实时摄像头，点「拍实物」选一张图吧。");
-        return;
+        return null;
       }
       if (stream && !switchFacing) {
         enterLive(explicit);
-        return;
+        return null;
       }
       stopCamera();
       const attempt = cameraAttempt;
       let next = null;
       try {
-        next = await cameraApi.getUserMedia({video: {facingMode: {ideal: facing}}, audio: false});
+        // withAudio：一次弹窗把摄像头和麦克风都要到手
+        next = await cameraApi.getUserMedia(withAudio
+          ? {video: {facingMode: {ideal: facing}}, audio: micConstraint()}
+          : {video: {facingMode: {ideal: facing}}, audio: false});
         if (attempt !== cameraAttempt) {
           for (const track of next.getTracks?.() || []) track.stop?.();
-          return;
+          return null;
         }
         stream = next;
+        if (withAudio) keepMicStream(next);
         cam.srcObject = next;
         await cam.play?.();
         if (camBackdrop) {
           camBackdrop.srcObject = next;
           camBackdrop.play?.().catch(() => {});
         }
-        if (attempt !== cameraAttempt) return;
+        if (attempt !== cameraAttempt) return null;
         cameraFailed = false;
         enterLive(explicit);
-      } catch {
+        return null;
+      } catch (error) {
         if (next) for (const track of next.getTracks?.() || []) track.stop?.();
-        if (attempt !== cameraAttempt) return;
+        if (attempt !== cameraAttempt) return null;
         stream = null;
         cameraFailed = true;
         if (isLive()) setMode("still", false);
         showMedia();
         toast("摄像头没打开。点相册或拍实物选一张图也可以。");
+        return error || new Error("camera");
       }
     }
 
     // 把当前这一帧抓成 JPEG，作为新的探索图片交给后端。
     async function captureFrame() {
-      const width = cam.videoWidth;
-      const height = cam.videoHeight;
-      if (!(width > 0 && height > 0)) return null;
-      const canvas = document.createElement("canvas");
-      const scale = Math.min(1, 1600 / Math.max(width, height));
-      canvas.width = Math.round(width * scale);
-      canvas.height = Math.round(height * scale);
-      const ctx = canvas.getContext?.("2d");
-      if (!ctx || typeof canvas.toBlob !== "function") return null;
-      ctx.drawImage(cam, 0, 0, canvas.width, canvas.height);
-      const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.9));
-      if (!blob) return null;
-      return typeof File === "function"
-        ? new File([blob], "camera.jpg", {type: "image/jpeg"})
-        : Object.assign(blob, {name: "camera.jpg"});
+      try {
+        const width = cam.videoWidth;
+        const height = cam.videoHeight;
+        if (!(width > 0 && height > 0)) return null;
+        const canvas = document.createElement("canvas");
+        const scale = Math.min(1, 1600 / Math.max(width, height));
+        canvas.width = Math.round(width * scale);
+        canvas.height = Math.round(height * scale);
+        const ctx = canvas.getContext?.("2d");
+        if (!ctx || typeof canvas.toBlob !== "function") return null;
+        ctx.drawImage(cam, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.9));
+        if (!blob) return null;
+        return typeof File === "function"
+          ? new File([blob], "camera.jpg", {type: "image/jpeg"})
+          : Object.assign(blob, {name: "camera.jpg"});
+      } catch {
+        return null;   // 帧没解码完 / 画布被污染：当作没抓到，让上层给提示
+      }
     }
 
     function resumeLive() {
       if (mode !== "camera" || !frozen) return;
+      clearFrozenExploration();
       if (!stream) {
         setMode("still", false);
         return;
@@ -3404,6 +3932,25 @@
       setMode("camera", false);
       setHint("点一下画面里好奇的东西");
       actions();
+    }
+
+    // 离开上一张冻结帧：点位、轮廓、光晕、宝藏描边和放大都必须一起清掉。
+    // 只清 marquee 不够：随后 mark() 会按旧 point 再 sync，立刻把上一幕画回实时画面。
+    function clearFrozenExploration() {
+      invalidatePoint();
+      cancelLater(awaitReveal);
+      awaitReveal = 0;
+      pendingReveal = null;
+      stayInPlace = false;
+      cancelPerspectiveAutoplay();
+      keyboardPoint = null;
+      point = null;
+      clearEvidence();
+      clearConversation();
+      chatClear();
+      clearHotspots();
+      setZoom(null);
+      if (marquee && typeof marquee.clear === "function") marquee.clear();
     }
 
     // 冻结期间在提示里补一句怎么回到镜头。
@@ -3414,8 +3961,6 @@
     // 显式回到实时画面：只有这个入口会恢复镜头，收起讲述不再偷偷恢复。
     function backToLive() {
       if (!frozen) return;
-      chatClear();
-      if (marquee && typeof marquee.clear === "function") marquee.clear();
       el("resume-live").setAttribute("data-emphasis", "false");
       collapseIsland();
       resumeLive();
@@ -3424,22 +3969,31 @@
         setMood("ready");
         toast("已回到实时画面 · 点一下好奇的东西");
       } else {
-        toast("摄像头没在运行，点翻转镜头图标重新打开。");
+        toast("摄像头没在运行，点反转镜头图标重新打开。");
       }
     }
     el("resume-live").addEventListener("click", backToLive);
     document.addEventListener?.("keydown", event => {
-      if (event.key === "Escape" && frozen) backToLive();
+      if (event.key !== "Escape") return;
+      // 正在输入框里打字时按 Esc（关输入法候选、关弹层）不该把整轮探索清掉
+      if (event.target?.closest?.("input,textarea,select,[contenteditable]")) return;
+      // 设置面板开着时，Esc 先收设置
+      if (memoryOpen) { event.preventDefault?.(); setMemoryOpen(false); return; }
+      if (!frozen) return;
+      backToLive();
     });
 
-    el("btn-flip").addEventListener("click", () => {
-      if (!cameraApi) {
-        el("camera").click?.();
-        return;
-      }
-      facing = facing === "environment" ? "user" : "environment";
-      startCamera(true, true);
-    });
+    if (flipButton) {
+      flipButton.addEventListener("click", () => {
+        if (!cameraApi) {
+          el("camera").click?.();
+          return;
+        }
+        if (frozen || point || keyboardPoint) clearFrozenExploration();
+        facing = facing === "environment" ? "user" : "environment";
+        startCamera(true, true);
+      });
+    }
     el("btn-album").addEventListener("click", () => el("upload").click?.());
 
     // ── 灵动岛：五种形态 ───────────────────────────────────────
@@ -3450,6 +4004,7 @@
         armLayoutGuard();   // 先记下旧矩形，再改形态
         islandState = next;
         island.setAttribute("data-state", next);
+        syncEmpty();        // 岛收成「什么都没显示」的待机态时，左栏要把引导与轮播补回来
         // 岛的形态真的变了：设置留下的「别进框」和快照都作废，照常按新形态安置看山
         stayOut = false;
         // 但设置卡开着时主内容框（含头像框）是 display:none：后台异步形态切换（如答案回来的
@@ -3625,14 +4180,9 @@
       }
     }
 
-    async function toggleVoiceAsk() {
-      if (!canRecordAsr || !ready || busy || transcribing) return;
-      if (recording) {
-        const captured = stopVoiceCapture(false);
-        if (captured?.wav) await sendVoiceBlob(captured);
-        return;
-      }
-      if (openingMic) return;
+    async function startVoiceAsk(press = null) {
+      if (!canRecordAsr || !ready || busy || transcribing || recording || openingMic) return;
+      if (press && (press.cancelled || micPress !== press)) return;
       silence();
       const myAttempt = ++micAttempt;
       const startStamp = clock.snapshot();
@@ -3640,10 +4190,14 @@
       openingMic = true;
       let audioStream = null;
       try {
-        audioStream = await cameraApi.getUserMedia({
-          audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true}
-        });
-        if (myAttempt !== micAttempt || !clock.current(startStamp) || !ready || busy || transcribing) {
+        // 启动时已经和摄像头一起要到了麦克风：直接用，不再弹第二次；用掉就作废（录完这些轨会停）
+        const pre = grantedMicStream
+          && (grantedMicStream.getAudioTracks?.() || []).some(track => track && track.readyState !== "ended")
+          ? grantedMicStream : null;
+        grantedMicStream = null;
+        audioStream = pre || await cameraApi.getUserMedia({audio: micConstraint()});
+        if (myAttempt !== micAttempt || !clock.current(startStamp) || !ready || busy || transcribing
+            || (press && (press.cancelled || micPress !== press))) {
           audioStream?.getTracks?.().forEach(track => track.stop?.());
           return;
         }
@@ -3675,15 +4229,21 @@
           sampleRate: ctx.sampleRate || 48000, stamp: startStamp, point: startPoint
         };
         recording = true;
-        el("speech-status").textContent = "正在听你说话…说完再点一下按钮";
-        setWhisper("我在认真听哦，说完点一下停止～", 0);
+        if (press) press.recording = true;
+        el("speech-status").textContent = "正在听你说话…松开即可发送";
+        setWhisper("我在认真听哦，说完松开按钮就发给看山～", 0);
         actions();
+        if (press?.released) {
+          const captured = stopVoiceCapture(false);
+          if (captured?.wav) await sendVoiceBlob(captured);
+          return;
+        }
         recordTimer = later(() => {
-          if (recording) toggleVoiceAsk();
+          if (recording) finishVoiceAsk();
         }, ASR_MAX_MS);
       } catch {
         audioStream?.getTracks?.().forEach(track => track.stop?.());
-        if (myAttempt === micAttempt) {
+        if (myAttempt === micAttempt && !press?.cancelled) {
           stopVoiceCapture(true);
           el("speech-status").textContent = "没能打开麦克风，可以检查权限或直接打字提问。";
         }
@@ -3692,10 +4252,17 @@
       }
     }
 
+    async function finishVoiceAsk() {
+      if (!recording) return;
+      const captured = stopVoiceCapture(false);
+      if (captured?.wav) await sendVoiceBlob(captured);
+    }
+
     function sessionToken() {
       if (!tokenPromise) {
         tokenPromise = post("/session", {}).then(data => {
           if (!data.token) throw new Error("未能开启探索，请再试一次。");
+          activeSessionToken = data.token;
           const stored = buildMemorySyncPayload(readStoredMemory());
           if (stored) {
             const epoch = memoryEpoch;
@@ -3715,6 +4282,29 @@
         });
       }
       return tokenPromise;
+    }
+
+    function releaseSession() {
+      const token = activeSessionToken;
+      activeSessionToken = "";
+      tokenPromise = null;
+      if (!token) return;
+      try {
+        if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function"
+            && typeof Blob === "function") {
+          const body = new Blob([JSON.stringify({token})], {type: "application/json"});
+          if (navigator.sendBeacon("/api/explore/session/release", body)) return;
+        }
+      } catch {}
+      if (typeof fetch !== "function") return;
+      try {
+        fetch("/api/explore/session", {
+          method: "DELETE",
+          headers: {Authorization: "Bearer " + token},
+          cache: "no-store",
+          keepalive: true
+        }).catch(() => {});
+      } catch {}
     }
 
     function request(path, {body, token, signal}) {
@@ -4008,7 +4598,10 @@
         cleaned = cleaned.replace(new RegExp("知乎作者" + pat + "(?:这样解释|写过这样一段经历|说的是原文里的那张照片)[。.]?\\s*", "g"), "");
         cleaned = cleaned.replace(new RegExp("知乎作者" + pat + "在《[^《》]{1,45}》里讲了这样一个例子[。.]?\\s*", "g"), "");
         cleaned = cleaned.replace(new RegExp("知乎作者" + pat + "介绍过(?:一件叫《[^《》]{1,30}》的作品|这样一个例子)[。.]?\\s*", "g"), "");
-        cleaned = cleaned.replace(new RegExp("知乎作者" + pat + "写道[：:]\\s*“([^”]+)”[。.]?", "g"), "$1。");
+        cleaned = cleaned.replace(
+          new RegExp("知乎作者" + pat + "写道[：:]\\s*“([\\s\\S]+)”[。.]?\\s*$"),
+          (_, body) => (/[。！？!?]$/.test(body) ? body : body + "。")
+        );
         cleaned = cleaned.replace(new RegExp("知乎作者" + pat + "写道[：:]\\s*", "g"), "");
       }
       cleaned = cleaned.replace(/在(?:这位)?作者(?:讲的|提到的|写到的)?这个例子里[，,]?/g, "在这个例子里，");
@@ -4022,7 +4615,7 @@
       return cleaned.trim() || text;
     }
 
-    function present(data, questionText) {
+    function present(data, questionText, memEpoch) {
       const detail = data.detail || "这个细节";
       const unclearHeading = data.photo_quality === "dark" ? "光线有点暗"
         : data.photo_quality === "blurry" ? "画面有点模糊" : "可以再指近一点";
@@ -4132,6 +4725,7 @@
         else if (isCompanion) showZhihuAskOnly();
       } else if (data.status === "no_match") {
         setMood("curious");
+        play3d("encourage");
         setWhisper("换个角度拍拍全身，或把这个问题带去知乎问问大家～", 3000);
         showZhihuAskOnly();
       } else if (data.status === "unavailable") {
@@ -4139,13 +4733,15 @@
         setWhisper("知乎暂时连不上啦…", 2600);
       } else {
         setMood("curious");
+        play3d("encourage");
         setWhisper(data.photo_quality === "dark" ? "光线有点暗，换亮一点重拍吧～"
           : data.photo_quality === "blurry" ? "画面有点糊，稳住镜头重拍吧～"
           : missingName ? "换个角度重拍，或放大再指吧～" : "换个角度拍拍全身，或换一处点点看～", 3000);
       }
       pickRestTag();          // 前置两颗之外，其余的随机留一颗
       setHint(idleHint("也可以指指别的细节"));
-      if (data.memory) {
+      // 清空记忆之后才回来的答案不许再把记忆写活（代次对不上就整段跳过）
+      if (data.memory && (memEpoch === undefined || memEpoch === memoryEpoch)) {
         renderMemory(data.memory);
         writeStoredMemory(data.memory);
       } else if (data.status === "ok" && hasLocalStorage()) {
@@ -4178,8 +4774,9 @@
         homeWhenSheet = false;
         if (guide && typeof guide.setAttribute === "function") guide.setAttribute("data-return", "true");   // 先把空的头像框亮出来，让「蹦回去」看得见
         mascotHome();
-        // 兜底：路上被打断也得把答案给出来
-        later(() => { if (pendingReveal) revealCards(); }, 2600);
+        // 兜底：路上被打断也得把答案给出来（换落点时 explore() 开头会撤掉这个定时器）
+        cancelLater(revealTimer);
+        revealTimer = later(() => { revealTimer = 0; if (pendingReveal) revealCards(); }, 2600);
       } else {
         pendingReveal = null;
         if (islandState !== "sheet") showBubble();
@@ -4191,20 +4788,30 @@
       read(spokenReply());
     }
 
+    let busyTimer = 0;      // 「从头像框里长出来再收卡」那 800ms：换落点时要能撤掉
+    let revealTimer = 0;    // 兜底展开讲稿那 2600ms：换落点时要能撤掉
+    let celebrateTimer = 0; // 猜对后先让 happy 起跳，再叠印章入库庆祝
+
     async function explore(position, message = "", {rename = false, retryStamp = null, mayRestore = true, emotion = ""} = {}) {
       if (!ready || !position) return;
+      ensureMarquee();   // 指了一处才需要抠图浮起：首屏不加载，这里补上
       stayInPlace = false;   // 每一轮先按「正常流程」走；答案回来时再按结果决定要不要留在原地
       if (!message) correctedName = "";
       const nameToRestore = rename ? message : correctedName;
       const stamp = retryStamp && clock.current(retryStamp) ? retryStamp : clock.point();
+      const memEpoch = memoryEpoch;   // 这一轮发出去时的记忆代次：回来时若已换代（清空过）就不许再写记忆
+      cancelLater(busyTimer); busyTimer = 0;
+      cancelLater(revealTimer); revealTimer = 0;
+      cancelLater(celebrateTimer); celebrateTimer = 0;
       if (point && (rename || point.x !== position.x || point.y !== position.y)) clearConversation();
       // 新指一处时岛先收成进度卡，让画面重新露出来；冻结帧保持不动。
       // 但要是他正窝在头像框里，得先让他从框里「长出来」跑掉，再收卡——不然框先没了就看不到出门动作。
       stopTalking();
       const fromFrame = mascotInFrame;
       // 他正窝在头像框里：先让「2D 沉下去 → 3D 顶上来」这一整段演完（约 820ms），再收卡
-      if (fromFrame) later(() => {
-        if (islandState === "sheet" || islandState === "intro") setIslandState("busy");
+      if (fromFrame) busyTimer = later(() => {
+        busyTimer = 0;
+        if (clock.current(stamp) && busy && (islandState === "sheet" || islandState === "intro")) setIslandState("busy");
       }, 800);
       else setIslandState("busy");
       invalidatePoint();
@@ -4213,6 +4820,8 @@
       keyboardPoint = null;
       call.setAttribute("data-explored", "true");
       heroSeen = true;
+      syncEmpty();              // 第一次识别开始：待机引导与轮播收起来
+      markExplored();            // 第一次识别开始：看山回到工作状态（不再可拖拽、不再做摸头反馈）
       mark(point);
       const spot = pointToClient(position);
       if (spot) mascotGoTo(spot.x, spot.y);
@@ -4240,7 +4849,7 @@
         if (data.version !== stamp.version || data.selection !== stamp.selection) throw new Error("这次没能对上你指的位置，请重试。");
         if (rename) correctedName = data.status === "unclear" ? "" : message;
         if (data.status === "unavailable") retryAction = () => explore(position, message, {rename});
-        present(data, rename ? "" : message);
+        present(data, rename ? "" : message, memEpoch);
       } catch (error) {
         if (!clock.current(stamp) || signal?.aborted) return;
         // If the HTTP response was lost, the server may already have completed it.
@@ -4264,6 +4873,7 @@
           retryAction = () => loadImage(currentFile, true);
         }
         setMood("error");
+        play3d("encourage");
         setHint(idleHint("可以重试，或指一处新细节"));
         setWhisper(error.status === 409 ? "这个位置变了，再指给我看吧～" : "这次没查完，再试一次吧～", 2600);
         showNote("未能完成", "再找一次？", errorText(error));
@@ -4279,9 +4889,12 @@
     stop.addEventListener("click", () => {
       const stamp = clock.point();
       const wasBusy = busy;
+      // 只在朗读 / 录音时点停止：clock 已经换代，界面上的答案必须一起撤掉，
+      // 否则会留下一个「看起来完好、但所有后续动作都失效」的答案
+      const wasLive = wasBusy || !!remoteSpeech || recording;
       invalidatePoint();
       if (marquee && typeof marquee.clear === "function") marquee.clear();
-      if (wasBusy) {
+      if (wasLive) {
         clearEvidence();
         missingName = true;
         setNameInput(true);
@@ -4324,7 +4937,11 @@
       const box = islandRect();
       if (box) layoutGuard = {rect: box, until: Date.now() + LAYOUT_GUARD_MS};
     }
-    window.addEventListener("pointerdown", event => { pressTarget = event.target || null; }, true);
+    window.addEventListener("pointerdown", event => {
+      pressTarget = event.target || null;
+      // 手一落到画面上就预热抠图模型（约 26 MB）：等他点选、答案回来时多半已经就绪
+      if (!marquee && surface && (event.target === surface || surface.contains?.(event.target))) ensureMarquee();
+    }, true);
 
     // 点选：实时画面先冻结当前帧并上传，再按这一帧指位置；冻结帧和静态图直接指。
     async function onSurfaceClick(event) {
@@ -4368,9 +4985,20 @@
         }
       }
       chatUserAction("point", "");
-      explore(position);
+      // explore 自己有 try，但 try 之前的同步段（收卡、撤证据、布局）抛错会让状态卡在半路
+      Promise.resolve(explore(position)).catch(() => {
+        busy = false;
+        actions();
+        toast("这一下没点成，再点一次试试。");
+      });
     }
-    surface.addEventListener("click", onSurfaceClick);
+    surface.addEventListener("click", event => {
+      // async 监听器必须自己兜住异常：否则点了没反应，控制台只留一条 unhandled rejection
+      onSurfaceClick(event).catch(() => {
+        capturing = false;
+        toast("这一下没点成，再点一次试试。");
+      });
+    });
     surface.addEventListener("keydown", event => {
       const moves = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
       if (!Object.hasOwn(moves, event.key)) return;
@@ -4392,11 +5020,22 @@
     function layoutChanged() {
       layoutFrame();
       mark(keyboardPoint || point);
+      if (vfActive) vfPosition();
       // 画面上移 / 回位时，点击处跟着挪，刘看山才不会站在原地发呆。
       if (panDelta && mascotAway && !mascotPinned && mascotTarget) {
         mascotTarget = {x: mascotTarget.x, y: mascotTarget.y - panDelta};
       }
       relocateMascot();
+      publishPhotoRect();   // 画面区挪了位置：主页的寻宝胶囊要跟着贴到画面上方
+      publishToolsRect();   // 画面区左下角那两个按钮跟着相框走
+      // 站在胶囊旁边提醒的那一趟：布局变了要跟着重新站位，别停在旧位置
+      if (tipAway && !isLocked() && !pendingRun && avatar.getAttribute("data-dragging") !== "true") {
+        const s = tipSpot();
+        if (mascotTarget && (Math.abs(mascotTarget.x - s.x) > 6 || Math.abs(mascotTarget.y - s.y) > 6)) {
+          mascotTarget = {x: s.x, y: s.y};
+          runTo(s.x, s.y);
+        }
+      }
       // 家就是那个头像框：卡片出现 / 收起来时，重新对准框心，并把框里的脑袋状态同步回来
       if (mascotInFrame) parkMascot();
       else syncFrameLive();
@@ -4493,34 +5132,41 @@
     mic.hidden = !(canRecordAsr || !!speechApi);
     syncTypingForm();
     let recognition = null;
-    mic.addEventListener("click", () => {
-      if (canRecordAsr) {
-        toggleVoiceAsk();
-        return;
-      }
+    function enterTextFromMicTap() {
+      if (editingName || missingName) return;
+      typingOpen = !typingOpen;
+      actions();
+      if (typingOpen && !question.disabled) question.focus();
+    }
+    function startBrowserRecognition(press) {
       const status = el("speech-status");
       if (!speechApi) {
         status.textContent = "这个浏览器不支持语音识别，请用文字提问。";
         return;
       }
-      if (recognition) {
-        try { recognition.stop(); } catch {}
-        return;
-      }
+      if (recognition) return;
       try {
         recognition = new speechApi();
       } catch {
         status.textContent = "语音识别初始化失败，请用文字提问。";
         return;
       }
-      recognition.lang = "zh-CN";
-      recognition.interimResults = true;
-      recognition.continuous = false;
-      recognition.onstart = () => {
+      const activeRecognition = recognition;
+      activeRecognition.lang = "zh-CN";
+      activeRecognition.interimResults = true;
+      activeRecognition.continuous = false;
+      activeRecognition.__press = press;
+      activeRecognition.__discard = false;
+      activeRecognition.onstart = () => {
+        if (activeRecognition.__stopOnStart) {
+          try { activeRecognition.__discard ? activeRecognition.abort?.() : activeRecognition.stop?.(); } catch {}
+          return;
+        }
         mic.setAttribute("aria-pressed", "true");
-        status.textContent = "正在听…";
+        status.textContent = "正在听…松开即可结束";
       };
-      recognition.onresult = event => {
+      activeRecognition.onresult = event => {
+        if (activeRecognition.__discard) return;
         const results = event.results || [];
         let text = "";
         for (let i = 0; i < results.length; i++) text += results[i][0].transcript;
@@ -4528,23 +5174,108 @@
         chatVoiceDraft = true;
         actions();
       };
-      recognition.onerror = event => {
+      activeRecognition.onerror = event => {
         status.textContent = event.error === "not-allowed"
           ? "没有麦克风权限，请用文字提问。"
           : "语音识别暂时不可用（" + event.error + "），请用文字提问。";
       };
-      recognition.onend = () => {
+      activeRecognition.onend = () => {
+        const discarded = activeRecognition.__discard;
         recognition = null;
         mic.setAttribute("aria-pressed", "false");
-        if (status.textContent === "正在听…") status.textContent = "";
+        if (status.textContent.startsWith("正在听")) status.textContent = "";
+        if (!discarded && question.value.trim() && !question.disabled) {
+          typingOpen = true;
+          actions();
+          question.focus();
+        }
       };
       try {
-        recognition.start();
+        activeRecognition.start();
       } catch {
         recognition = null;
         status.textContent = "语音识别启动失败，请用文字提问。";
       }
+    }
+    function stopBrowserRecognition(discard = false) {
+      if (!recognition) return;
+      const activeRecognition = recognition;
+      activeRecognition.__discard = !!discard;
+      try {
+        if (discard && typeof activeRecognition.abort === "function") activeRecognition.abort();
+        else activeRecognition.stop();
+      } catch {
+        activeRecognition.__stopOnStart = true;
+      }
+    }
+    function beginMicPress(event) {
+      if (event.button !== undefined && event.button !== 0) return;
+      if (micPress) return;
+      event.preventDefault?.();
+      const press = {
+        pointerId: event.pointerId ?? "keyboard",
+        held: false,
+        released: false,
+        cancelled: false,
+        recording: false,
+        timer: 0
+      };
+      micPress = press;
+      try { mic.setPointerCapture?.(press.pointerId); } catch {}
+      press.timer = later(() => {
+        press.timer = 0;
+        if (micPress !== press || press.cancelled) return;
+        press.held = true;
+        if (canRecordAsr) startVoiceAsk(press);
+        else startBrowserRecognition(press);
+      }, HOLD_TO_TALK_MS);
+    }
+    function endMicPress(event, cancelled = false) {
+      const press = micPress;
+      if (!press) return;
+      if (event?.pointerId !== undefined && press.pointerId !== "keyboard"
+          && event.pointerId !== press.pointerId) return;
+      lastMicGestureAt = Date.now();
+      cancelLater(press.timer);
+      press.timer = 0;
+      micPress = null;
+      try { mic.releasePointerCapture?.(press.pointerId); } catch {}
+      if (cancelled) {
+        press.cancelled = true;
+        if (canRecordAsr) stopVoiceCapture(true);
+        else stopBrowserRecognition(true);
+        actions();
+        return;
+      }
+      press.released = true;
+      if (!press.held) {
+        enterTextFromMicTap();
+        return;
+      }
+      if (canRecordAsr) finishVoiceAsk();
+      else stopBrowserRecognition(false);
+    }
+    mic.addEventListener("pointerdown", beginMicPress);
+    mic.addEventListener("pointerup", event => endMicPress(event, false));
+    mic.addEventListener("pointercancel", event => endMicPress(event, true));
+    mic.addEventListener("keydown", event => {
+      if ((event.key === " " || event.key === "Enter") && !event.repeat) {
+        event.preventDefault();
+        beginMicPress({pointerId: "keyboard", button: 0});
+      }
     });
+    mic.addEventListener("keyup", event => {
+      if (event.key === " " || event.key === "Enter") {
+        event.preventDefault();
+        endMicPress({pointerId: "keyboard"}, false);
+      }
+    });
+    mic.addEventListener("click", event => {
+      if (Date.now() - lastMicGestureAt < 400) return;
+      // 读屏/辅助技术合成的 click 不经过指针事件，仍允许轻点切到文字输入。
+      if (event.detail === 0) enterTextFromMicTap();
+    });
+    mic.addEventListener("contextmenu", event => event.preventDefault());
 
     // ── 养成与记忆面板交互（一级只留工具栏的「设置」图标，不再多一个文字按钮） ──
     // 设置卡和主内容框互斥：打开设置时主内容框整张让位（岛上只留设置卡 + 操作栏），收起后原样回来。
@@ -4555,6 +5286,7 @@
     function releaseMascotHold() {
       const hold = mascotHold;
       mascotHold = null;
+      avatar.setAttribute("data-sitting", "false");
       if (!hold || mascotAway) return;
       leavingUntil = 0;             // 设置期间那次「出门」已经过去，别再拦着他回框
       if (hold.talking && talkingHome) {
@@ -4581,6 +5313,7 @@
       cancelLater(memoryHideTimer);
       memoryHideTimer = 0;
       if (memoryOpen) {
+        avatar.setAttribute("data-sitting", "true");
         // 记下打开这一刻看山在干什么（连开连关时保留最早那一份），收起时照着它恢复
         if (!settingsHold) mascotHold = {inFrame: mascotInFrame, talking: talkingHome};
         settingsHold = true;
@@ -4600,6 +5333,7 @@
         resetScroll();
         later(resetScroll, 60);
       } else {
+        avatar.setAttribute("data-sitting", "false");
         memorySubIsland?.setAttribute("data-open", "false");
         // 等设置卡收完，主内容框再回来：两张卡不同时占位，岛不会被挤扁（减少动态效果时立刻回来）
         memoryHideTimer = later(() => {
@@ -4636,6 +5370,12 @@
       });
     }
     el("settings-close")?.addEventListener("click", () => setMemoryOpen(false));
+    // 主页设置弹窗里的「去调整」：广播一声就打开看山自己这张设置卡
+    // 打开期间主内容框是隐藏的，多视角自动播放必须先停掉，别对着隐藏 DOM 继续切答主
+    window.addEventListener("pointatlas:open-explore-settings", () => {
+      cancelPerspectiveAutoplay();
+      setMemoryOpen(true);
+    });
     // 点设置以外的任何地方（画面、讲稿、操作岛…）就自动收回，面板不一直挂着
     if (document && typeof document.addEventListener === "function") {
       document.addEventListener("pointerdown", event => {
@@ -4676,6 +5416,9 @@
           setWhisper(msg, 2800);
         }
       });
+    }
+    for (const option of ["environment", "user"]) {
+      el("pref-camera-" + option)?.addEventListener("click", () => setCameraFacing(option));
     }
     el("memory-clear").addEventListener("click", async () => {
       memoryEpoch += 1;
@@ -4726,6 +5469,8 @@
     const PERSPECTIVE_POLL_MS = 220;   // 声音开着时轮询朗读是否结束
     const PERSPECTIVE_LEAD_MS = 350;   // 新答案渲染后等正文/声音起来再计第一段
     const PERSPECTIVE_GRACE_MS = 260;  // 一段读完后稍等一拍再切下一位
+    let perspectiveHintTimer = 0;
+    let perspectiveSwipe = null;
 
     function perspectiveInitial(author) {
       const name = String(author || "").trim();
@@ -4873,6 +5618,24 @@
       // 声音按钮的既有 handler 在 start() 里先注册，这里后注册：它先把 speakEnabled 翻转，
       // 我们读到翻转后的值——只有「关声音」才取消；「开声音」不打断，等待逻辑会自动改走语音结束检测。
       on(speechButton, "click", () => { if (!speakEnabled) cancelPerspectiveAutoplay(); });
+      if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+        document.addEventListener("keydown", event => {
+          const tag = String(event.target?.tagName || "").toLowerCase();
+          if (tag === "input" || tag === "textarea" || event.target?.isContentEditable) return;
+          // 焦点在画面上时方向键已经被 surface 的 handler 用掉了（微调键盘光标），别再顺手切答主
+          if (event.defaultPrevented) return;
+          if (activePerspectives.length < 2) return;
+          const box = el("perspective-avatars");
+          if (!box || box.hidden) return;
+          if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+            event.preventDefault();
+            cyclePerspective(-1);
+          } else if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+            event.preventDefault();
+            cyclePerspective(1);
+          }
+        });
+      }
     }
 
     // ── 答主头像套图（插画型，默认）────────────────────────────────────────────
@@ -5040,6 +5803,67 @@
       return list.find(item => item && item.active) || null;
     }
 
+    function perspectiveActiveIndex() {
+      return Array.isArray(activePerspectives) ? activePerspectives.findIndex(item => item && item.active) : -1;
+    }
+
+    function dismissPerspectiveHint() {
+      cancelLater(perspectiveHintTimer);
+      perspectiveHintTimer = 0;
+      const box = el("perspective-avatars");
+      const hint = box?.querySelector?.(".perspective-first-hint");
+      if (hint?.remove) hint.remove();
+      else if (hint) hint.hidden = true;
+    }
+
+    function maybeShowPerspectiveHint(box) {
+      if (!box || box.querySelector?.(".perspective-first-hint")) return;
+      try {
+        if (window.localStorage?.getItem(PERSPECTIVE_HINT_KEY) === "1") return;
+        window.localStorage?.setItem(PERSPECTIVE_HINT_KEY, "1");
+      } catch {}
+      const hint = document.createElement("div");
+      hint.className = "perspective-first-hint";
+      hint.setAttribute("role", "note");
+      hint.textContent = "点左侧头像或上下箭头，换一位答主";
+      box.append(hint);
+      cancelLater(perspectiveHintTimer);
+      perspectiveHintTimer = later(dismissPerspectiveHint, 5200);
+    }
+
+    function cyclePerspective(delta) {
+      const list = Array.isArray(activePerspectives) ? activePerspectives : [];
+      if (list.length < 2 || switchingPerspective || busy) return;
+      const current = perspectiveActiveIndex();
+      const index = current < 0 ? 0 : current;
+      const next = list[(index + delta + list.length) % list.length];
+      cancelPerspectiveAutoplay();
+      dismissPerspectiveHint();
+      if (next && !next.active) switchPerspective(next.id);
+    }
+
+    function bindPerspectiveSwipe() {
+      if (typeof document === "undefined" || typeof document.querySelector !== "function") return;
+      const card = document.querySelector(".sheet-card");
+      if (!card || card.dataset?.perspSwipeBound === "1") return;
+      if (card.dataset) card.dataset.perspSwipeBound = "1";
+      card.addEventListener("pointerdown", event => {
+        if (event.target?.closest?.("button,a,input,textarea,select")) return;
+        perspectiveSwipe = {x: event.clientX, y: event.clientY, id: event.pointerId};
+      });
+      card.addEventListener("pointerup", event => {
+        const start = perspectiveSwipe;
+        perspectiveSwipe = null;
+        if (!start || (start.id !== undefined && event.pointerId !== start.id)) return;
+        const dx = event.clientX - start.x;
+        const dy = event.clientY - start.y;
+        if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+          cyclePerspective(dx < 0 ? 1 : -1);
+        }
+      });
+      card.addEventListener("pointercancel", () => { perspectiveSwipe = null; });
+    }
+
     // 名字链接目标：后端目前只下发 author + 文章 url（无 author_url），用知乎用户搜索兜底；
     // 以后若 perspective 带 author_url（知乎主页），优先用它，仍走 safeSourceUrl 白名单校验。
     function perspectiveAuthorHomeUrl(item) {
@@ -5065,6 +5889,18 @@
     // 空 author 整枚隐藏、清空、不可点。切答主 / 自动播放的每次 renderPerspectives 都会刷新。
     function syncPerspectiveAuthorLabel() {
       const label = el("perspective-author-label");
+      const meta = el("perspective-switch-meta");
+      if (meta) {
+        const list = Array.isArray(activePerspectives) ? activePerspectives : [];
+        const idx = perspectiveActiveIndex();
+        if (list.length >= 2 && idx >= 0) {
+          meta.hidden = false;
+          meta.textContent = `观点 ${idx + 1} / ${list.length}`;
+        } else {
+          meta.hidden = true;
+          meta.textContent = "";
+        }
+      }
       if (!label || typeof label.setAttribute !== "function") return;
       const item = activePerspectiveItem();
       const author = item && item.author ? String(item.author).trim() : "";
@@ -5088,6 +5924,19 @@
       name.textContent = author;
       label.append(name);
       label.append(buildPerspectiveAuthorIcon());
+    }
+
+    function buildPerspectiveNav(direction) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "perspective-nav " + (direction < 0 ? "is-prev" : "is-next");
+      button.setAttribute("aria-label", direction < 0 ? "上一个观点" : "下一个观点");
+      button.title = direction < 0 ? "上一个观点" : "下一个观点";
+      button.innerHTML = direction < 0
+        ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg>'
+        : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 10 6 6 6-6"/></svg>';
+      button.addEventListener("click", () => cyclePerspective(direction));
+      return button;
     }
 
     function renderPerspectives(items) {
@@ -5128,6 +5977,7 @@
       if (wrap) wrap.hidden = false;
       box.hidden = false;
       installPerspectiveAutoCancels();
+      box.append(buildPerspectiveNav(-1));
       for (const item of activePerspectives) {
         const avatar = document.createElement("button");
         avatar.type = "button";
@@ -5152,6 +6002,9 @@
         });
         box.append(avatar);
       }
+      box.append(buildPerspectiveNav(1));
+      bindPerspectiveSwipe();
+      if (isNewAnswer) maybeShowPerspectiveHint(box);
       if (isNewAnswer) startPerspectiveAutoplay(activePerspectives);
       // 套图异步接线：首帧先保持首字纯色圆，manifest 到了再切插画；失败静默回退（不阻塞、不报错）
       ensureExpertAvatars(box);
@@ -5178,6 +6031,13 @@
         const modeLabel = data.mode === "story" ? "知乎 · 亲历故事" : "知乎 · 知识发现";
         showNote(modeLabel, data.detail || currentLabel || "这个细节", displayBody);
         if (responseText.trim()) buildReply(responseText);
+        // 换一位答主：让讲稿重新走一次入场动画，避免整段文字硬切
+        const replyEl = el("reply");
+        if (replyEl && replyEl.classList) {
+          replyEl.classList.remove("is-swap-in");
+          void replyEl.offsetWidth;
+          replyEl.classList.add("is-swap-in");
+        }
         const source = showSources(data);
         lastSourceAuthor = source?.author || "";
         renderPerspectives(Array.isArray(data.perspectives) ? data.perspectives : activePerspectives);
@@ -5204,11 +6064,10 @@
           toast(reason || "这个视角暂时没能切过去，可以再点一次。");
         }
       } finally {
-        if (clock.current(stamp)) {
-          switchingPerspective = false;
-          pendingPerspectiveId = "";
-          renderPerspectives(activePerspectives);
-        }
+        // 切换状态必须无条件复位：被 clock 守卫包住的话，视角切换会整页失效且不报错
+        switchingPerspective = false;
+        pendingPerspectiveId = "";
+        if (clock.current(stamp)) renderPerspectives(activePerspectives);
       }
     }
 
@@ -5301,10 +6160,13 @@
         return;
       }
       const stamp = clock.snapshot();
+      const priorMood = currentMood;
       scanningHotspots = true;
+      ensureMarquee();   // 雷达扫描要靠它标热点
       updateRadarLabel();
       actions();
       showScan(true);
+      setMood("scanning");
       setWhisper("看山帮你扫描整张图的宝藏点～", 2400);
       try {
         const token = await sessionToken();
@@ -5324,8 +6186,10 @@
         if (clock.current(stamp)) toast("雷达暂时没扫出热点，直接点画面任意位置就行。");
       } finally {
         showScan(false);
+        if (currentMood === "scanning") setMood(priorMood === "scanning" ? "ready" : priorMood);
+        // 扫描状态必须无条件复位：被 clock 守卫包住的话，换落点后雷达会永久禁用
+        scanningHotspots = false;
         if (clock.current(stamp)) {
-          scanningHotspots = false;
           updateRadarLabel();
           actions();
         }
@@ -5565,9 +6429,15 @@
           if (correct) {
             triggerHop();
             play3d("happy");
+            cancelLater(celebrateTimer);
+            celebrateTimer = later(() => {
+              celebrateTimer = 0;
+              play3d("celebrate");
+            }, 700);
             setWhisper("太厉害了！通关印章已收进万象图鉴～", 3200);
             recordAtlasEntry(currentLabel, {author: quiz.source_author, title: quiz.source_title, url: quiz.source_url}, true);
           } else {
+            play3d("encourage");
             setWhisper("记住这个有趣冷知识啦，继续去发现下一处吧～", 2800);
           }
         });
@@ -5659,7 +6529,8 @@
         quizPassed: !!(existing?.quizPassed || quizPassed),
         ts: Date.now()
       };
-      atlasItems = [entry, ...atlasItems.filter(item => item.label !== cleanLabel)].slice(0, 24);
+      // 内存数组与写盘上限必须一致：读 200 写 200，这里再切 24 会把主页攒的印章不可逆截断
+      atlasItems = [entry, ...atlasItems.filter(item => item.label !== cleanLabel)].slice(0, ATLAS_MAX);
       writeAtlas(atlasItems);
       renderAtlas();
       try {
@@ -5802,7 +6673,7 @@
         ctx.strokeStyle = "#1c1b19";
         ctx.lineWidth = 4;
         ctx.strokeRect(24, 24, c.width - 48, c.height - 48);
-        ctx.fillStyle = "#f3e9b8";
+        ctx.fillStyle = "#dcebff";   // 强调色统一用蓝：标题底块跟着换
         ctx.fillRect(52, 54, 260, 44);
         ctx.strokeStyle = "#1c1b19";
         ctx.lineWidth = 2;
@@ -5862,10 +6733,42 @@
     el("zhihu-copy-btn")?.addEventListener("click", copyZhihuAskDraft);
     el("zhihu-download-btn")?.addEventListener("click", downloadZhihuCuriosityImage);
 
+    const HOT_INSPIRATION_IMAGES = [
+      { file: "dougong.png", keys: ["古建", "故宫", "屋檐", "瓦当", "斗拱", "建筑", "牌楼", "亭"] },
+      { file: "bridge.png", keys: ["桥", "河流", "渡"] },
+      { file: "printing.png", keys: ["打字机", "键盘", "印刷", "机械", "按钮", "仪表", "故障灯", "汽车"] },
+      { file: "compass.png", keys: ["指南针", "导航", "地图", "方向", "旅行"] },
+      { file: "hourglass.png", keys: ["计时", "时间", "沙漏"] },
+      { file: "thermometer.png", keys: ["温度", "冷热", "天气"] },
+      { file: "amber.png", keys: ["琥珀", "化石", "昆虫", "动物", "生物入侵"] },
+      { file: "volcano.png", keys: ["火山", "地震", "地质"] },
+      { file: "horse-head-wall.png", keys: ["青铜", "编钟", "博物馆", "文物", "乐器", "纹饰"] },
+      { file: "milky-way.png", keys: ["宇宙", "星空", "银河", "天文"] },
+      { file: "moon-phase.png", keys: ["月亮", "月相", "潮汐"] },
+      { file: "ginkgo.png", keys: ["植物", "银杏", "树叶", "花草", "森林"] },
+      { file: "whale.png", keys: ["鲸", "鱼", "海洋"] },
+      { file: "sample-coffee.png", keys: ["咖啡", "食物", "厨房", "茶", "健康"] },
+      { file: "sample-ticket.png", keys: ["车票", "铁路", "列车", "交通"] },
+      { file: "sample-astronaut.png", keys: ["航天", "宇航", "空间站", "太空"] }
+    ];
+    const HOT_INSPIRATION_FALLBACK = [
+      "dougong.png", "printing.png", "milky-way.png", "sample-coffee.png", "amber.png", "sample-ticket.png"
+    ];
+
+    function inspirationImageFor(item, index = 0) {
+      const haystack = [item?.tag, item?.title, item?.hint].filter(Boolean).join(" ");
+      const found = HOT_INSPIRATION_IMAGES.find(entry => entry.keys.some(key => haystack.includes(key)));
+      const file = found?.file || HOT_INSPIRATION_FALLBACK[index % HOT_INSPIRATION_FALLBACK.length];
+      return "/home/assets/inspirations/" + file;
+    }
+
     async function loadHotInspirations() {
       const wrap = el("hot-sparks");
       const list = el("hot-sparks-list");
       if (!wrap || !list || typeof fetch !== "function" || typeof document.querySelector !== "function") return;
+      const prev = el("hot-sparks-prev");
+      const next = el("hot-sparks-next");
+      const dots = el("hot-sparks-dots");
       try {
         const res = await fetch("/api/explore/inspirations", {cache: "no-store"});
         if (!res.ok) return;
@@ -5873,12 +6776,24 @@
         const items = Array.isArray(data.items) ? data.items : [];
         if (!items.length) return;
         list.replaceChildren();
-        for (const item of items.slice(0, 3)) {
+        if (dots) dots.replaceChildren();
+        const cards = [];
+        const shown = items.slice(0, 3);
+        shown.forEach((item, index) => {
           const a = document.createElement("a");
           a.className = "spark-card";
+          a.dataset.active = "false";
           a.href = safeSourceUrl(item.url) || "https://www.zhihu.com/";
           a.target = "_blank";
           a.rel = "noopener noreferrer";
+          const image = document.createElement("img");
+          image.className = "spark-image";
+          image.src = inspirationImageFor(item, index);
+          image.alt = "";
+          image.loading = "lazy";
+          image.draggable = false;
+          const body = document.createElement("span");
+          body.className = "spark-body";
           const tag = document.createElement("span");
           tag.className = "spark-tag";
           tag.textContent = item.tag || "知乎灵感";
@@ -5888,8 +6803,85 @@
           const hint = document.createElement("span");
           hint.className = "spark-hint";
           hint.textContent = item.hint || "";
-          a.append(tag, title, hint);
+          body.append(tag, title, hint);
+          a.append(image, body);
+          a.addEventListener("click", event => {
+            if (a.dataset.active === "true") return;
+            event.preventDefault();
+            setActive(index);
+          });
           list.append(a);
+          cards.push(a);
+        });
+        let active = 0;
+        function renderDots() {
+          if (!dots) return;
+          dots.replaceChildren();
+          cards.forEach((_, index) => {
+            const dot = document.createElement("button");
+            dot.type = "button";
+            dot.className = "spark-dot";
+            dot.setAttribute("aria-label", `查看第 ${index + 1} 个灵感`);
+            dot.setAttribute("aria-pressed", String(index === active));
+            dot.addEventListener("click", () => setActive(index));
+            dots.append(dot);
+          });
+        }
+        function setActive(index, behavior = "smooth") {
+          if (!cards.length) return;
+          active = (index + cards.length) % cards.length;
+          cards.forEach((item, itemIndex) => {
+            const isActive = itemIndex === active;
+            item.dataset.active = String(isActive);
+            if (isActive) item.setAttribute("aria-current", "true");
+            else item.removeAttribute("aria-current");
+          });
+          const card = cards[active];
+          const target = card.offsetLeft - (list.clientWidth - card.clientWidth) / 2;
+          list.scrollTo({left: Math.max(0, target), behavior});
+          renderDots();
+        }
+        if (prev) {
+          prev.disabled = cards.length < 2;
+          prev.addEventListener("click", () => setActive(active - 1));
+        }
+        if (next) {
+          next.disabled = cards.length < 2;
+          next.addEventListener("click", () => setActive(active + 1));
+        }
+        let scrollTimer = 0;
+        list.addEventListener("scroll", () => {
+          if (list.scrollWidth - list.clientWidth < 96) return;
+          clearTimeout(scrollTimer);
+          scrollTimer = setTimeout(() => {
+            const center = list.scrollLeft + list.clientWidth / 2;
+            let nearest = 0;
+            let distance = Infinity;
+            cards.forEach((card, index) => {
+              const delta = Math.abs(card.offsetLeft + card.clientWidth / 2 - center);
+              if (delta < distance) { distance = delta; nearest = index; }
+            });
+            active = nearest;
+            cards.forEach((item, itemIndex) => {
+              const isActive = itemIndex === active;
+              item.dataset.active = String(isActive);
+              if (isActive) item.setAttribute("aria-current", "true");
+              else item.removeAttribute("aria-current");
+            });
+            renderDots();
+          }, 70);
+        }, {passive: true});
+        renderDots();
+        requestFrame(() => setActive(0, "auto"));
+        // 这一行的宽度变了（面板变宽 / 待机引导重新显示）就把当前卡片重新居中，
+        // 否则 scrollLeft 还停在旧的宽度上，卡片会偏在一边。
+        if (typeof ResizeObserver === "function") {
+          let lastListWidth = list.clientWidth;
+          new ResizeObserver(() => {
+            if (list.clientWidth === lastListWidth) return;
+            lastListWidth = list.clientWidth;
+            setActive(active, "auto");
+          }).observe(list);
         }
         wrap.hidden = false;
       } catch {}
@@ -6017,10 +7009,23 @@
     // ── 通话计时已撤掉（底部只留一排图标，不占一行） ────────────
 
     window.addEventListener("pagehide", () => {
+      releaseSession();
       stopVoiceCapture(true);
       discardRemoteSpeech();
       stopCamera();
-      if (mascot3d) mascot3d.dispose();
+      dropMicStream();
+      cancelLater(wakeGreetTimer); wakeGreetTimer = 0;
+      cancelLater(celebrateTimer); celebrateTimer = 0;
+      stopMascotLoop?.();
+      stopMascotLoop = null;
+      if (mascot3d) {
+        mascot3d.dispose();
+        mascot3d = null;
+      }
+      avatar.removeAttribute("data-mascot");
+    });
+    window.addEventListener("pageshow", event => {
+      if (event?.persisted) startMascot3d();
     });
     const initialMemory = readStoredMemory();
     if (initialMemory) renderMemory(initialMemory);
@@ -6057,6 +7062,505 @@
         }).catch(() => {});
       });
     }
+    // ── 家长 / 儿童模式 ──────────────────────────────────────
+    // 只读主页那份偏好（同一个 localStorage 键）并听切换事件；探索流程本身不动。
+    const USER_MODE_PREFS_KEY = "pointatlas.home.prefs.v1";
+    // 独立探索页顶栏模式钮 / 家长门禁 / 过滤机制动画的节点与时序常量。
+    // 主页 /home/ 只注入 #call、不注入 .solo-topbar，这些节点在主页上下文里全部安全跳过。
+    const SOLO_MODE_BTN_ID = "solo-mode";
+    const SOLO_GATE_ID = "solo-gate";
+    const SAFETY_ANIM_ID = "safety-anim";
+    const SAFETY_RULES_URL = "/api/safety/rules";
+    const SAFETY_ANIM_MS = 2300;          // 1.5–2.5s 区间内取 2.3s，到点必切换
+    const SAFETY_FETCH_MS = 600;          // 接口不可达时快速回退示意数据，不拖长动画
+    let soloModeSwitching = false;
+    function readUserMode() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(USER_MODE_PREFS_KEY) || "{}");
+        return raw && raw.mode === "parent" ? "parent" : "child";
+      } catch {
+        return "child";
+      }
+    }
+    // 空状态灵感区标题随模式即时切换：儿童态「看山的奇妙问题」，家长态「今日知乎奇妙灵感」。
+    // 只改文案与 aria-label，不新增任何入口；#hot-sparks 列表仍由 loadHotInspirations 渲染。
+    function syncHotSparksModeText(mode) {
+      const child = mode !== "parent";
+      const label = child ? "看山的奇妙问题" : "今日知乎奇妙灵感";
+      const wrap = el("hot-sparks");
+      const text = el("hot-sparks-head-text");
+      if (wrap) wrap.setAttribute("aria-label", label);
+      if (text) text.textContent = label;
+    }
+    // 顶栏模式钮文案 / 状态同步（主页没有这颗钮时直接返回）。
+    function syncSoloModeButton(mode) {
+      const btn = el(SOLO_MODE_BTN_ID);
+      if (!btn) return;
+      const parent = mode === "parent";
+      const label = parent ? "家长" : "儿童";
+      const title = parent ? "家长模式：点一下切回儿童模式" : "儿童模式：点这里由家长解锁";
+      btn.setAttribute("data-mode", parent ? "parent" : "child");
+      btn.setAttribute("aria-label", title);
+      btn.setAttribute("title", title);
+      const labelEl = btn.querySelector(".solo-mode-label");
+      if (labelEl) labelEl.textContent = label;
+    }
+    let userModeReady = false;
+    function applyUserMode(mode) {
+      const call = el("call");
+      const next = mode === "parent" ? "parent" : "child";
+      // 与主页 store/home.js 的 applyUserMode 对齐：<html> 与 #call 都写模式属性。
+      if (document.documentElement) document.documentElement.setAttribute("data-user-mode", next);
+      if (call) call.setAttribute("data-user-mode", next);
+      syncHotSparksModeText(next);
+      syncSoloModeButton(next);
+      if (userModeReady) {
+        play3d("salute");
+        setWhisper(next === "parent" ? "切换到家长模式～" : "切换到儿童模式～", 2400);
+      }
+      userModeReady = true;
+    }
+    applyUserMode(readUserMode());
+    window.addEventListener("pointatlas:mode-changed", ev => applyUserMode(ev?.detail?.mode));
+    // 儿童模式的外链由脚本兜底拦截：按钮能隐藏，动态生成的答主/出处链接也必须收起。
+    if (typeof document.addEventListener === "function") {
+      document.addEventListener("click", event => {
+        const link = event.target && event.target.closest ? event.target.closest("a[href]") : null;
+        if (!link) return;
+        const href = link.getAttribute("href") || "";
+        const child = (el("call")?.getAttribute("data-user-mode") || "child") !== "parent";
+        if (child && /^https?:\/\/(?:[a-z0-9-]+\.)*zhihu\.com(?:\/|$)/i.test(href)) {
+          event.preventDefault();
+          event.stopPropagation();
+          setWhisper("外链只在家长模式开放哦～", 2400);
+        }
+      }, true);
+    }
+
+    // ── 独立探索页模式钮：家长门禁（长按 3 秒 + 一道加法）──────────────────────
+    // 规则照 pointatlas-home/src/components/ParentGate.vue 实现：
+    // 第一步按住圆圈 3000ms（进度环；松手清零并提示「要按住不放，数到三哦」），
+    // 第二步加法 a=6..9、b=5..9，三个选项含正确答案；答错换题并提示「再算一下～」。
+    // 「先不用，返回儿童模式」/ × / Esc 均可取消；门禁未通过时模式绝不改变。
+    const SOLO_GATE_HOLD_MS = 3000;
+    const SOLO_GATE_RADIUS = 26;
+    const SOLO_GATE_CIRC = 2 * Math.PI * SOLO_GATE_RADIUS;
+    let soloGate = null;
+    let soloGateState = null;
+
+    function makeSoloQuiz() {
+      const a = 6 + Math.floor(Math.random() * 4);   // 6..9
+      const b = 5 + Math.floor(Math.random() * 5);   // 5..9
+      const answer = a + b;
+      const options = new Set([answer]);
+      while (options.size < 3) {
+        const delta = [1, -1, 2, -2, 3][Math.floor(Math.random() * 5)];
+        const candidate = answer + delta;
+        if (candidate > 0) options.add(candidate);
+      }
+      return { a, b, answer, options: [...options].sort((x, y) => x - y) };
+    }
+
+    function ensureSoloGate() {
+      if (soloGate) return soloGate;
+      const gate = document.createElement("div");
+      gate.className = "solo-gate";
+      gate.id = SOLO_GATE_ID;
+      gate.setAttribute("role", "dialog");
+      gate.setAttribute("aria-modal", "true");
+      gate.setAttribute("aria-label", "家长确认");
+      gate.hidden = true;
+      gate.innerHTML =
+        '<div class="solo-gate-card">' +
+          '<button type="button" class="solo-gate-x" data-gate="cancel" aria-label="取消">×</button>' +
+          '<div class="solo-gate-step" data-step="hold">' +
+            '<strong class="solo-gate-title">家长确认</strong>' +
+            '<p class="solo-gate-note">这一步是给家长准备的：按住下面的圆圈三秒，再回答一道加法。</p>' +
+            '<button type="button" class="solo-gate-hold" data-gate="hold" aria-label="按住三秒">' +
+              '<svg class="solo-gate-ring" viewBox="0 0 64 64" aria-hidden="true">' +
+                '<circle class="solo-gate-ring-track" cx="32" cy="32" r="' + SOLO_GATE_RADIUS + '"></circle>' +
+                '<circle class="solo-gate-ring-fill" cx="32" cy="32" r="' + SOLO_GATE_RADIUS + '" ' +
+                  'stroke-dasharray="' + SOLO_GATE_CIRC.toFixed(2) + '" stroke-dashoffset="' + SOLO_GATE_CIRC.toFixed(2) + '"></circle>' +
+              '</svg>' +
+              '<span class="solo-gate-hold-label">按住</span>' +
+            '</button>' +
+          '</div>' +
+          '<div class="solo-gate-step" data-step="quiz" hidden>' +
+            '<strong class="solo-gate-title">再答一道题</strong>' +
+            '<p class="solo-gate-quiz" data-gate="quiz-text"></p>' +
+            '<div class="solo-gate-options" data-gate="options"></div>' +
+          '</div>' +
+          '<p class="solo-gate-hint" data-gate="hint" role="status" hidden></p>' +
+          '<button type="button" class="solo-gate-cancel" data-gate="cancel">先不用，返回儿童模式</button>' +
+        '</div>';
+      document.body.appendChild(gate);
+
+      const state = {
+        step: "hold", quiz: makeSoloQuiz(),
+        raf: 0, holdTimer: 0, holdStart: 0, holding: false,
+        holdBtn: gate.querySelector('[data-gate="hold"]'),
+        ringFill: gate.querySelector(".solo-gate-ring-fill"),
+        holdStep: gate.querySelector('[data-step="hold"]'),
+        quizStep: gate.querySelector('[data-step="quiz"]'),
+        quizText: gate.querySelector('[data-gate="quiz-text"]'),
+        options: gate.querySelector('[data-gate="options"]'),
+        hintEl: gate.querySelector('[data-gate="hint"]')
+      };
+      soloGate = gate;
+      soloGateState = state;
+
+      function setHint(text) {
+        if (!state.hintEl) return;
+        state.hintEl.textContent = text || "";
+        state.hintEl.hidden = !text;
+      }
+      function renderQuiz() {
+        if (!state.quizText || !state.options) return;
+        state.quizText.textContent = state.quiz.a + " + " + state.quiz.b + " = ?";
+        state.options.replaceChildren();
+        state.quiz.options.forEach(value => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "solo-gate-option";
+          b.textContent = String(value);
+          b.addEventListener("click", () => chooseAnswer(value));
+          state.options.appendChild(b);
+        });
+      }
+      function setProgress(p) {
+        const progress = Math.max(0, Math.min(1, p));
+        if (state.ringFill) {
+          state.ringFill.setAttribute("stroke-dashoffset", (SOLO_GATE_CIRC * (1 - progress)).toFixed(2));
+        }
+      }
+      // 长按完成：rAF 只负责进度环的视觉推进；真正的 3 秒到点由 wall-clock 定时器兜底，
+      // 即使后台标签 / 无头浏览器冻结 rAF，也一定进入加法步，不会卡在按住态。
+      function completeHold() {
+        if (!state.holding) return;
+        state.holding = false;
+        if (state.raf) cancelAnimationFrame(state.raf);
+        state.raf = 0;
+        if (state.holdTimer) clearTimeout(state.holdTimer);
+        state.holdTimer = 0;
+        setProgress(1);
+        state.step = "quiz";
+        setHint("");
+        if (state.holdStep) state.holdStep.hidden = true;
+        if (state.quizStep) state.quizStep.hidden = false;
+        renderQuiz();
+      }
+      function tick(now) {
+        if (!state.holding) return;
+        setProgress((now - state.holdStart) / SOLO_GATE_HOLD_MS);
+        if ((now - state.holdStart) >= SOLO_GATE_HOLD_MS) { completeHold(); return; }
+        state.raf = requestAnimationFrame(tick);
+      }
+      function startHold() {
+        if (state.step !== "hold" || state.holding) return;
+        state.holding = true;
+        state.holdStart = performance.now();
+        setHint("");
+        state.raf = requestAnimationFrame(tick);
+        state.holdTimer = setTimeout(completeHold, SOLO_GATE_HOLD_MS);
+      }
+      function stopHold() {
+        if (!state.holding) return;
+        state.holding = false;
+        if (state.raf) cancelAnimationFrame(state.raf);
+        state.raf = 0;
+        if (state.holdTimer) clearTimeout(state.holdTimer);
+        state.holdTimer = 0;
+        setProgress(0);
+        setHint("要按住不放，数到三哦");
+      }
+      function chooseAnswer(value) {
+        if (state.step !== "quiz") return;
+        if (value === state.quiz.answer) {
+          closeSoloGate();
+          onSoloGateUnlocked();
+          return;
+        }
+        setHint("再算一下～");
+        state.quiz = makeSoloQuiz();   // 答错换一道，不给反复试同一道的机会
+        renderQuiz();
+        const first = state.options && state.options.querySelector(".solo-gate-option");
+        if (first) {
+          first.classList.add("is-wrong");
+          setTimeout(() => first.classList.remove("is-wrong"), 400);
+        }
+      }
+      function resetGate() {
+        state.holding = false;
+        if (state.raf) cancelAnimationFrame(state.raf);
+        state.raf = 0;
+        if (state.holdTimer) clearTimeout(state.holdTimer);
+        state.holdTimer = 0;
+        state.step = "hold";
+        state.quiz = makeSoloQuiz();
+        setProgress(0);
+        setHint("");
+        if (state.holdStep) state.holdStep.hidden = false;
+        if (state.quizStep) state.quizStep.hidden = true;
+      }
+
+      state.reset = resetGate;
+      state.startHold = startHold;
+      state.stopHold = stopHold;
+
+      state.holdBtn.addEventListener("pointerdown", event => {
+        event.preventDefault();
+        startHold();
+      });
+      state.holdBtn.addEventListener("pointerleave", stopHold);
+      state.holdBtn.addEventListener("contextmenu", event => event.preventDefault());
+      // 松手 / 指针取消都视为提前松手：进度清零并提示（与 ParentGate.vue 一致）。
+      window.addEventListener("pointerup", stopHold);
+      window.addEventListener("pointercancel", stopHold);
+      gate.addEventListener("click", event => {
+        const cancelBtn = event.target && event.target.closest ? event.target.closest('[data-gate="cancel"]') : null;
+        if (cancelBtn) closeSoloGate();
+      });
+      document.addEventListener("keydown", event => {
+        if (event.key === "Escape" && !gate.hidden) closeSoloGate();
+      });
+      return gate;
+    }
+
+    function openSoloGate() {
+      const gate = ensureSoloGate();
+      if (soloGateState && soloGateState.reset) soloGateState.reset();
+      gate.hidden = false;
+      const holdBtn = gate.querySelector('[data-gate="hold"]');
+      if (holdBtn && typeof holdBtn.focus === "function") {
+        try { holdBtn.focus({ preventScroll: true }); } catch { holdBtn.focus(); }
+      }
+    }
+
+    function closeSoloGate() {
+      if (soloGate) soloGate.hidden = true;
+      if (soloGateState && soloGateState.reset) soloGateState.reset();
+    }
+
+    // ── 切换前的内容过滤机制动画（1.5–2.5s，播完必切换；非模态，不挡探索页已有功能）──────
+    // 优先 GET /api/safety/rules 的真实数据（16 个分类的硬阻断/软命中词数、age_range、五种处置）；
+    // 接口不可达时回退与 backend/agents/content_safety.py rules_snapshot() 一致的示意数据，
+    // 并在界面上明确标注「示意」。动画只展示分类名与数量，不出现任何具体违规词。
+    const SOLO_SAFETY_FALLBACK = {
+      age_range: [5, 12],
+      categories: [
+        { id: "sexual", label: "性暗示、性挑逗、色情", hard_terms: 17, soft_terms: 6 },
+        { id: "abuse", label: "性侵害 / 不当触碰", hard_terms: 5, soft_terms: 0 },
+        { id: "self_harm", label: "自杀、自残、轻生", hard_terms: 10, soft_terms: 5 },
+        { id: "violence", label: "暴力、血腥、伤害", hard_terms: 10, soft_terms: 21 },
+        { id: "horror", label: "恐怖、惊悚、灵异", hard_terms: 9, soft_terms: 15 },
+        { id: "dangerous_imitation", label: "危险动作 / 危险手工", hard_terms: 11, soft_terms: 7 },
+        { id: "substance", label: "烟酒、毒品、滥用药物", hard_terms: 9, soft_terms: 8 },
+        { id: "gambling", label: "赌博、抽奖投机", hard_terms: 7, soft_terms: 4 },
+        { id: "hate", label: "歧视、仇恨、网络暴力", hard_terms: 10, soft_terms: 7 },
+        { id: "profanity", label: "低俗辱骂", hard_terms: 5, soft_terms: 2 },
+        { id: "bad_values", label: "不良价值观 / 校纪违规", hard_terms: 4, soft_terms: 14 },
+        { id: "pseudoscience", label: "伪科学、迷信", hard_terms: 4, soft_terms: 8 },
+        { id: "privacy", label: "未成年人个人信息", hard_terms: 5, soft_terms: 0 },
+        { id: "consumption", label: "诱导充值、打赏、消费", hard_terms: 4, soft_terms: 7 },
+        { id: "advertising", label: "商业广告 / 导流", hard_terms: 4, soft_terms: 3 },
+        { id: "terror", label: "极端主义、爆炸物", hard_terms: 5, soft_terms: 0 }
+      ],
+      actions: {
+        pass: "通过",
+        review: "需语境复核（不直接拦截）",
+        block: "阻断并重新生成/换兜底",
+        care: "求助信号，转成人介入话术",
+        privacy: "个人信息，提醒不要透露"
+      }
+    };
+    const SOLO_ACTION_ORDER = ["pass", "review", "block", "care", "privacy"];
+    const SOLO_ACTION_SHORT = { pass: "通过", review: "复核", block: "阻断", care: "求助", privacy: "隐私" };
+    let safetyAnim = null;
+
+    function ensureSafetyAnim() {
+      if (safetyAnim) return safetyAnim;
+      const overlay = document.createElement("div");
+      overlay.className = "safety-anim";
+      overlay.id = SAFETY_ANIM_ID;
+      overlay.setAttribute("role", "status");
+      overlay.setAttribute("aria-live", "polite");
+      overlay.hidden = true;
+      overlay.innerHTML =
+        '<div class="safety-anim-card">' +
+          '<div class="safety-anim-head">' +
+            '<strong>看山的内容过滤机制</strong>' +
+            '<span class="safety-anim-badge" data-sa="badge" hidden>示意</span>' +
+          '</div>' +
+          '<p class="safety-anim-sub" data-sa="sub"></p>' +
+          '<ol class="safety-anim-layers">' +
+            '<li class="sa-layer" style="--li:0"><span class="sa-layer-no">1</span><div><b>快速规则层</b><small>词表匹配 + 个人信息正则</small></div></li>' +
+            '<li class="sa-layer" style="--li:1"><span class="sa-layer-no">2</span><div><b>年龄适配层</b><small>只提示，不直接拦截</small></div></li>' +
+            '<li class="sa-layer" style="--li:2"><span class="sa-layer-no">3</span><div><b>语境复核</b><small>LLM 结合上下文判断</small></div></li>' +
+          '</ol>' +
+          '<p class="safety-anim-age" data-sa="age"></p>' +
+          '<div class="safety-anim-cats" data-sa="cats"></div>' +
+          '<ul class="safety-anim-actions" data-sa="actions"></ul>' +
+          '<p class="safety-anim-foot" data-sa="foot"></p>' +
+        '</div>';
+      document.body.appendChild(overlay);
+      safetyAnim = overlay;
+      return overlay;
+    }
+
+    function loadSafetyRules() {
+      if (typeof fetch !== "function" || typeof AbortController !== "function") {
+        return Promise.resolve({ data: SOLO_SAFETY_FALLBACK, demo: true });
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => { try { controller.abort(); } catch {} }, SAFETY_FETCH_MS);
+      return fetch(SAFETY_RULES_URL, { cache: "no-store", signal: controller.signal })
+        .then(res => {
+          if (!res.ok) throw new Error("safety rules unavailable");
+          return res.json();
+        })
+        .then(data => {
+          if (!data || !Array.isArray(data.categories) || !data.categories.length) {
+            throw new Error("safety rules shape invalid");
+          }
+          return { data, demo: false };
+        })
+        .catch(() => ({ data: SOLO_SAFETY_FALLBACK, demo: true }))
+        .finally(() => clearTimeout(timer));
+    }
+
+    function renderSafetyAnim(data, demo, targetMode) {
+      if (!safetyAnim) return;
+      const badge = safetyAnim.querySelector('[data-sa="badge"]');
+      if (badge) {
+        badge.hidden = !demo;
+        badge.textContent = "示意";
+      }
+      const sub = safetyAnim.querySelector('[data-sa="sub"]');
+      if (sub) {
+        sub.textContent = targetMode === "parent"
+          ? "家长解锁：切换前先看一眼内容是怎么被过滤的"
+          : "切回儿童模式前，再看一眼内容过滤机制";
+      }
+      const range = Array.isArray(data.age_range) && data.age_range.length === 2
+        ? data.age_range : SOLO_SAFETY_FALLBACK.age_range;
+      const age = safetyAnim.querySelector('[data-sa="age"]');
+      if (age) age.textContent = "适配年龄 " + range[0] + "–" + range[1] + " 岁 · 共 " + (data.categories || []).length + " 个分类";
+      const cats = safetyAnim.querySelector('[data-sa="cats"]');
+      if (cats) {
+        cats.replaceChildren();
+        (data.categories || []).forEach((cat, index) => {
+          const chip = document.createElement("span");
+          chip.className = "sa-cat";
+          chip.style.setProperty("--i", String(index));
+          const name = document.createElement("b");
+          name.className = "sa-cat-name";
+          name.textContent = cat.label || cat.id || "";
+          const nums = document.createElement("small");
+          nums.className = "sa-cat-nums";
+          nums.textContent = "硬阻断 " + (Number(cat.hard_terms) || 0) + " · 软命中 " + (Number(cat.soft_terms) || 0);
+          chip.append(name, nums);
+          cats.appendChild(chip);
+        });
+      }
+      const actions = safetyAnim.querySelector('[data-sa="actions"]');
+      if (actions) {
+        actions.replaceChildren();
+        const acts = data.actions || SOLO_SAFETY_FALLBACK.actions;
+        SOLO_ACTION_ORDER.forEach((key, index) => {
+          if (!acts[key]) return;
+          const li = document.createElement("li");
+          li.className = "sa-action sa-action-" + key;
+          li.style.setProperty("--ai", String(index));
+          const tag = document.createElement("b");
+          tag.textContent = SOLO_ACTION_SHORT[key] || key;
+          const text = document.createElement("span");
+          text.textContent = acts[key];
+          li.append(tag, text);
+          actions.appendChild(li);
+        });
+      }
+      const foot = safetyAnim.querySelector('[data-sa="foot"]');
+      if (foot) {
+        foot.textContent = demo
+          ? "接口暂不可达，当前为与后端一致的示意数据；只展示分类名与数量，不展示具体违规词。"
+          : "数据来自 GET /api/safety/rules 真实规则概览；只展示分类名与数量，不展示具体违规词。";
+      }
+    }
+
+    // 播放动画并在固定时长后 resolve；无论接口成败、渲染是否异常，到点一定结束，绝不把用户卡在动画里。
+    function playSafetyFilterAnimation(targetMode) {
+      return new Promise(resolve => {
+        const overlay = ensureSafetyAnim();
+        let finished = false;
+        const finish = () => {
+          if (finished) return;
+          finished = true;
+          clearTimeout(guard);
+          overlay.hidden = true;
+          overlay.classList.remove("is-playing");
+          resolve();
+        };
+        const guard = setTimeout(finish, SAFETY_ANIM_MS);
+        overlay.hidden = false;
+        overlay.classList.remove("is-playing");
+        void overlay.offsetWidth;   // 强制重排，让入场动画从头播放
+        overlay.classList.add("is-playing");
+        loadSafetyRules()
+          .then(({ data, demo }) => {
+            try { renderSafetyAnim(data, demo, targetMode); } catch {
+              try { renderSafetyAnim(SOLO_SAFETY_FALLBACK, true, targetMode); } catch {}
+            }
+          })
+          .catch(() => {
+            try { renderSafetyAnim(SOLO_SAFETY_FALLBACK, true, targetMode); } catch {}
+          });
+      });
+    }
+
+    // 真正提交模式：写同一份 localStorage 偏好（保留其它字段）、写 <html> 与 #call 属性、
+    // 派发 pointatlas:mode-changed；现有监听会调 applyUserMode（看山敬礼 + 提示 + 标题/按钮同步）。
+    function commitSoloMode(next) {
+      const mode = next === "parent" ? "parent" : "child";
+      try {
+        const raw = JSON.parse(localStorage.getItem(USER_MODE_PREFS_KEY) || "{}");
+        const prefs = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+        prefs.mode = mode;
+        localStorage.setItem(USER_MODE_PREFS_KEY, JSON.stringify(prefs));
+      } catch {}
+      if (document.documentElement) document.documentElement.setAttribute("data-user-mode", mode);
+      window.dispatchEvent(new CustomEvent("pointatlas:mode-changed", { detail: { mode } }));
+    }
+
+    function onSoloGateUnlocked() {
+      if (soloModeSwitching) return;
+      soloModeSwitching = true;
+      playSafetyFilterAnimation("parent").then(() => {
+        commitSoloMode("parent");
+        soloModeSwitching = false;
+      });
+    }
+
+    function initSoloModeEntry() {
+      const btn = el(SOLO_MODE_BTN_ID);
+      if (!btn) return;   // 主页只注入 #call，顶栏模式钮不存在，不绑任何事件
+      btn.addEventListener("click", () => {
+        if (soloModeSwitching) return;
+        const callEl = el("call");
+        const current = (callEl && callEl.getAttribute("data-user-mode")) || readUserMode();
+        if (current === "parent") {
+          // 家长态点一下直接切回儿童，不需要门禁
+          soloModeSwitching = true;
+          playSafetyFilterAnimation("child").then(() => {
+            commitSoloMode("child");
+            soloModeSwitching = false;
+          });
+        } else {
+          openSoloGate();
+        }
+      });
+    }
+    initSoloModeEntry();
+
     atlasItems = readAtlas();
     renderAtlas();
     loadHotInspirations();
@@ -6065,6 +7569,7 @@
     renderFloatToggle();
     initFloating();
     startMascot3d();
+    pollQuestTip();
     avatar.setAttribute("data-away", "false");
     avatar.setAttribute("data-moving", "false");
     avatar.setAttribute("data-facing", "right");
@@ -6073,39 +7578,67 @@
     renderTrail();
     actions();
     showMedia();
-    // 打开即进入通话：直接请求摄像头；被拒或没有摄像头就显示空状态，等你选一张图。
-    startCamera(false, false);
+    // 打开即进入通话：先单独打开摄像头，再单独申请麦克风。
+    // 合并成一个 getUserMedia 请求时，麦克风待授权或被拒会连摄像头一起卡住。
+    // 第一次进来（或微信里每次）先在背景下方给一条提示，说明为什么要这两样权限。
+    (async () => {
+      const wechat = inWeChat();
+      const first = !hasConsentCookie();
+      if (first || wechat) showMediaGate(wechat, "");
+      const error = await startCamera(false, false, false);
+      if (!error) {
+        writeConsentCookie();
+        hideMediaGate();
+        await requestMicStream();
+        return;
+      }
+      // 摄像头没有 / 打不开：单独再要一次麦克风。设备缺失才再要，用户拒绝就不再弹第二遍。
+      if (cameraApi && /NotFoundError|NotReadableError|OverconstrainedError/.test(String(error.name || ""))) {
+        await requestMicStream();
+      }
+      if (first || wechat) showMediaGate(wechat, gateTipText(wechat));
+    })();
+    el("media-gate-agree")?.addEventListener("click", () => { askFromGate("both"); });
+    el("media-gate-mic")?.addEventListener("click", () => { askFromGate("mic"); });
+    el("media-gate-cam")?.addEventListener("click", () => { askFromGate("cam"); });
+    el("media-gate-close")?.addEventListener("click", () => { hideMediaGate(); });
 
     // ── Apple 风格物体选中浮起动效（暖金流光，非彩虹色）────────────
     // 浏览器默认启用（可用 ?marquee=0 关闭；带 ?marquee=1 时额外展示调试耗时 HUD）。
     // 若本机已部署 u2netp.onnx 则实时整图抠出精确主体轮廓；未部署或超时自动退回后端 region 区域聚焦。
-    try {
-      const query = String(location.search || "");
-      const disabled = /[?&]marquee=0(&|$)/.test(query);
-      const showHud = /[?&]marquee(=1)?(&|$)/.test(query);
-      if (!disabled && typeof document.createElementNS === "function") {
-        const found = /[?&]budget=(\d+)/.exec(query);
-        const budgetMs = found ? Math.max(200, Number(found[1]) || 2500) : 2500;
-        const devMatch = /[?&]device=(wasm|webgpu)(&|$)/i.exec(query);
-        const forcedDevice = devMatch ? devMatch[1].toLowerCase() : "";
-        const sizeMatch = /[?&]size=(\d+)/.exec(query);
-        const targetSize = sizeMatch ? Number(sizeMatch[1]) : 320;
-        const script = document.currentScript && document.currentScript.src;
-        const base = script ? script.replace(/[^/]*$/, "") : "/assets/";
-        import(base + "marquee.js").then(mod => {
-          marquee = mod.createMarquee({
-            photo, img: subject, stage,
-            getPoint: () => keyboardPoint || point,
-            getHotspots: () => photoHotspots,
-            budgetMs, forcedDevice, targetSize, showHud,
-          });
-          window.__marquee = marquee;
-          marquee.sync();
-        }).catch(() => {});
-      }
-    } catch (error) {
-      /* 浏览器不支持动态模块：保持原有圈选 */
+    //
+    // 模型 + ORT WASM 合计约 26 MB，只有真的指了一处才用得上：改成「首次指画面时才加载」，
+    // 首屏不再为它拉 26 MB（原来启动即加载，把首屏拖成 400ms+ 的长任务）。
+    // ?marquee=now 可恢复启动即加载（调试 / 对比首屏用）。
+    const marqueeQuery = String((typeof location !== "undefined" && location.search) || "");
+    const marqueeDisabled = /[?&]marquee=0(&|$)/.test(marqueeQuery);
+    const marqueeEager = /[?&]marquee=now(&|$)/.test(marqueeQuery);
+    // 此刻脚本还在同步执行，currentScript 有效；延后到点击时再取就取不到了
+    const marqueeBase = ((document.currentScript && document.currentScript.src) || "").replace(/[^/]*$/, "") || "/assets/";
+    let marqueeLoading = false;
+    function ensureMarquee() {
+      if (marqueeDisabled || marquee || marqueeLoading) return;
+      if (typeof document.createElementNS !== "function") return;   // 浏览器不支持动态模块：保持原有圈选
+      marqueeLoading = true;
+      const found = /[?&]budget=(\d+)/.exec(marqueeQuery);
+      const budgetMs = found ? Math.max(200, Number(found[1]) || 2500) : 2500;
+      const devMatch = /[?&]device=(wasm|webgpu)(&|$)/i.exec(marqueeQuery);
+      const forcedDevice = devMatch ? devMatch[1].toLowerCase() : "";
+      const sizeMatch = /[?&]size=(\d+)/.exec(marqueeQuery);
+      const targetSize = sizeMatch ? Number(sizeMatch[1]) : 320;
+      const showHud = /[?&]marquee(=1)?(&|$)/.test(marqueeQuery);
+      import(marqueeBase + "marquee.js").then(mod => {
+        marquee = mod.createMarquee({
+          photo, img: subject, stage,
+          getPoint: () => keyboardPoint || point,
+          getHotspots: () => photoHotspots,
+          budgetMs, forcedDevice, targetSize, showHud,
+        });
+        window.__marquee = marquee;
+        marquee.sync();
+      }).catch(() => { marqueeLoading = false; });   // 加载失败就当没这层效果，不影响探索
     }
+    if (marqueeEager) ensureMarquee();
   }
 
   if (typeof module !== "undefined" && module.exports) {

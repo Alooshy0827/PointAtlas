@@ -314,6 +314,18 @@ def _cloud_vision_config(provider):
     raise ValueError("未知的点选识图服务")
 
 
+def _parse_json_object(raw: str) -> dict:
+    """Parse a JSON object even when a cloud vision provider wraps it in a markdown fence."""
+    if not isinstance(raw, str):
+        raise ValueError("expected text")
+    text = raw.strip()
+    fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", text, flags=re.S | re.I)
+    parsed = json.loads(fenced.group(1) if fenced else text)
+    if not isinstance(parsed, dict):
+        raise ValueError("expected json object")
+    return parsed
+
+
 async def point_name(path, x, y, *, provider="local", zoomed=False):
     """Return one label, or '' for a valid abstention. Availability failures are distinct."""
     if not all(isinstance(v, (float, int)) and not isinstance(v, bool) and 0 <= v <= 1 for v in (x, y)):
@@ -326,7 +338,7 @@ async def point_name(path, x, y, *, provider="local", zoomed=False):
             raise PointNameUnavailable("本地点选识图服务未就绪")
         model = "local"
         options = {"response_format": {"type": "json_schema", "json_schema": {"name": "point", "schema": _NAME_SCHEMA}}}
-    timeout = 15 if remote else 35
+    timeout = 20 if remote else 35
     try:
         _, content = await read_image_off_thread(_point_message, path, x, y, SINGLE_NAME_PROMPT, zoomed)
         payload = {"model": model, "messages": [{"role": "user", "content": content}],
@@ -339,7 +351,7 @@ async def point_name(path, x, y, *, provider="local", zoomed=False):
                 response = await _post_local(client, payload)
             response.raise_for_status()
             text = response.json()["choices"][0]["message"]["content"]
-            label = json.loads(text)["label"]
+            label = _parse_json_object(text)["label"]
             if not isinstance(label, str) or len(label.strip()) > 24:
                 raise ValueError("invalid label")
             return label.strip()
@@ -373,7 +385,7 @@ async def point_hierarchy(path, x, y, *, provider="local", zoomed=False):
         model = "local"
         options = {"response_format": {"type": "json_schema",
                                        "json_schema": {"name": "point_hierarchy", "schema": _HIERARCHY_SCHEMA}}}
-    timeout = 15 if remote else 35
+    timeout = 20 if remote else 35
     try:
         combined = provider in {"qwen", "bailian"}
         prompt = HIERARCHY_PROMPT + (_QWEN_HIERARCHY if combined else '格式 {"object":"","part":""}。')
@@ -388,9 +400,7 @@ async def point_hierarchy(path, x, y, *, provider="local", zoomed=False):
                 response = await _post_local(client, payload)
             response.raise_for_status()
             text = response.json()["choices"][0]["message"]["content"]
-            raw = json.loads(text)
-            if not isinstance(raw, dict):
-                raise ValueError("invalid hierarchy")
+            raw = _parse_json_object(text)
             obj = raw.get("object", "")
             part = raw.get("part", "")
             if not isinstance(obj, str) or not isinstance(part, str):

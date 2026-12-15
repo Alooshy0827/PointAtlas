@@ -1,0 +1,90 @@
+/* ═══════════════════════════════════════════════════════════════
+   2026-12-15 · 儿童态基线（用户拍板版）
+   拍板结论：
+   ① 儿童态顶栏不保留齿轮，右上角只留「重看教程」+ 模式开关（切回家长态走家长门禁）；
+   ② 儿童态不暴露任何功能开关（朗读 / 声音 / 护眼等一律不可由儿童更改）；
+   ③ 手记页儿童态保持现状；④ 藏宝图默认只显示当前单元（由负责该页的 agent 落地）；
+   ⑤ 视觉沿用同一套纸感体系 + 儿童令牌，不另做卡通皮肤。
+   本文件在 main.js 里排在 home.css 与 paper-sheets.css 之后。
+   只覆盖本 agent 负责的区域（顶栏、二级弹层、卡片窗、消息栈）；
+   手记 / 藏宝图（.jnl-* / .duo-* / .tmd-*）的儿童态基线由对应 agent 落地，这里不碰。 */
+
+/* ── 1. 儿童专属元素：家长态一律隐藏 ─────────────────────────────── */
+.home[data-user-mode="parent"] [data-child-only] { display: none !important; }
+
+/* ── 2. 顶栏儿童态：重看教程 + 看山贴纸模式钮 ─────────────────────── */
+/* 「重看教程」按钮：图标 + 四个字都写在按钮上（纯图标儿童看不懂），
+   黄色圆钮改成能放下文字的胶囊；高度与模式钮同为 48px，字号 16px。 */
+.home[data-user-mode="child"] .topbar .topbar-replay {
+  flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  gap: 6px;
+  height: 48px; min-height: 48px; min-width: 48px;
+  padding: 0 16px 0 11px;
+  border: 2px solid #557fae; border-radius: 999px;
+  background: #ffe075; color: #2c5378;
+  box-shadow: 0 3px 0 #b4cbd9;
+  font: 800 max(16px, 1rem)/1 var(--hand);
+  letter-spacing: .02em;
+  white-space: nowrap;
+  transition: background-color .14s ease, transform .14s ease, box-shadow .14s ease;
+}
+.home[data-user-mode="child"] .topbar .topbar-replay:hover { background: #ffea91; }
+.home[data-user-mode="child"] .topbar .topbar-replay:active { transform: translateY(2px); box-shadow: 0 1px 0 #b4cbd9; }
+.home[data-user-mode="child"] .topbar .topbar-replay .tab-ico { width: 22px; height: 22px; flex: none; }
+.home[data-user-mode="child"] .topbar .topbar-replay .replay-label { display: inline-block; }
+
+.home[data-user-mode="child"] .topbar .topbar-mode {
+  height: 48px; min-height: 48px;
+  padding: 0 13px 0 6px;
+  gap: 7px;
+  border: 2px solid #557fae; border-radius: 999px;
+  background: #dcefd9; color: #2f5e8f;
+  box-shadow: 0 3px 0 #b4cbd9;
+  font: 800 max(14px, .88rem)/1 var(--hand);
+}
+.home[data-user-mode="child"] .topbar .topbar-mode:hover { background: #cfe8cb; border-color: var(--zhihu-blue-deep); }
+.home[data-user-mode="child"] .topbar .topbar-mode:active { transform: translateY(2px); box-shadow: 0 1px 0 #b4cbd9; }
+.home[data-user-mode="child"] .topbar .topbar-mode .mode-dot { display: none; }
+.home[data-user-mode="child"] .topbar .topbar-mode .mode-avatar {
+  width: 34px; height: 34px; border-radius: 50%;
+  object-fit: cover; background: #fff8e5;
+  border: 1.5px solid #78a2c8;
+}
+/* 窄屏：模式钮只留看山头像 + 文字，贴纸不撑破顶栏；重看教程文字必须保留，只收紧内边距与字号 */
+@media (max-width: 600px) {
+  .home[data-user-mode="child"] .topbar .topbar-mode { height: 48px; padding: 0 10px 0 5px; font-size: max(13px, .8rem); }
+  .home[data-user-mode="child"] .topbar .topbar-mode .mode-avatar { width: 30px; height: 30px; }
+  .home[data-user-mode="child"] .topbar .topbar-replay { padding: 0 14px 0 10px; gap: 5px; }
+  .home[data-user-mode="child"] .topbar .topbar-replay .tab-ico { width: 21px; height: 21px; }
+}
+@media (max-width: 430px) {
+  .home[data-user-mode="child"] .topbar .topbar-replay { padding: 0 11px 0 8px; gap: 4px; font-size: max(15px, .94rem); }
+  .home[data-user-mode="child"] .topbar .topbar-mode { padding: 0 8px 0 4px; }
+}
+@media (max-width: 380px) {
+  .home[data-user-mode="child"] .topbar .topbar-replay { padding: 0 9px 0 6px; font-size: max(14px, .88rem); }
+  .home[data-user-mode="child"] .topbar .topbar-replay .tab-ico { width: 19px; height: 19px; }
+}
+
+/* ── 3. 儿童态字号底线（零特异性：只抬没有显式字号的文字，不覆盖任何既有设计值）── */
+:where(.home[data-user-mode="child"]) :where(p, li, dd, dt, figcaption, blockquote) { font-size: max(14px, 1em); }
+:where(.home[data-user-mode="child"]) :where(small, .muted, .faint) { font-size: max(14px, 0.9em); }
+
+/* ── 4. 本 agent 负责区域的儿童态基线：正文 16px、控件 44px、主操作 48px ──
+   只收口设置 / 话题 / 宝藏线索卡（.paper-sheet / .tsheet）与卡片窗；
+   手记详情 .jnl-detail-sheet、藏宝图手记 .tmap-journal-sheet 不在此列。 */
+.home[data-user-mode="child"] :is(.h-sheet.paper-sheet, .h-sheet.tsheet) .h-sheet-body p,
+.home[data-user-mode="child"] .card-sheet p { font-size: max(16px, 1rem); line-height: 1.7; }
+.home[data-user-mode="child"] :is(.h-sheet.paper-sheet, .h-sheet.tsheet) :where(.h-chip, .h-pill, .x, .tmap-input, .tmap-textarea) { min-height: 44px; }
+.home[data-user-mode="child"] :is(.h-sheet.paper-sheet, .h-sheet.tsheet) .h-sheet-foot :is(.cta, .h-pill.solid) { min-height: 48px; }
+.home[data-user-mode="child"] .card-sheet .h-pill { min-height: 44px; }
+.home[data-user-mode="child"] .msg-item,
+.home[data-user-mode="child"] .msg-whisper { font-size: max(16px, 1rem); line-height: 1.6; }
+.home[data-user-mode="child"] .msg-item button { width: 32px; height: 32px; font-size: max(16px, 1rem); }
+
+/* ── 5. 减少动效：贴纸按下不做位移 ───────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .home[data-user-mode="child"] .topbar .topbar-replay:active,
+  .home[data-user-mode="child"] .topbar .topbar-mode:active { transform: none; }
+}

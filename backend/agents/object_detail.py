@@ -17,7 +17,19 @@ from pathlib import Path
 
 from PIL import Image, ImageStat
 
-from .content_safety import check_text, contains_private_disclosure
+from .content_safety import _BENIGN_EXPLORE_SOFT_TERMS, check_text, contains_private_disclosure
+
+
+def _input_safe(text: str) -> bool:
+    result = check_text(text, stage="input")
+    if not result.safe:
+        return False
+    if result.action == "pass":
+        return True
+    return result.action == "review" and bool(result.hits) and all(
+        h.severity == "soft" and h.term in _BENIGN_EXPLORE_SOFT_TERMS
+        for h in result.hits
+    )
 
 # Only public object/part vocabulary may leave the device. Never forward OCR,
 # people's names, free-form questions or the filename to the search provider.
@@ -149,7 +161,7 @@ def keywords(text: str) -> list[str]:
         return [_SINGLE_LABELS[plain]]
     parts = re.split(r"的|[·\s]+", plain)
     extra = []
-    if len(parts) <= 2 and not PRIVATE_WORDS.search(text) and check_text(text, stage="input").action == "pass":
+    if len(parts) <= 2 and not PRIVATE_WORDS.search(text) and _input_safe(text):
         extra = [part for part in parts if re.fullmatch(r"[\u3400-\u9fff]{2,7}", part)
                  and part not in ALIASES and (_container_name(part) or part in _common_nouns())]
     terms = []
@@ -334,7 +346,7 @@ _MAX_TERM = max(7, max(map(len, _OCR_TERMS)))
 
 def _ocr_spans(text):
     """Keep original offsets when normalizing an alias or a repeated word."""
-    allow_dictionary = not PRIVATE_WORDS.search(text) and check_text(text, stage="input").action == "pass"
+    allow_dictionary = not PRIVATE_WORDS.search(text) and _input_safe(text)
     nouns = _common_nouns() if allow_dictionary else ()
     start = 0
     while start < len(text):
@@ -369,7 +381,7 @@ def _hit_text(lines, x, y):
             continue
         normalized = unicodedata.normalize("NFKC", text)
         if (PRIVATE_WORDS.search(normalized) or PERSONAL.search(normalized) or _IDENTITY_FIELD.search(normalized)
-                or check_text(normalized, stage="input").action != "pass"):
+                or not _input_safe(normalized)):
             # A private line takes precedence even if a shorter public box overlaps.
             # Return only the bounds, never keep the original OCR in the detail.
             return None, row["bbox"]
@@ -555,7 +567,7 @@ def _visual_noun(raw):
     if (not phrase or len(phrase) > 32 or PRIVATE_WORDS.search(phrase)
             or contains_private_disclosure(phrase)
             or re.search(r"无法|不确定|看不清|不清楚|不知道", phrase)
-            or check_text(phrase, stage="input").action != "pass"):
+            or not _input_safe(phrase)):
         return ""
     head = phrase.rsplit("的", 1)[-1]
     if head in _SINGLE_LABELS:
@@ -645,6 +657,8 @@ _VISUAL_HEADS = _STRUCTURAL_DETAILS | frozenset("""
     电风扇 空调 插线板 耳机 键盘 鼠标 台灯 绿萝 仙人掌 蒲公英 向日葵 显微镜 望远镜
     放大镜 地球仪 指南针 磁铁 算盘 沙漏 温度计 彩虹 琥珀 化石 火山 红绿灯 斑马线
     灭火器 吊顶 石膏板 拿铁 真空层 天花板 窗帘
+    马克杯 键帽 充电宝 咖啡机 数据线 路由器 投影仪 魔方
+    插座 地线 火线 零线 三孔插座 两孔插座 空调外机 水龙头 纸巾盒 订书机 拖鞋 眼镜
 """.split())
 _VISUAL_MODIFIERS = frozenset("""
     老式 旧式 传统 复古 古代 古建 古建筑 古典 现代 机械 机械式 电子 电动 手动 手摇 手摇式 拨号 转盘
@@ -753,7 +767,7 @@ def safe_open_noun(raw: str) -> str:
             or (PRIVATE_WORDS.search(head) and not _PHONE_OBJECT.fullmatch(head))
             or unsafe_lookup_text(head)
             or _INVALID_OPEN_NOUN.search(head) or _ACTION_OR_SENTENCE.search(head)
-            or check_text(head, stage="input").action != "pass"):
+            or not _input_safe(head)):
         return ""
     if head in _SINGLE_LABELS:
         return _SINGLE_LABELS[head]
@@ -799,7 +813,7 @@ def question_search_terms(question: str, exclude=(), limit: int = 2) -> list[str
     """
     raw = unicodedata.normalize("NFKC", str(question or "")).strip()[:200]
     if (not raw or PRIVATE_WORDS.search(raw) or unsafe_lookup_text(raw)
-            or check_text(raw, stage="input").action != "pass"):
+            or not _input_safe(raw)):
         return []
     skip = {str(x).strip() for x in (exclude or ()) if x}
     found: list[str] = []
@@ -837,7 +851,7 @@ def question_search_terms(question: str, exclude=(), limit: int = 2) -> list[str
                     continue
                 if PRIVATE_WORDS.search(cand) or unsafe_lookup_text(cand) or _INVALID_OPEN_NOUN.search(cand):
                     continue
-                if check_text(cand, stage="input").action != "pass":
+                if not _input_safe(cand):
                     continue
                 in_pub = cand in _PUBLIC_LABELS or cand in nouns
                 tag = tags.get(cand, "")
@@ -1237,7 +1251,7 @@ async def inspect_detail(image_path: str, x: float, y: float, hint: str = "", *,
     if detail.get("private_text"):
         return detail
     if hint:
-        if unsafe_lookup_text(hint) or check_text(hint, stage="input").action != "pass":
+        if unsafe_lookup_text(hint) or not _input_safe(hint):
             return detail
         plain_hint = re.sub(r"^(?:(?:我指的|这是|是个|一个|一只|这个|那个|一枚|一颗|一片|这只|那只)\s*)+", "", hint.strip())
         open_parts = [safe_open_noun(p) for p in re.split(r"的|[·\s]+", plain_hint) if p.strip()]

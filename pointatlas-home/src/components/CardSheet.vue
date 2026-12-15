@@ -14,7 +14,7 @@ import CardDeck from './CardDeck.vue'
       <CardDeck />
     </div>
     <div class="h-sheet-foot">
-      <button type="button" class="h-pill small" @click="state.settings = true">设置</button>
+      <button type="button" class="h-pill small" data-parent-only @click="state.settings = true">设置</button>
       <button type="button" class="h-pill small solid" @click="closeCards">收起</button>
     </div>
   </div>

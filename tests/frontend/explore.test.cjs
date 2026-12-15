@@ -743,7 +743,9 @@ test("刘看山小窗可点按打招呼、可拖到别处，飘动开关切换�
   assert.equal(get("avatar")["data-facing"], "right");
   control.fire("pointerup");
   assert.equal(get("avatar")["data-dragging"], "false");
-  assert.match(get("kanshan-whisper").textContent, /飘在这儿/);
+  // 松手后停在落点并站稳（2026-12-15 起文案由「飘在这儿」改为「站在这儿」，并落一下再站直）
+  assert.match(get("kanshan-whisper").textContent, /站在这儿/);
+  assert.equal(get("avatar")["data-stand"], "true");
   get("float-toggle").fire("click");
   assert.equal(get("avatar")["data-float"], "false");
   assert.equal(get("float-toggle").textContent, "安静");
@@ -1025,7 +1027,8 @@ test("灵动岛：首屏标题 → 进度卡 → 小气泡 → 讲稿纸，新�
 
 test("实时摄像头下点选先冻结当前帧并上传，同一帧再点不重复抓帧，回到实时只能靠显式入口", async () => {
   const frames = [];
-  const stopped = [];
+  const cameraStops = [];
+  const audioStops = [];
   const createElement = tag => {
     const node = element();
     if (tag === "canvas") {
@@ -1034,8 +1037,9 @@ test("实时摄像头下点选先冻结当前帧并上传，同一帧再点不�
     }
     return node;
   };
-  const stream = {getTracks: () => [{stop() { stopped.push(true); }}]};
-  const navigator = {mediaDevices: {getUserMedia: async () => stream}};
+  const videoStream = {getTracks: () => [{stop() { cameraStops.push(true); }}]};
+  const audioStream = {getTracks: () => [{stop() { audioStops.push(true); }}]};
+  const navigator = {mediaDevices: {getUserMedia: async constraints => constraints.video ? videoStream : audioStream}};
   const {get, points, uploads, files, clickPoint} = await openDemo({createElement, globals: {navigator, File}, upload: false});
   const cam = get("cam");
   cam.videoWidth = 200;
@@ -1086,7 +1090,45 @@ test("实时摄像头下点选先冻结当前帧并上传，同一帧再点不�
   assert.equal(get("resume-live").hidden, true);
   assert.equal(get("frozen-badge").hidden, true);
   assert.equal(get("island")["data-state"], "idle");
-  assert.equal(stopped.length, 0);
+  assert.equal(get("source-credit").textContent, "");
+  assert.equal(get("options").children.length, 0);
+  assert.equal(get("name-detail").hidden, true);
+  assert.equal(get("zoom-detail").hidden, true);
+  assert.equal(cameraStops.length, 0);
+});
+
+test("冻结帧直接点相机重拍时也清掉上一幕的选中状态与证据", async () => {
+  const frames = [];
+  const createElement = tag => {
+    const node = element();
+    if (tag === "canvas") {
+      node.getContext = type => type === "2d" && {drawImage() {}};
+      node.toBlob = (done, type) => { frames.push(type); done(new Blob(["frame"], {type: "image/jpeg"})); };
+    }
+    return node;
+  };
+  const videoStream = {getTracks: () => []};
+  const audioStream = {getTracks: () => []};
+  const navigator = {mediaDevices: {getUserMedia: async constraints => constraints.video ? videoStream : audioStream}};
+  const {get, points, clickPoint} = await openDemo({createElement, globals: {navigator, File}, upload: false});
+  get("cam").videoWidth = 200;
+  get("cam").videoHeight = 100;
+  clickPoint(60, 40);
+  await flush();
+  points[0].resolve({status: "ok", detail: "银色内袋", mode: "science", text: "这是上一幕。", sources: [
+    {url: "https://www.zhihu.com/question/1/answer/2", title: "上一幕", author: "作者", evidence: "银色内袋"}
+  ], region: [0.2, 0.2, 0.6, 0.6]});
+  await flush();
+  assert.equal(get("call")["data-frozen"], "true");
+  assert.equal(get("source-credit").textContent, "知乎原文 · 作者");
+  get("btn-flip").fire("click");
+  await flush();
+  assert.equal(get("call")["data-mode"], "camera");
+  assert.equal(get("call")["data-frozen"], "false");
+  assert.equal(get("source-credit").textContent, "");
+  assert.equal(get("options").children.length, 0);
+  assert.equal(get("name-detail").hidden, true);
+  assert.equal(get("zoom-detail").hidden, true);
 });
 
 test("摄像头被拒时显示空状态并给出提示", async () => {
@@ -1097,6 +1139,35 @@ test("摄像头被拒时显示空状态并给出提示", async () => {
   assert.match(get("upload-error").textContent, /摄像头没打开/);
   assert.equal(get("empty").hidden, false);
   assert.equal(get("surface").disabled, true);
+});
+
+test("启动先单独打开摄像头，麦克风授权或拒绝不会阻断实时画面", async () => {
+  const calls = [];
+  const micPending = deferred();
+  const videoStream = {getTracks: () => []};
+  const navigator = {mediaDevices: {getUserMedia: constraints => {
+    calls.push(constraints);
+    return constraints.video ? Promise.resolve(videoStream) : micPending.promise;
+  }}};
+  const {get} = await openDemo({globals: {navigator}, upload: false});
+  await flush();
+  assert.equal(calls.length, 2);
+  assert.ok(calls[0].video);
+  assert.equal(calls[0].audio, false);
+  assert.equal(calls[1].video, undefined);
+  assert.ok(calls[1].audio);
+  assert.equal(get("call")["data-mode"], "camera");
+  // 待机未开始第一次识别时，左栏保留「看山的奇妙问题」引导轮播，不提前隐藏 #empty。
+  assert.equal(get("empty").hidden, false);
+  assert.equal(get("media-gate").hidden, true);
+  get("media-gate-agree").fire("click");
+  await flush();
+  assert.equal(calls.length, 3);
+  assert.equal(calls.some(call => call.video && call.audio), false);
+  assert.equal(get("call")["data-mode"], "camera");
+  micPending.resolve({getTracks: () => []});
+  await flush();
+  assert.equal(get("call")["data-mode"], "camera");
 });
 
 test("岛面一级只剩讲述与图标：控制条是图标按钮，提示行只在需要动手时出现，照片只占面板以上那一截", async () => {

@@ -4,8 +4,10 @@
 // 规则：
 // - 选择器前面加容器类；
 // - html / body / :root 换成容器本身（探索页靠它们设令牌与底色）；
-// - @keyframes / @font-face 原样保留（关键帧名字是全局的，不能加前缀）；
-// - @media / @supports / @container 递归处理内部。
+// - @keyframes 原样保留（关键帧名字是全局的，不能加前缀）；
+// - @media / @supports / @container 递归处理内部；
+// - options.dropFontFace 为真时丢掉 @font-face：主页已经用 tokens.css 声明了同名 KuaiLe 字体，
+//   再注入一份会让同一个字体被浏览器下载两遍（各约 1.5 MB）。
 
 const ATOMIC_AT = /^@(keyframes|-webkit-keyframes|font-face)/i
 const NESTED_AT = /^@(media|supports|container)/i
@@ -24,7 +26,8 @@ function scopeSelectorList(prelude, scope) {
     .join(', ')
 }
 
-export function scopeCss(css, scope) {
+export function scopeCss(css, scope, options = {}) {
+  const dropFontFace = options.dropFontFace === true
   let out = ''
   let i = 0
   while (i < css.length) {
@@ -50,7 +53,9 @@ export function scopeCss(css, scope) {
     const prelude = css.slice(i, open)
     const body = css.slice(open + 1, j - 1)
     const head = prelude.replace(/\/\*[\s\S]*?\*\//g, '').trim()
-    if (ATOMIC_AT.test(head)) {
+    if (dropFontFace && /^@font-face/i.test(head)) {
+      // 丢掉整段 @font-face，不写进输出
+    } else if (ATOMIC_AT.test(head)) {
       out += `${prelude}{${body}}`
     } else if (NESTED_AT.test(head)) {
       out += `${prelude}{${scopeCss(body, scope)}}`

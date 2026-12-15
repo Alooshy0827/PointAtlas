@@ -19,6 +19,15 @@ const MUTED = '#6e6253'
 const ZHIHU_BLUE = '#2f5b96'
 const AMBER = '#d98218'
 const CINNABAR = '#c43f31'
+const WEEKLY_W = 900
+const WEEKLY_H = 1200
+const KANSHAN_STICKER_SRC = './assets/kanshan-front.png'
+
+export const WEEKLY_REPORT_TEMPLATES = [
+  { id: 'scrapbook', name: '复古拼贴', note: '拍立得 · 胶带 · 暖纸' },
+  { id: 'blue', name: '蓝金手账', note: '清爽留白 · 知乎蓝' },
+  { id: 'adventure', name: '寻宝冒险', note: '地图 · 邮票 · 路线' }
+]
 
 function cleanText(value, max = 420) {
   return String(value || '').replace(/\s+/g, ' ').trim().slice(0, max)
@@ -278,8 +287,8 @@ export function buildWeeklyText(entries = []) {
 
 // ── 纯前端 Canvas 拍立得手记卡 & 探索周报长图 ─────────────────────
 
-function loadLocalImg(src) {
-  const safe = safeDataImage(src)
+function loadCanvasImg(src, { trustedAsset = false } = {}) {
+  const safe = safeDataImage(src) || (trustedAsset ? String(src || '') : '')
   if (!safe || typeof Image === 'undefined') return Promise.resolve(null)
   return new Promise(resolve => {
     const img = new Image()
@@ -287,6 +296,10 @@ function loadLocalImg(src) {
     img.onerror = () => resolve(null)
     img.src = safe
   })
+}
+
+function loadLocalImg(src) {
+  return loadCanvasImg(src)
 }
 
 function drawRoundedRect(ctx, x, y, w, h, r) {
@@ -338,6 +351,261 @@ function drawCover(ctx, img, x, y, w, h) {
     sy = (img.height - sh) / 2
   }
   ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h)
+}
+
+function weeklyFont(ctx, weight, size) {
+  ctx.font = `${weight} ${size}px "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif`
+}
+
+function drawPaperGrain(ctx, w, h, color = 'rgba(126, 93, 55, .07)', count = 1300, seed = 17) {
+  let state = seed >>> 0
+  ctx.save()
+  ctx.fillStyle = color
+  for (let i = 0; i < count; i++) {
+    state = (state * 1664525 + 1013904223) >>> 0
+    const x = state % (w + 1)
+    state = (state * 1664525 + 1013904223) >>> 0
+    const y = state % (h + 1)
+    const r = 0.6 + (state % 3) * 0.35
+    ctx.fillRect(x, y, r, r)
+  }
+  ctx.restore()
+}
+
+function drawTape(ctx, x, y, w, h, rotate, color, alpha = 0.82) {
+  ctx.save()
+  ctx.translate(x + w / 2, y + h / 2)
+  ctx.rotate(rotate || 0)
+  ctx.globalAlpha = alpha
+  ctx.fillStyle = color
+  drawRoundedRect(ctx, -w / 2, -h / 2, w, h, 4)
+  ctx.fill()
+  ctx.globalAlpha = alpha * 0.45
+  ctx.strokeStyle = '#ffffff'
+  ctx.lineWidth = 2
+  for (let px = -w / 2 + 12; px < w / 2; px += 18) {
+    ctx.beginPath()
+    ctx.moveTo(px, -h / 2 + 4)
+    ctx.lineTo(px + 8, h / 2 - 4)
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+function drawDashedLines(ctx, x, y, w, rows, gap, color = 'rgba(135, 103, 62, .34)') {
+  ctx.save()
+  ctx.strokeStyle = color
+  ctx.lineWidth = 2
+  ctx.setLineDash([3, 10])
+  ctx.lineCap = 'round'
+  for (let i = 0; i < rows; i++) {
+    ctx.beginPath()
+    ctx.moveTo(x, y + i * gap)
+    ctx.lineTo(x + w, y + i * gap)
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+function drawPawPrint(ctx, x, y, scale = 1, color = '#9ec8c9') {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.scale(scale, scale)
+  ctx.fillStyle = color
+  ctx.beginPath()
+  ctx.ellipse(0, 5, 8, 7, 0, 0, Math.PI * 2)
+  ctx.fill()
+  for (const [px, py] of [[-10, -3], [-4, -9], [4, -9], [10, -3]]) {
+    ctx.beginPath()
+    ctx.ellipse(px, py, 3.4, 4.2, 0, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.restore()
+}
+
+function drawCameraGlyph(ctx, cx, cy, size = 54, color = '#8fb9c3') {
+  ctx.save()
+  ctx.strokeStyle = color
+  ctx.lineWidth = 5
+  ctx.lineJoin = 'round'
+  drawRoundedRect(ctx, cx - size * 0.52, cy - size * 0.32, size * 1.04, size * 0.72, 8)
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.moveTo(cx - size * 0.28, cy - size * 0.32)
+  ctx.lineTo(cx - size * 0.18, cy - size * 0.48)
+  ctx.lineTo(cx + size * 0.18, cy - size * 0.48)
+  ctx.lineTo(cx + size * 0.28, cy - size * 0.32)
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.arc(cx, cy + 0.04 * size, size * 0.18, 0, Math.PI * 2)
+  ctx.stroke()
+  ctx.restore()
+}
+
+function drawScrapPhoto(ctx, img, x, y, w, h, rotate, options = {}) {
+  const frame = options.frame || '#fffef9'
+  const tint = options.tint || '#cfe1e5'
+  const label = cleanText(options.label, 20)
+  const pad = options.pad || 20
+  const captionH = options.captionH || 58
+  ctx.save()
+  ctx.translate(x + w / 2, y + h / 2)
+  ctx.rotate(rotate || 0)
+  ctx.shadowColor = 'rgba(58, 43, 25, .22)'
+  ctx.shadowBlur = 22
+  ctx.shadowOffsetY = 10
+  drawRoundedRect(ctx, -w / 2, -h / 2, w, h, 16)
+  ctx.fillStyle = frame
+  ctx.fill()
+  ctx.shadowColor = 'transparent'
+  const iw = w - pad * 2
+  const ih = h - captionH - pad * 1.25
+  drawRoundedRect(ctx, -w / 2 + pad, -h / 2 + pad, iw, ih, 8)
+  ctx.fillStyle = tint
+  ctx.fill()
+  if (img) {
+    ctx.save()
+    drawRoundedRect(ctx, -w / 2 + pad, -h / 2 + pad, iw, ih, 8)
+    ctx.clip()
+    drawCover(ctx, img, -w / 2 + pad, -h / 2 + pad, iw, ih)
+    ctx.restore()
+  } else {
+    drawCameraGlyph(ctx, 0, -h / 2 + pad + ih / 2, Math.min(iw, ih) * 0.32, '#8fb9c3')
+  }
+  weeklyFont(ctx, 700, options.labelSize || 22)
+  ctx.fillStyle = options.labelColor || INK
+  ctx.textAlign = 'left'
+  ctx.fillText(label, -w / 2 + pad + 2, h / 2 - 20)
+  if (options.paws) {
+    for (let i = 0; i < 3; i++) drawPawPrint(ctx, w / 2 - 82 + i * 25, h / 2 - 29, 0.72, options.pawColor || '#aacfd2')
+  }
+  ctx.restore()
+}
+
+function drawMiniDiscovery(ctx, img, item, x, y, w, h, palette = {}) {
+  const bg = palette.bg || '#fffdf7'
+  const border = palette.border || 'rgba(58, 43, 25, .16)'
+  const accent = palette.accent || ZHIHU_BLUE
+  ctx.save()
+  ctx.shadowColor = 'rgba(36, 45, 62, .14)'
+  ctx.shadowBlur = 14
+  ctx.shadowOffsetY = 5
+  drawRoundedRect(ctx, x, y, w, h, 14)
+  ctx.fillStyle = bg
+  ctx.fill()
+  ctx.shadowColor = 'transparent'
+  ctx.strokeStyle = border
+  ctx.lineWidth = 2
+  ctx.stroke()
+  const horizontal = w > h * 1.35
+  const imgW = horizontal ? Math.min(h - 20, Math.round(w * 0.40)) : w - 20
+  const imgH = horizontal ? h - 20 : Math.max(48, h - 48)
+  const ix = x + 10
+  const iy = y + 10
+  ctx.save()
+  drawRoundedRect(ctx, ix, iy, imgW, imgH, 9)
+  ctx.clip()
+  if (img) drawCover(ctx, img, ix, iy, imgW, imgH)
+  else {
+    ctx.fillStyle = palette.photoBg || '#eaf0f6'
+    ctx.fillRect(ix, iy, imgW, imgH)
+    drawCameraGlyph(ctx, ix + imgW / 2, iy + imgH / 2, Math.min(imgW, imgH) * 0.36, accent)
+  }
+  ctx.restore()
+  const tx = horizontal ? ix + imgW + 12 : x + 12
+  const ty = horizontal ? y + 36 : y + h - 25
+  const maxW = horizontal ? Math.max(50, w - imgW - 14) : w - 24
+  weeklyFont(ctx, 700, horizontal ? 14 : 15)
+  ctx.fillStyle = palette.text || INK
+  ctx.textAlign = 'left'
+  const line = wrapLines(ctx, item?.label || '新发现', maxW, horizontal ? 2 : 1)[0] || ''
+  ctx.fillText(line, tx, ty)
+  if (horizontal) {
+    weeklyFont(ctx, 500, 13)
+    ctx.fillStyle = accent
+    const author = item?.author ? `@${cleanText(item.author, 14)}` : (item?.scene || '本周发现')
+    ctx.fillText(cleanText(author, 20), tx, ty + 28)
+  }
+  ctx.restore()
+}
+
+function drawMascotSticker(ctx, img, cx, cy, w, h, options = {}) {
+  const backing = options.backing || '#fffaf0'
+  const border = options.border || 'rgba(79, 55, 28, .14)'
+  const tape = options.tape || '#9ec7d8'
+  ctx.save()
+  ctx.translate(cx, cy)
+  ctx.rotate(options.rotate || -0.035)
+  ctx.shadowColor = 'rgba(49, 40, 27, .24)'
+  ctx.shadowBlur = 24
+  ctx.shadowOffsetY = 10
+  drawRoundedRect(ctx, -w / 2 - 16, -h / 2 - 16, w + 32, h + 32, 42)
+  ctx.fillStyle = backing
+  ctx.fill()
+  ctx.shadowColor = 'transparent'
+  ctx.strokeStyle = border
+  ctx.lineWidth = 3
+  ctx.stroke()
+  if (img) {
+    ctx.drawImage(img, -w / 2, -h / 2, w, h)
+  } else {
+    ctx.fillStyle = '#fff'
+    ctx.beginPath()
+    ctx.ellipse(0, 22, w * 0.32, h * 0.33, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = '#222'
+    ctx.beginPath()
+    ctx.ellipse(0, -8, w * 0.16, h * 0.1, 0, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  if (tape) {
+    drawTape(ctx, -46, -h / 2 - 27, 92, 26, 0.04, tape, 0.86)
+  }
+  ctx.restore()
+}
+
+function drawStatChip(ctx, x, y, w, h, label, value, colors = {}) {
+  drawRoundedRect(ctx, x, y, w, h, h / 2)
+  ctx.fillStyle = colors.bg || '#fff'
+  ctx.fill()
+  ctx.strokeStyle = colors.border || 'rgba(47, 91, 150, .22)'
+  ctx.lineWidth = 2
+  ctx.stroke()
+  weeklyFont(ctx, 800, 20)
+  ctx.fillStyle = colors.value || ZHIHU_BLUE
+  ctx.textAlign = 'left'
+  ctx.fillText(String(value), x + 18, y + h * 0.58)
+  const vw = ctx.measureText(String(value)).width
+  weeklyFont(ctx, 600, 15)
+  ctx.fillStyle = colors.label || MUTED
+  ctx.fillText(label, x + 28 + vw, y + h * 0.57)
+}
+
+function weeklyPayload(entries = []) {
+  const all = entries.filter(Boolean)
+  const list = all.slice(0, 4)
+  const main = list[0] || {
+    label: '本周的新发现',
+    summary: '这一周还没有留下探索手记，下一次拍到好奇的东西时，这里就会长出新的故事。',
+    questions: [],
+    myNote: '',
+    author: '',
+    title: ''
+  }
+  const authors = [...new Set(all.map(e => cleanText(e.author, 30)).filter(Boolean))]
+  const questions = all.flatMap(e => Array.isArray(e.questions) ? e.questions : [])
+    .map(q => cleanText(q, 70)).filter(Boolean)
+  return {
+    all,
+    list,
+    main,
+    rest: list.slice(1),
+    authors,
+    questions,
+    total: all.length,
+    authorCount: authors.length,
+    questionCount: questions.length
+  }
 }
 
 export async function renderJournalCardCanvas(entry) {
@@ -481,111 +749,278 @@ export async function renderJournalCardCanvas(entry) {
   return canvas.toDataURL('image/png')
 }
 
-export async function renderWeeklyJournalCanvas(entries = []) {
+function drawWeeklyScrapbook(ctx, data, imgs, mascot) {
+  const { main, rest, total, authorCount, questionCount, authors, questions } = data
+  ctx.fillStyle = '#eadbc1'
+  ctx.fillRect(0, 0, WEEKLY_W, WEEKLY_H)
+  // 纸张边缘的花色垫纸
+  ctx.fillStyle = '#f1cbd2'
+  drawRoundedRect(ctx, 18, -26, 148, 176, 22); ctx.fill()
+  ctx.fillStyle = '#c9e4d1'
+  drawRoundedRect(ctx, 748, -20, 170, 150, 24); ctx.fill()
+  ctx.fillStyle = '#b9d9ef'
+  drawRoundedRect(ctx, -18, 610, 94, 250, 22); ctx.fill()
+  ctx.fillStyle = '#dfbfd2'
+  drawRoundedRect(ctx, 842, 760, 84, 180, 20); ctx.fill()
+
+  ctx.save()
+  ctx.shadowColor = 'rgba(72, 49, 24, .22)'
+  ctx.shadowBlur = 28
+  ctx.shadowOffsetY = 12
+  drawRoundedRect(ctx, 24, 24, 852, 1152, 30)
+  ctx.fillStyle = '#fbf2dd'
+  ctx.fill()
+  ctx.restore()
+  ctx.strokeStyle = '#6e462a'
+  ctx.lineWidth = 5
+  drawRoundedRect(ctx, 24, 24, 852, 1152, 30)
+  ctx.stroke()
+  drawPaperGrain(ctx, WEEKLY_W, WEEKLY_H, 'rgba(111, 80, 45, .075)', 1700, 23)
+
+  drawScrapPhoto(ctx, imgs[0], 62, 76, 354, 392, -0.035, {
+    label: cleanText(main.label, 16),
+    tint: '#d3e5e4',
+    paws: true,
+    labelSize: 25
+  })
+  drawTape(ctx, 92, 62, 108, 26, -0.1, '#b8d6e4', 0.9)
+  ctx.save()
+  ctx.strokeStyle = '#a7815a'; ctx.lineWidth = 5; ctx.lineCap = 'round'
+  ctx.beginPath(); ctx.ellipse(76, 110, 20, 42, -0.2, 0.5, Math.PI * 1.72); ctx.stroke()
+  ctx.beginPath(); ctx.ellipse(76, 110, 11, 32, -0.2, 0.5, Math.PI * 1.72); ctx.stroke()
+  ctx.restore()
+
+  drawRoundedRect(ctx, 452, 86, 384, 188, 30)
+  ctx.fillStyle = '#f4e5c4'; ctx.fill()
+  weeklyFont(ctx, 800, 22); ctx.fillStyle = '#8d6d40'; ctx.textAlign = 'left'
+  ctx.fillText('本次分享的事物 / 知识', 480, 128)
+  weeklyFont(ctx, 800, 34); ctx.fillStyle = '#3e3428'
+  ctx.fillText(wrapLines(ctx, cleanText(main.label, 18), 324, 1)[0] || '', 480, 177)
+  weeklyFont(ctx, 600, 18); ctx.fillStyle = ZHIHU_BLUE
+  ctx.fillText(main.author ? `感谢知乎答主 @${cleanText(main.author, 16)}` : (main.scene || '本周的一次真实发现'), 480, 219)
+  weeklyFont(ctx, 500, 16); ctx.fillStyle = '#806f58'
+  ctx.fillText('从身边的实物出发，把好奇一点点讲明白。', 480, 249)
+
+  drawStatChip(ctx, 452, 294, 118, 40, '个发现', total, { bg: '#fffaf0', border: 'rgba(120, 90, 48, .22)', value: '#8a5c19', label: '#735f43' })
+  drawStatChip(ctx, 580, 294, 118, 40, '位答主', authorCount, { bg: '#fffaf0', border: 'rgba(120, 90, 48, .22)', value: ZHIHU_BLUE, label: '#735f43' })
+  drawStatChip(ctx, 708, 294, 128, 40, '个好问题', questionCount, { bg: '#fffaf0', border: 'rgba(120, 90, 48, .22)', value: '#3f8b61', label: '#735f43' })
+
+  weeklyFont(ctx, 800, 18); ctx.fillStyle = '#7f603a'; ctx.textAlign = 'left'
+  ctx.fillText('这周还点亮了', 456, 378)
+  for (let i = 0; i < 3; i++) {
+    const item = rest[i]
+    const x = 454 + i * 128
+    if (item) drawMiniDiscovery(ctx, imgs[i + 1], item, x, 394, 114, 132, { bg: '#fffaf0', border: 'rgba(120, 90, 48, .18)', accent: '#8a6534' })
+    else {
+      ctx.save(); ctx.setLineDash([6, 8]); ctx.strokeStyle = 'rgba(123, 93, 54, .25)'; ctx.lineWidth = 2
+      drawRoundedRect(ctx, x, 394, 114, 132, 14); ctx.stroke(); ctx.restore()
+      drawPawPrint(ctx, x + 57, 452, 0.9, 'rgba(141, 111, 70, .32)')
+    }
+  }
+
+  drawRoundedRect(ctx, 64, 544, 772, 362, 34)
+  ctx.fillStyle = '#f4e4c2'; ctx.fill()
+  weeklyFont(ctx, 800, 25); ctx.fillStyle = '#8d6c3f';
+  ctx.fillText('我的解说', 104, 590)
+  drawDashedLines(ctx, 102, 640, 696, 6, 44)
+  weeklyFont(ctx, 500, 22); ctx.fillStyle = '#463a2d'; ctx.textAlign = 'left'
+  const body = cleanText(main.summary || '在现实里看见它，再用知乎找到认真写过它的人。', 170)
+  wrapLines(ctx, body, 650, 3).forEach((line, i) => ctx.fillText(line, 104, 676 + i * 43))
+  if (main.myNote) {
+    weeklyFont(ctx, 700, 20); ctx.fillStyle = '#8a5311'
+    ctx.fillText(`我的发现：${cleanText(main.myNote, 38)}`, 104, 824)
+  } else if ((main.questions || [])[0]) {
+    weeklyFont(ctx, 700, 20); ctx.fillStyle = ZHIHU_BLUE
+    ctx.fillText(`我还在想：${cleanText(main.questions[0], 38)}`, 104, 824)
+  }
+  weeklyFont(ctx, 500, 17); ctx.fillStyle = '#806d55'
+  ctx.fillText(cleanText(main.title || '答主把眼前的小细节讲成了一段可以记住的知识。', 46), 104, 872)
+
+  drawRoundedRect(ctx, 70, 936, 550, 178, 26)
+  ctx.fillStyle = 'rgba(255, 252, 244, .88)'; ctx.fill()
+  ctx.strokeStyle = 'rgba(120, 90, 48, .22)'; ctx.lineWidth = 2; ctx.stroke()
+  weeklyFont(ctx, 800, 21); ctx.fillStyle = ZHIHU_BLUE
+  ctx.fillText('本周带我认识世界的知乎答主', 98, 978)
+  weeklyFont(ctx, 600, 18); ctx.fillStyle = '#463b2f'
+  const authorLine = authors.length ? authors.slice(0, 6).map(a => '@' + a).join('  ') : '下一次探索，就能在这里认识第一位答主'
+  wrapLines(ctx, authorLine, 492, 2).forEach((line, i) => ctx.fillText(line, 98, 1016 + i * 28))
+  weeklyFont(ctx, 600, 17); ctx.fillStyle = '#7c6b52'
+  const qLine = questions.length ? `孩子的好问题：${questions.slice(0, 2).join(' / ')}` : '孩子的好问题，会继续从每一次指一指里长出来。'
+  ctx.fillText(wrapLines(ctx, qLine, 482, 1)[0] || '', 98, 1081)
+  weeklyFont(ctx, 700, 15); ctx.fillStyle = CINNABAR
+  ctx.fillText('#指间万象  #知乎探索手记', 98, 1118)
+
+  // 右上与左下的小装饰
+  ctx.fillStyle = '#d8ab58'
+  for (const [sx, sy, r] of [[794, 466, 11], [832, 492, 7], [428, 790, 8]]) {
+    ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.fill()
+  }
+  ctx.fillStyle = '#8bb16f'
+  for (const [lx, ly, rot] of [[806, 86, .35], [842, 112, -.3], [790, 124, .8]]) {
+    ctx.save(); ctx.translate(lx, ly); ctx.rotate(rot); ctx.beginPath(); ctx.ellipse(0, 0, 32, 13, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore()
+  }
+  drawMascotSticker(ctx, mascot, 768, 1008, 190, 285, { rotate: -0.035, backing: '#fff8e7', border: 'rgba(120, 87, 46, .2)', tape: '#94c0d5' })
+}
+
+function drawWeeklyBlue(ctx, data, imgs, mascot) {
+  const { main, rest, total, authorCount, questionCount, authors, questions } = data
+  const bg = ctx.createLinearGradient(0, 0, WEEKLY_W, WEEKLY_H)
+  bg.addColorStop(0, '#e7f1fd'); bg.addColorStop(1, '#f8fbff')
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, WEEKLY_W, WEEKLY_H)
+  ctx.fillStyle = 'rgba(255,255,255,.55)'
+  for (let y = 28; y < WEEKLY_H; y += 34) for (let x = 24; x < WEEKLY_W; x += 34) {
+    ctx.beginPath(); ctx.arc(x, y, 2, 0, Math.PI * 2); ctx.fill()
+  }
+  ctx.save(); ctx.shadowColor = 'rgba(43, 75, 122, .16)'; ctx.shadowBlur = 28; ctx.shadowOffsetY = 12
+  drawRoundedRect(ctx, 26, 28, 848, 1144, 34); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore()
+  ctx.strokeStyle = '#d6e3f3'; ctx.lineWidth = 3; drawRoundedRect(ctx, 26, 28, 848, 1144, 34); ctx.stroke()
+
+  const hero = ctx.createLinearGradient(48, 52, 852, 164)
+  hero.addColorStop(0, '#1772f6'); hero.addColorStop(.55, '#0f5fd6'); hero.addColorStop(1, '#0b4bb0')
+  drawRoundedRect(ctx, 48, 52, 804, 112, 26); ctx.fillStyle = hero; ctx.fill()
+  weeklyFont(ctx, 800, 34); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'
+  ctx.fillText('我的知乎探索周报', 84, 103)
+  weeklyFont(ctx, 600, 17); ctx.fillStyle = 'rgba(255,255,255,.86)'
+  ctx.fillText(`本周 ${total} 个发现 · ${authorCount} 位知乎答主 · ${questionCount} 个好问题`, 84, 137)
+  ctx.fillStyle = '#ffd34d'; ctx.beginPath(); ctx.arc(790, 108, 29, 0, Math.PI * 2); ctx.fill()
+  weeklyFont(ctx, 900, 22); ctx.fillStyle = '#6d4900'; ctx.textAlign = 'center'; ctx.fillText('★', 790, 116)
+  ctx.textAlign = 'left'
+
+  drawScrapPhoto(ctx, imgs[0], 66, 196, 346, 362, -0.025, { frame: '#fff', tint: '#dcecff', label: cleanText(main.label, 16), labelColor: '#234873', labelSize: 25 })
+  drawTape(ctx, 202, 180, 92, 26, -0.04, '#7eb2e8', 0.86)
+  drawRoundedRect(ctx, 44, 192, 120, 40, 20); ctx.fillStyle = '#fff0b7'; ctx.fill()
+  weeklyFont(ctx, 800, 17); ctx.fillStyle = '#865800'; ctx.fillText('本周主发现', 64, 219)
+
+  weeklyFont(ctx, 800, 36); ctx.fillStyle = '#243f65'; ctx.textAlign = 'left'
+  ctx.fillText(wrapLines(ctx, cleanText(main.label, 18), 350, 1)[0] || '', 452, 226)
+  weeklyFont(ctx, 600, 18); ctx.fillStyle = ZHIHU_BLUE
+  ctx.fillText(main.author ? `知乎答主 @${cleanText(main.author, 16)}` : (main.scene || '来自眼前的一次真实探索'), 452, 260)
+  drawRoundedRect(ctx, 448, 284, 376, 206, 24); ctx.fillStyle = '#edf5ff'; ctx.fill()
+  ctx.strokeStyle = '#c6daf1'; ctx.lineWidth = 2; ctx.stroke()
+  drawDashedLines(ctx, 472, 330, 328, 4, 42, 'rgba(63, 106, 168, .22)')
+  weeklyFont(ctx, 500, 21); ctx.fillStyle = '#334a68'
+  wrapLines(ctx, cleanText(main.summary, 122), 326, 3).forEach((line, i) => ctx.fillText(line, 472, 342 + i * 41))
+  weeklyFont(ctx, 700, 17); ctx.fillStyle = '#0f5fd6'
+  ctx.fillText(main.myNote ? `我的发现：${cleanText(main.myNote, 30)}` : cleanText((main.questions || [])[0] ? `我还在想：${main.questions[0]}` : main.title || '把身边的小细节，讲成自己的发现。', 36), 452, 544)
+
+  weeklyFont(ctx, 800, 20); ctx.fillStyle = '#0f5fd6'; ctx.fillText('本周还发现了', 70, 594)
+  for (let i = 0; i < 3; i++) {
+    const x = 66 + i * 260
+    const item = rest[i]
+    if (item) drawMiniDiscovery(ctx, imgs[i + 1], item, x, 614, 244, 124, { bg: '#f8fbff', border: '#cfdef0', accent: ZHIHU_BLUE })
+    else {
+      ctx.save(); ctx.setLineDash([7, 8]); ctx.strokeStyle = '#cbdbea'; ctx.lineWidth = 2
+      drawRoundedRect(ctx, x, 614, 244, 124, 16); ctx.stroke(); ctx.restore()
+      weeklyFont(ctx, 600, 17); ctx.fillStyle = '#93a5ba'; ctx.textAlign = 'center'
+      ctx.fillText('留给下一次好奇发现', x + 122, 683); ctx.textAlign = 'left'
+    }
+  }
+
+  drawRoundedRect(ctx, 66, 766, 768, 286, 28); ctx.fillStyle = '#f2f7fe'; ctx.fill()
+  ctx.strokeStyle = '#c9daed'; ctx.lineWidth = 2; ctx.stroke()
+  weeklyFont(ctx, 800, 23); ctx.fillStyle = '#0f5fd6'; ctx.fillText('本周探索手账', 98, 810)
+  drawDashedLines(ctx, 98, 856, 470, 4, 42, 'rgba(63, 106, 168, .22)')
+  weeklyFont(ctx, 600, 21); ctx.fillStyle = '#344b68'
+  const blueLine = cleanText(main.myNote || main.summary || '在探索里看见世界，在知乎里找到认真回答的人。', 86)
+  wrapLines(ctx, blueLine, 474, 4).forEach((line, i) => ctx.fillText(line, 100, 870 + i * 40))
+  weeklyFont(ctx, 800, 18); ctx.fillStyle = '#2f5b96'
+  ctx.fillText('知乎答主', 98, 1050)
+  weeklyFont(ctx, 600, 17); ctx.fillStyle = '#4c6687'
+  const authorLine = authors.length ? authors.slice(0, 5).map(a => '@' + a).join('  ') : '等待下一次发现，认识第一位答主'
+  ctx.fillText(cleanText(authorLine, 44), 190, 1050)
+  weeklyFont(ctx, 600, 16); ctx.fillStyle = '#66809f'
+  const qLine = questions.length ? `孩子的好问题：${questions.slice(0, 2).join(' / ')}` : '孩子的好问题，正在路上。'
+  wrapLines(ctx, qLine, 500, 2).forEach((line, i) => ctx.fillText(line, 98, 1084 + i * 25))
+  weeklyFont(ctx, 800, 15); ctx.fillStyle = '#0f5fd6'
+  ctx.fillText('#指间万象  #知乎探索手记', 98, 1150)
+  drawMascotSticker(ctx, mascot, 772, 1026, 174, 260, { rotate: 0.025, backing: '#fff', border: '#bfd4ed', tape: '#6fa3de' })
+}
+
+function drawWeeklyAdventure(ctx, data, imgs, mascot) {
+  const { main, rest, total, authorCount, questionCount, authors, questions } = data
+  ctx.fillStyle = '#f1e1bc'; ctx.fillRect(0, 0, WEEKLY_W, WEEKLY_H)
+  drawPaperGrain(ctx, WEEKLY_W, WEEKLY_H, 'rgba(108, 75, 38, .085)', 1900, 41)
+  ctx.strokeStyle = 'rgba(107, 79, 45, .11)'; ctx.lineWidth = 1.5
+  for (let x = 0; x <= WEEKLY_W; x += 90) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, WEEKLY_H); ctx.stroke() }
+  for (let y = 0; y <= WEEKLY_H; y += 90) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(WEEKLY_W, y); ctx.stroke() }
+  ctx.strokeStyle = '#7a502f'; ctx.lineWidth = 5; drawRoundedRect(ctx, 24, 24, 852, 1152, 28); ctx.stroke()
+  ctx.strokeStyle = 'rgba(122, 80, 47, .26)'; ctx.lineWidth = 2; ctx.setLineDash([11, 8]); drawRoundedRect(ctx, 38, 38, 824, 1124, 22); ctx.stroke(); ctx.setLineDash([])
+
+  drawRoundedRect(ctx, 146, 54, 608, 74, 24); ctx.fillStyle = '#0f5fd6'; ctx.fill()
+  ctx.strokeStyle = '#0b4bb0'; ctx.lineWidth = 5; ctx.stroke()
+  weeklyFont(ctx, 800, 32); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'
+  ctx.fillText('本周寻宝手账', WEEKLY_W / 2, 103); ctx.textAlign = 'left'
+  drawTape(ctx, 382, 44, 136, 24, 0.02, '#f3c54f', 0.9)
+
+  drawScrapPhoto(ctx, imgs[0], 58, 150, 334, 352, 0.025, { frame: '#fff8e7', tint: '#e9d3a8', label: cleanText(main.label, 16), labelColor: '#523b26', labelSize: 25 })
+  drawTape(ctx, 162, 134, 108, 27, -0.06, '#f1c84b', 0.88)
+  drawStatChip(ctx, 438, 154, 132, 42, '个发现', total, { bg: '#fff7e2', border: '#d1a346', value: '#805206', label: '#705b3d' })
+  drawStatChip(ctx, 580, 154, 132, 42, '位答主', authorCount, { bg: '#fff7e2', border: '#d1a346', value: '#0f5fd6', label: '#705b3d' })
+  drawStatChip(ctx, 722, 154, 126, 42, '个问题', questionCount, { bg: '#fff7e2', border: '#d1a346', value: '#397e54', label: '#705b3d' })
+  weeklyFont(ctx, 800, 34); ctx.fillStyle = '#3f3226'
+  ctx.fillText(wrapLines(ctx, cleanText(main.label, 18), 366, 1)[0] || '', 438, 240)
+  weeklyFont(ctx, 600, 18); ctx.fillStyle = ZHIHU_BLUE
+  ctx.fillText(main.author ? `寻到的知乎答主 @${cleanText(main.author, 16)}` : (main.scene || '从真实世界挖出的宝藏'), 438, 274)
+  weeklyFont(ctx, 500, 20); ctx.fillStyle = '#574836'
+  wrapLines(ctx, cleanText(main.summary, 100), 372, 3).forEach((line, i) => ctx.fillText(line, 438, 316 + i * 31))
+
+  // 虚线路线把主照片、其余发现与终点串联起来
+  ctx.save(); ctx.strokeStyle = '#c98d25'; ctx.lineWidth = 4; ctx.setLineDash([8, 10]); ctx.lineCap = 'round'
+  ctx.beginPath(); ctx.moveTo(398, 444); ctx.bezierCurveTo(480, 420, 540, 438, 610, 428); ctx.bezierCurveTo(700, 414, 760, 450, 824, 500); ctx.stroke(); ctx.restore()
+  weeklyFont(ctx, 800, 19); ctx.fillStyle = '#7e5420'; ctx.fillText('这一路还找到了', 438, 408)
+  for (let i = 0; i < 3; i++) {
+    const pos = [[438, 440], [590, 454], [512, 548]][i]
+    const item = rest[i]
+    if (item) drawMiniDiscovery(ctx, imgs[i + 1], item, pos[0], pos[1], 150, 94, { bg: '#fff8e5', border: 'rgba(132, 92, 37, .25)', accent: '#8a5c17' })
+    else {
+      ctx.save(); ctx.setLineDash([5, 7]); ctx.strokeStyle = 'rgba(131, 93, 39, .28)'; ctx.lineWidth = 2
+      drawRoundedRect(ctx, pos[0], pos[1], 150, 94, 15); ctx.stroke(); ctx.restore()
+      drawPawPrint(ctx, pos[0] + 75, pos[1] + 48, 0.8, 'rgba(131, 93, 39, .32)')
+    }
+  }
+  // 终点宝箱与统计奖章
+  ctx.save(); ctx.translate(824, 500); ctx.fillStyle = '#c9860f'; drawRoundedRect(ctx, -42, -24, 84, 62, 14); ctx.fill()
+  ctx.fillStyle = '#ffd647'; drawRoundedRect(ctx, -42, -24, 84, 28, 12); ctx.fill(); ctx.fillStyle = '#fff0a4'; drawRoundedRect(ctx, -10, -4, 20, 20, 5); ctx.fill(); ctx.restore()
+
+  drawRoundedRect(ctx, 64, 654, 772, 286, 30); ctx.fillStyle = '#fff5d8'; ctx.fill()
+  ctx.strokeStyle = 'rgba(124, 86, 36, .24)'; ctx.lineWidth = 2; ctx.stroke()
+  weeklyFont(ctx, 800, 24); ctx.fillStyle = '#7d5520'; ctx.fillText('探索解说', 100, 700)
+  drawDashedLines(ctx, 100, 744, 492, 4, 42, 'rgba(126, 87, 36, .3)')
+  weeklyFont(ctx, 600, 21); ctx.fillStyle = '#473829'
+  const text = cleanText(main.myNote || main.summary || '每一次出门，都可能发现地图上没有写下来的小知识。', 90)
+  wrapLines(ctx, text, 492, 4).forEach((line, i) => ctx.fillText(line, 102, 758 + i * 40))
+  weeklyFont(ctx, 700, 18); ctx.fillStyle = ZHIHU_BLUE
+  const q = questions.length ? `孩子的新问题：${questions[0]}` : (main.title ? `知乎原文：${main.title}` : '下一站，继续跟着好奇出发。')
+  ctx.fillText(cleanText(q, 30), 102, 906)
+
+  drawRoundedRect(ctx, 70, 968, 556, 170, 24); ctx.fillStyle = 'rgba(255, 248, 226, .92)'; ctx.fill()
+  ctx.strokeStyle = 'rgba(124, 86, 36, .22)'; ctx.lineWidth = 2; ctx.stroke()
+  weeklyFont(ctx, 800, 20); ctx.fillStyle = '#7d5520'; ctx.fillText('本周同行答主', 96, 1008)
+  weeklyFont(ctx, 600, 18); ctx.fillStyle = '#4d4032'
+  const authorLine = authors.length ? authors.slice(0, 6).map(a => '@' + a).join('  ') : '下一站会遇到第一位知乎答主'
+  wrapLines(ctx, authorLine, 494, 2).forEach((line, i) => ctx.fillText(line, 96, 1044 + i * 27))
+  weeklyFont(ctx, 600, 17); ctx.fillStyle = '#74634d'
+  const adventureQuestion = questions.length ? `好问题：${questions.slice(0, 2).join(' / ')}` : '好问题会从下一处宝藏继续冒出来。'
+  ctx.fillText(wrapLines(ctx, adventureQuestion, 500, 1)[0] || '', 96, 1110)
+  weeklyFont(ctx, 800, 15); ctx.fillStyle = '#0f5fd6'; ctx.fillText('#指间万象  #知乎探索手记', 96, 1142)
+  drawMascotSticker(ctx, mascot, 766, 1018, 182, 273, { rotate: -0.02, backing: '#fff7dc', border: '#d7aa4e', tape: '#e7b936' })
+}
+
+export async function renderWeeklyJournalCanvas(entries = [], { template = 'scrapbook' } = {}) {
   if (typeof document === 'undefined') return ''
-  const list = entries.slice(0, 4)
-  const W = 750, H = 1080
+  const data = weeklyPayload(entries)
   const canvas = document.createElement('canvas')
-  canvas.width = W
-  canvas.height = H
+  canvas.width = WEEKLY_W
+  canvas.height = WEEKLY_H
   const ctx = canvas.getContext('2d')
   if (!ctx) return ''
-
-  ctx.fillStyle = PAPER
-  ctx.fillRect(0, 0, W, H)
-  ctx.strokeStyle = 'rgba(38, 33, 27, 0.18)'
-  ctx.lineWidth = 2
-  drawRoundedRect(ctx, 26, 26, W - 52, H - 52, 24)
-  ctx.stroke()
-
-  // 标题区
-  drawRoundedRect(ctx, 56, 56, 36, 36, 9)
-  ctx.fillStyle = ZHIHU_BLUE
-  ctx.fill()
-  ctx.fillStyle = '#fff'
-  ctx.font = '700 20px sans-serif'
-  ctx.fillText('知', 64, 81)
-  ctx.fillStyle = INK
-  ctx.font = '700 30px sans-serif'
-  ctx.fillText('我的知乎探索手记周报', 106, 84)
-  ctx.fillStyle = MUTED
-  ctx.font = '500 18px sans-serif'
-  ctx.fillText(`共收录 ${entries.length} 篇探索手记 · 记录孩子亲眼验证世界的每一刻`, 58, 122)
-
-  // 2x2 拍立得网格
-  const imgs = await Promise.all(list.map(e => loadLocalImg(e.photo || e.thumb)))
-  for (let i = 0; i < 4; i++) {
-    const col = i % 2
-    const row = Math.floor(i / 2)
-    const x = 56 + col * 330
-    const y = 152 + row * 288
-    const item = list[i]
-    drawRoundedRect(ctx, x, y, 308, 266, 14)
-    ctx.fillStyle = CARD_BG
-    ctx.fill()
-    ctx.strokeStyle = item ? 'rgba(38, 33, 27, 0.14)' : 'rgba(38, 33, 27, 0.08)'
-    ctx.lineWidth = 1.5
-    ctx.stroke()
-    if (!item) {
-      ctx.fillStyle = '#b4a895'
-      ctx.font = '600 18px sans-serif'
-      ctx.textAlign = 'center'
-      ctx.fillText('留给下一次好奇发现', x + 154, y + 140)
-      ctx.textAlign = 'left'
-      continue
-    }
-    const img = imgs[i]
-    if (img) {
-      ctx.save()
-      drawRoundedRect(ctx, x + 14, y + 14, 280, 174, 10)
-      ctx.clip()
-      drawCover(ctx, img, x + 14, y + 14, 280, 174)
-      ctx.restore()
-    } else {
-      drawRoundedRect(ctx, x + 14, y + 14, 280, 174, 10)
-      ctx.fillStyle = '#f2ead8'
-      ctx.fill()
-      ctx.fillStyle = MUTED
-      ctx.font = '700 30px sans-serif'
-      ctx.textAlign = 'center'
-      ctx.fillText(item.label, x + 154, y + 112)
-      ctx.textAlign = 'left'
-    }
-    ctx.fillStyle = INK
-    ctx.font = '700 21px sans-serif'
-    ctx.fillText(item.label, x + 18, y + 218)
-    ctx.fillStyle = ZHIHU_BLUE
-    ctx.font = '500 15px sans-serif'
-    ctx.fillText(item.author ? `答主 @${item.author}` : '探索发现', x + 18, y + 244)
-  }
-
-  // 致谢真实知乎启蒙答主区
-  const authors = [...new Set(entries.map(e => e.author).filter(Boolean))]
-  const boxY = 746
-  drawRoundedRect(ctx, 56, boxY, W - 112, 136, 16)
-  ctx.fillStyle = '#eef4fc'
-  ctx.fill()
-  ctx.strokeStyle = 'rgba(47, 91, 150, 0.24)'
-  ctx.stroke()
-  ctx.fillStyle = ZHIHU_BLUE
-  ctx.font = '700 20px sans-serif'
-  ctx.fillText('致谢带我认识世界的知乎答主', 78, boxY + 38)
-  ctx.fillStyle = INK
-  ctx.font = '500 19px sans-serif'
-  const authorLine = authors.length
-    ? authors.slice(0, 8).map(a => '@' + a).join('  ')
-    : '下一次拍下好奇实物，就能在这里点亮你的第一位知乎启蒙答主！'
-  wrapLines(ctx, authorLine, W - 156, 3).forEach((l, i) => ctx.fillText(l, 78, boxY + 72 + i * 28))
-
-  // 孩子好问题摘录
-  const qs = entries.flatMap(e => e.questions || []).slice(0, 2)
-  ctx.fillStyle = MUTED
-  ctx.font = '600 18px sans-serif'
-  if (qs.length) {
-    ctx.fillText(`孩子问过的好问题：${qs.join(' / ')}`.slice(0, 38), 58, 932)
-  }
-  ctx.fillStyle = CINNABAR
-  ctx.font = '700 18px sans-serif'
-  ctx.fillText('#指间万象  #知乎探索手记', 58, H - 54)
+  const [imgs, mascot] = await Promise.all([
+    Promise.all(data.list.map(e => loadLocalImg(e.photo || e.thumb))),
+    loadCanvasImg(KANSHAN_STICKER_SRC, { trustedAsset: true })
+  ])
+  const draw = template === 'blue'
+    ? drawWeeklyBlue
+    : template === 'adventure' ? drawWeeklyAdventure : drawWeeklyScrapbook
+  draw(ctx, data, imgs, mascot)
   return canvas.toDataURL('image/png')
 }

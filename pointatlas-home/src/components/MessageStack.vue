@@ -3,17 +3,19 @@
 // 栈顶是新消息，后进来的压在上面；超过上限的旧消息从底部掉出去。
 // 探索页自己的看山气泡也收进这里，避免两处各说各话。
 // 「今天有什么 / 找宝藏点」不放这里：它们并进「刘看山」卡下面那条跑马灯一起滚着播（见 mountBarOptions）。
-import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { state, openCards, dismissMessage, toast } from '../store/home.js'
 
 const pos = ref(null)
 const whisper = ref('')
 const whisperOpen = ref(false)
 const settingsOpen = ref(false)
-let timer = 0
 let observer = null
 let moveObserver = null
 let moveRaf = 0
+let contentObserver = null
+let syncRaf = 0
+let stopStateWatch = null
 let barOptions = null
 
 // P0 修复：3D 画布（168×168）可见时按画布换算头部右上角，避免锚在 92×92 的 .pip 腰部
@@ -69,6 +71,7 @@ function watchSettings() {
     // 让看山坐下（3D 看山读这个属性）
     const avatar = document.getElementById('avatar')
     if (avatar) avatar.setAttribute('data-sitting', String(settingsOpen.value))
+    scheduleSync()
   }
   apply()
   observer = new MutationObserver(apply)
@@ -86,6 +89,30 @@ function watchMascot() {
     moveRaf = requestAnimationFrame(() => { moveRaf = 0; place() })
   })
   moveObserver.observe(pip, { attributes: true, attributeFilter: ['style'] })
+}
+
+// 探索页先异步挂载 DOM，再不断改气泡文字与状态属性。盯真实 DOM 变化并合批到一帧，
+// 替代原先常驻的 350ms 轮询：静止时不跑布局，变化时也不会漏掉。
+function scheduleSync() {
+  if (syncRaf) return
+  syncRaf = requestAnimationFrame(() => {
+    syncRaf = 0
+    sync()
+  })
+}
+
+function watchContent() {
+  if (contentObserver) return
+  const root = document.querySelector('.home')
+  if (!root) return
+  contentObserver = new MutationObserver(scheduleSync)
+  contentObserver.observe(root, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ['data-state', 'data-busy', 'data-whisper-open']
+  })
 }
 
 // 交互项并进「刘看山」卡下面那条跑马灯：和知乎同款好奇、考考我一起滚着播，
@@ -139,15 +166,23 @@ function sync() {
 onMounted(() => {
   sync()
   watchSettings()
-  timer = setInterval(sync, 350)
+  watchMascot()
+  watchContent()
+  stopStateWatch = watch(
+    () => [state.page, state.homeStage],
+    scheduleSync
+  )
+  scheduleSync()
   window.addEventListener('resize', place)
 })
 
 onBeforeUnmount(() => {
-  clearInterval(timer)
   observer?.disconnect()
   moveObserver?.disconnect()
+  contentObserver?.disconnect()
   cancelAnimationFrame(moveRaf)
+  cancelAnimationFrame(syncRaf)
+  stopStateWatch?.()
   barOptions?.remove()
   barOptions = null
   window.removeEventListener('resize', place)

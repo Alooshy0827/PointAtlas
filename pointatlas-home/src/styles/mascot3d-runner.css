@@ -1,0 +1,162 @@
+/* 刘看山 3D 跑动伙伴（Mascot3DRunner.vue）
+   —— 只用 .m3d-* 命名空间，不碰 .tmd-* / .jnl-* / .onb-*，可与其它并行改动共存。
+
+   结构：
+   .m3d-root   占位块，留在原来的排版位置（父级给什么 class 就吃什么 class，例如 tmd-guide-img）
+   .m3d-layer  传送到 body 的固定层，z-index 压在页面内容（.page = 100）之上、顶栏（115）之下，
+               看山跑动时不会被页面裁掉；弹窗（.overlay）打开时组件会整层隐藏，不会压在弹窗上
+   .m3d-actor  跟着脚底坐标 translate 的小舞台（画布 + 命中区 + 悄悄话） */
+
+.m3d-root {
+  position: relative;
+  display: block;
+  flex: none;
+  pointer-events: none;
+}
+
+/* 父级没给尺寸时的兜底：用 :where() 保持零优先级，任何父级 class（例如 tmd-guide-img）都能覆盖 */
+:where(.m3d-root) { width: 84px; height: 84px; }
+
+/* 没有 WebGL / 3D 加载失败时退回线稿图，占位块照常撑住排版 */
+.m3d-fallback {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.m3d-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 108;
+  overflow: hidden;
+  pointer-events: none;
+  contain: layout style;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.m3d-actor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--m3d-size, 96px);
+  height: var(--m3d-size, 96px);
+  pointer-events: none;
+  will-change: transform;
+  /* 看山脚下的一小片软影：画布是透明底，影子由这里给，跑动时跟着走 */
+  background:
+    radial-gradient(closest-side at 50% 100%, rgba(39, 62, 98, .20), rgba(39, 62, 98, 0) 100%)
+    50% 92% / 62% 16% no-repeat;
+  transition: opacity .2s linear, visibility 0s;
+}
+
+/* 隐藏态用 visibility：既看不见也点不到、键盘 Tab 不会聚焦到看不见的按钮上 */
+.m3d-layer[data-hidden="true"] .m3d-actor {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .2s linear, visibility 0s linear .2s;
+}
+.m3d-layer[data-hidden="true"] .m3d-hit { pointer-events: none; }
+
+.m3d-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* 命中区比画布窄：看山身体只占画布中间一条，别让它路过时挡住下面的按钮 */
+.m3d-hit {
+  position: absolute;
+  left: 24%;
+  right: 24%;
+  top: 6%;
+  bottom: 4%;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 46% 46% 40% 40%;
+  pointer-events: auto;
+  cursor: grab;
+  /* 竖向滑动留给页面滚动（看山路过时不挡滚动）；横向拖动与鼠标拖拽照常生效 */
+  touch-action: pan-y;
+  -webkit-tap-highlight-color: transparent;
+  outline: none;
+}
+
+.m3d-hit:active,
+.m3d-actor[data-mode="drag"] .m3d-hit { cursor: grabbing; touch-action: none; }
+
+.m3d-hit:focus-visible {
+  outline: 3px solid var(--zhihu-blue, #1772f6);
+  outline-offset: 2px;
+}
+
+/* 悄悄话：只在互动时冒一下，pointer-events 关掉，不挡点击 */
+.m3d-whisper {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% - 4px);
+  max-width: 190px;
+  padding: 6px 11px;
+  border-radius: 13px;
+  background: #fff;
+  border: 2px solid #b9cfee;
+  box-shadow: 0 3px 0 #d9e6f6, 0 10px 20px rgba(45, 75, 116, .14);
+  color: #41506a;
+  font: 800 .7rem/1.35 var(--body, system-ui, sans-serif);
+  white-space: nowrap;
+  text-align: center;
+  pointer-events: none;
+  transform: translate(-50%, 4px) scale(.86);
+  transform-origin: 50% 100%;
+  opacity: 0;
+  transition:
+    opacity .18s linear,
+    transform .26s cubic-bezier(.24, .82, .28, 1);
+}
+
+.m3d-whisper::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -8px;
+  width: 11px;
+  height: 11px;
+  margin-left: -5.5px;
+  background: #fff;
+  border-right: 2px solid #b9cfee;
+  border-bottom: 2px solid #b9cfee;
+  transform: rotate(45deg);
+}
+
+.m3d-whisper[data-show="true"] {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+
+/* 靠近屏幕左右边缘时，悄悄话改从内侧出，避免被裁掉 */
+.m3d-actor[data-edge="left"] .m3d-whisper { left: 0; transform: translate(0, 4px) scale(.86); transform-origin: 24% 100%; }
+.m3d-actor[data-edge="left"] .m3d-whisper[data-show="true"] { transform: translate(0, 0) scale(1); }
+.m3d-actor[data-edge="left"] .m3d-whisper::after { left: 24%; }
+.m3d-actor[data-edge="right"] .m3d-whisper { left: auto; right: 0; transform: translate(0, 4px) scale(.86); transform-origin: 76% 100%; }
+.m3d-actor[data-edge="right"] .m3d-whisper[data-show="true"] { transform: translate(0, 0) scale(1); }
+.m3d-actor[data-edge="right"] .m3d-whisper::after { left: 76%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .m3d-whisper,
+  .m3d-actor[data-edge="left"] .m3d-whisper,
+  .m3d-actor[data-edge="right"] .m3d-whisper { transition: opacity .12s linear; transform: translate(0, 0); }
+  .m3d-whisper { transform: translate(-50%, 0); }
+  .m3d-whisper[data-show="true"],
+  .m3d-actor[data-edge="left"] .m3d-whisper[data-show="true"],
+  .m3d-actor[data-edge="right"] .m3d-whisper[data-show="true"] { transform: translate(0, 0); }
+  .m3d-whisper[data-show="true"] { transform: translate(-50%, 0); }
+}

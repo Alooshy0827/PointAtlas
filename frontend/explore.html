@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#e9e7e1">
+  <meta name="theme-color" content="#fff8e5">
   <title>指间万象 · 知乎探索</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/assets/explore.css">
@@ -35,15 +35,45 @@
       </svg>
     </a>
   </div>
-  <button type="button" class="solo-settings" id="btn-settings" data-settings-trigger
-          aria-pressed="false" aria-expanded="false" aria-label="设置" title="设置：声音、手记与养成记忆">
-    <svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true">
-      <path class="ico-body" d="M10.69 4.92L10.68 2.59A9.5 9.5 0 0 1 13.32 2.59L13.31 4.92A7.2 7.2 0 0 1 16.08 6.07L17.72 4.41A9.5 9.5 0 0 1 19.59 6.28L17.93 7.92A7.2 7.2 0 0 1 19.08 10.69L21.41 10.68A9.5 9.5 0 0 1 21.41 13.32L19.08 13.31A7.2 7.2 0 0 1 17.93 16.08L19.59 17.72A9.5 9.5 0 0 1 17.72 19.59L16.08 17.93A7.2 7.2 0 0 1 13.31 19.08L13.32 21.41A9.5 9.5 0 0 1 10.68 21.41L10.69 19.08A7.2 7.2 0 0 1 7.92 17.93L6.28 19.59A9.5 9.5 0 0 1 4.41 17.72L6.07 16.08A7.2 7.2 0 0 1 4.92 13.31L2.59 13.32A9.5 9.5 0 0 1 2.59 10.68L4.92 10.69A7.2 7.2 0 0 1 6.07 7.92L4.41 6.28A9.5 9.5 0 0 1 6.28 4.41L7.92 6.07A7.2 7.2 0 0 1 10.69 4.92Z"/>
-      <circle class="ico-hole" cx="12" cy="12" r="3.1"/>
-    </svg>
-  </button>
+  <div class="solo-actions">
+    <!-- 独立探索页的模式切换入口（主页 /home/ 用 TopBar.vue 自己那颗，不注入本顶栏）。
+         儿童态点击走家长门禁（长按 3 秒 + 加法），家长态点击直接切回儿童；
+         样式与主页顶栏 .topbar-mode 儿童态一致：48px 胶囊、2px #557fae 蓝边、薄荷底、硬边纸影。 -->
+    <button type="button" class="solo-mode" id="solo-mode" data-mode="child"
+            aria-label="儿童模式：点这里由家长解锁" title="儿童模式：点这里由家长解锁">
+      <img class="solo-mode-avatar" src="/assets/kanshan-line-front.png" alt="" aria-hidden="true" draggable="false"
+           onerror="if(this.dataset.fb!=='1'){this.dataset.fb='1';this.src='/assets/kanshan-front.png';}">
+      <span class="solo-mode-label">儿童</span>
+    </button>
+    <button type="button" class="solo-settings" id="btn-settings" data-settings-trigger
+            aria-pressed="false" aria-expanded="false" aria-label="设置" title="设置：声音、手记与养成记忆">
+      <svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true">
+        <path class="ico-body" d="M10.69 4.92L10.68 2.59A9.5 9.5 0 0 1 13.32 2.59L13.31 4.92A7.2 7.2 0 0 1 16.08 6.07L17.72 4.41A9.5 9.5 0 0 1 19.59 6.28L17.93 7.92A7.2 7.2 0 0 1 19.08 10.69L21.41 10.68A9.5 9.5 0 0 1 21.41 13.32L19.08 13.31A7.2 7.2 0 0 1 17.93 16.08L19.59 17.72A9.5 9.5 0 0 1 17.72 19.59L16.08 17.93A7.2 7.2 0 0 1 13.31 19.08L13.32 21.41A9.5 9.5 0 0 1 10.68 21.41L10.69 19.08A7.2 7.2 0 0 1 7.92 17.93L6.28 19.59A9.5 9.5 0 0 1 4.41 17.72L6.07 16.08A7.2 7.2 0 0 1 4.92 13.31L2.59 13.32A9.5 9.5 0 0 1 2.59 10.68L4.92 10.69A7.2 7.2 0 0 1 6.07 7.92L4.41 6.28A9.5 9.5 0 0 1 6.28 4.41L7.92 6.07A7.2 7.2 0 0 1 10.69 4.92Z"/>
+        <circle class="ico-hole" cx="12" cy="12" r="3.1"/>
+      </svg>
+    </button>
+  </div>
 </nav>
 <div class="call" id="call" data-mode="still" data-frozen="false" data-explored="false">
+  <!-- 蓝边活页探索册的纸张层：只做页面边缘的索引签、胶带和蜡笔小涂鸦，不参与交互。 -->
+  <div class="scrapbook-decor" aria-hidden="true">
+    <span class="scrapbook-tab is-coral"></span>
+    <span class="scrapbook-tab is-yellow"></span>
+    <span class="scrapbook-tab is-green"></span>
+    <span class="scrapbook-tape is-top"></span>
+    <svg class="scrapbook-doodle is-sprout" width="1" height="1" viewBox="0 0 64 64" fill="none" stroke="currentColor">
+      <path d="M31 55c2-13 1-25-4-36M28 31c-9-2-14-7-16-15 9 1 15 6 18 13M30 38c8-1 14-5 18-12-8-1-14 2-19 9"/>
+      <path d="M17 55h30"/>
+    </svg>
+    <svg class="scrapbook-doodle is-star" width="1" height="1" viewBox="0 0 56 56" fill="none" stroke="currentColor">
+      <path d="m28 5 6 15 16 1-13 10 4 16-13-9-14 9 5-16L4 21l16-1 8-15Z"/>
+      <path d="M7 6v8M3 10h8M46 39v9M42 43h9"/>
+    </svg>
+    <svg class="scrapbook-doodle is-cloud" width="1" height="1" viewBox="0 0 86 48" fill="none" stroke="currentColor">
+      <path d="M15 37h57c9 0 11-12 3-16-1-10-12-14-20-8-6-10-21-8-24 3C19 12 8 19 9 28c-1 7 2 9 6 9Z"/>
+      <path d="M25 42c9 3 20 2 28 0"/>
+    </svg>
+  </div>
 
   <!-- 背景层：实时摄像头 / 冻结帧 / 你选的图，铺满全屏 -->
   <main class="stage" id="stage" data-mood="ready" data-busy="false" data-zoomed="false">
@@ -61,30 +91,58 @@
     <!-- 雷达扫描：扫整张图时盖在图片实际显示区域上的一道暖黄光带（只动 transform，不重排） -->
     <div class="photo-scan" id="photo-scan" hidden aria-hidden="true"><i></i></div>
     </div>
-    <!-- 没有摄像头、也没选图时的空状态 -->
-    <div class="empty" id="empty" hidden>
-      <strong>把镜头对准好奇的东西</strong>
-      <span>没摄像头？点相册或拍实物选一张图</span>
-      <div class="empty-samples" aria-label="快速体验示范图">
-        <button type="button" class="pill small" id="try-coffee">试试咖啡杯</button>
-        <button type="button" class="pill small" id="try-ticket">试试旧车票</button>
-      </div>
-      <div class="hot-sparks" id="hot-sparks" hidden aria-label="今日知乎奇妙灵感">
-        <p class="hot-sparks-head"><i>知</i> 今日知乎奇妙灵感</p>
-        <div class="hot-sparks-list" id="hot-sparks-list"></div>
-      </div>
+    <!-- 画面区左下角：上传照片 + 反转镜头。两个按钮从左栏底栏搬到这里，
+         并排站在摄像头画面下方的空白处、贴画面左边；位置由 explore.js 按相框实际位置写进
+         --pa-tools-left / --pa-tools-top（窄屏画面铺满时停在底栏上沿）。 -->
+    <div class="stage-tools" id="stage-tools">
+      <button type="button" class="icon-btn" id="btn-album" aria-label="上传照片" title="从相册选一张图">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="8.6" cy="10" r="1.4"/><path d="M4.5 17.5l4.6-4.6 3.4 3.4 2.8-2.8 4.2 4.2"/></svg>
+      </button>
+      <button type="button" class="icon-btn" id="btn-flip" aria-label="反转镜头" title="反转镜头">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 8.2h3.3l1.5-2.1h7.4l1.5 2.1h3.3v10.3h-17z"/><path d="M9.4 12.6a2.7 2.7 0 0 1 4.9-1.5"/><path d="M14.6 13.4a2.7 2.7 0 0 1-4.9 1.5"/><path d="M14.5 9.3v2.1h-2.1"/><path d="M9.5 16.7v-2.1h2.1"/></svg>
+      </button>
     </div>
     <p class="drag-indicator" id="drag-indicator" hidden>松开手，换成这张图</p>
   </main>
+
+  <!-- 没有摄像头、也没选图时的空状态。放在 stage 外面：stage 是 position:fixed，自带一层堆叠上下文，
+       空状态要骑到左栏的岛上面去（桌面双栏默认放左栏），就必须跟 stage 平级。 -->
+  <div class="empty" id="empty" hidden>
+    <strong>把镜头对准好奇的东西</strong>
+    <span>没摄像头？点相册或拍实物选一张图</span>
+    <div class="empty-samples" aria-label="快速体验示范图">
+      <button type="button" class="pill small" id="try-coffee">试试咖啡杯</button>
+      <button type="button" class="pill small" id="try-ticket">试试旧车票</button>
+    </div>
+    <div class="hot-sparks" id="hot-sparks" hidden aria-label="今日知乎奇妙灵感">
+      <div class="hot-sparks-head-row">
+        <!-- 标题文案由 explore.js 按模式同步：儿童态「看山的奇妙问题」，家长态「今日知乎奇妙灵感」 -->
+        <p class="hot-sparks-head"><i>知</i><span id="hot-sparks-head-text">今日知乎奇妙灵感</span></p>
+        <div class="hot-sparks-nav">
+          <button type="button" id="hot-sparks-prev" aria-label="上一个灵感">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+          </button>
+          <span class="hot-sparks-dots" id="hot-sparks-dots" aria-hidden="true"></span>
+          <button type="button" id="hot-sparks-next" aria-label="下一个灵感">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="hot-sparks-list" id="hot-sparks-list"></div>
+    </div>
+  </div>
 
   <!-- 刘看山：待命时停靠在灵动岛右端，点选后跑到点击处 -->
   <div class="pip" id="avatar" data-pose="/assets/kanshan-line-front.png" data-mood="ready" data-float="true"
        data-speaking="false" data-busy="false" data-hop="false" data-dragging="false" data-whisper-open="false"
        data-away="false" data-facing="right" data-moving="false">
     <button type="button" class="kanshan-body" id="kanshan-body" aria-label="刘看山，点击打招呼或拖动小窗" title="点我打招呼，或按住拖我到别处">
-      <img src="/assets/kanshan-line-front.png" alt="刘看山" id="kanshan" class="pose-img" draggable="false">
-      <img src="/assets/kanshan-line-side.png" alt="" aria-hidden="true" class="pose-img pose-side" draggable="false">
-      <img src="/assets/kanshan-line-profile.png" alt="" aria-hidden="true" class="pose-img pose-profile" draggable="false">
+      <img src="/assets/kanshan-line-front.png" alt="刘看山" id="kanshan" class="pose-img" draggable="false"
+           onerror="if(this.dataset.fb!=='1'){this.dataset.fb='1';this.src='/assets/kanshan-front.png';}">
+      <img src="/assets/kanshan-line-side.png" alt="" aria-hidden="true" class="pose-img pose-side" draggable="false"
+           onerror="if(this.dataset.fb!=='1'){this.dataset.fb='1';this.src='/assets/kanshan-side.png';}">
+      <img src="/assets/kanshan-line-profile.png" alt="" aria-hidden="true" class="pose-img pose-profile" draggable="false"
+           onerror="if(this.dataset.fb!=='1'){this.dataset.fb='1';this.src='/assets/kanshan-profile.png';}">
       <!-- 3D 刘看山：WebGL 可用时由 explore.js 接管，线稿自动隐藏 -->
       <canvas id="kanshan-3d" class="mascot-3d" width="124" height="124" aria-hidden="true"></canvas>
       <!-- 命中区：可点的按钮只有 92px（贴着他脚底的小窗），3D 画布是 168px、头和耳朵都在按钮之外——
@@ -93,13 +151,15 @@
     </button>
     <span class="wave" id="voice-wave" aria-hidden="true"><i></i><i></i><i></i></span>
     <p class="whisper" id="kanshan-whisper" aria-hidden="true"></p>
-    <!-- 2026-12-14 vision-float：桌面双栏识图阶段的紧凑进度浮条，由 explore.js 挂载。
-         默认 display:none；JS 只在 ≥900×560 双栏且正文等待期把 p.reply-meta
-         （#reply-label / #loading-bar / #stop）搬进这里，并镜像 #chain 当前状态行。
-         不移动 ol#chain（并行线在原位改收拢来源行）；手机端不启用、不搬节点。 -->
-    <div class="vision-float" id="vision-float" hidden role="group" aria-label="识图进度">
-      <p class="vision-float-chain" id="vision-float-chain" aria-hidden="true" hidden></p>
-    </div>
+  </div>
+
+  <!-- 点击点证据贴片：处理阶段固定在点击点旁，细线直连；结果到达后随等待态一起收起。 -->
+  <svg class="vision-float-link" id="vision-float-link" hidden aria-hidden="true">
+    <path class="vision-float-link-line" id="vision-float-link-line"></path>
+    <circle class="vision-float-link-dot" id="vision-float-link-dot" r="6"></circle>
+  </svg>
+  <div class="vision-float" id="vision-float" hidden role="group" aria-label="识图进度">
+    <p class="vision-float-chain" id="vision-float-chain" aria-hidden="true" hidden></p>
   </div>
 
   <!-- 灵动岛：透明外层容器，里面是「讲稿岛」+ 可选的「附属岛」+「操作岛」三张纸卡 -->
@@ -122,7 +182,8 @@
           <!-- 最上面：看山的头像 + 他这一问（对话卡） -->
           <div class="nudge-card" id="guide-nudge-card">
             <span class="nudge-avatar" aria-hidden="true">
-              <img src="/assets/kanshan-line-front.png" alt="" draggable="false">
+              <img src="/assets/kanshan-line-front.png" alt="" draggable="false"
+                   onerror="if(this.dataset.fb!=='1'){this.dataset.fb='1';this.src='/assets/kanshan-front.png';}">
             </span>
             <div class="nudge-body">
               <span class="nudge-kicker" aria-hidden="true">刘看山</span>
@@ -146,6 +207,7 @@
                  无 author 时整枚隐藏、不可点。来源胶囊已改由底部来源行承载，标题条不再放胶囊。 -->
             <a class="nudge-kicker perspective-author-label" id="perspective-author-label" hidden
                target="_blank" rel="noopener noreferrer"></a>
+            <span class="perspective-switch-meta" id="perspective-switch-meta" hidden></span>
             <button type="button" class="guide-handle" id="drawer-handle" aria-expanded="false" aria-controls="sheet">
               <span class="peek-head">
                 <span class="peek" id="peek-title">你发现了什么？</span>
@@ -193,7 +255,7 @@
               <!-- 追问时，下面那些「上一轮的东西」（圆桌 / 之前的问答 / 来源小票 / 发现轨迹）先折成这一行，点一下再全展开 -->
               <button type="button" class="history-toggle" id="history-toggle" hidden aria-expanded="false"></button>
               <section class="quiz-card" id="quiz-card" hidden aria-label="知乎冷知识猜猜看"></section>
-              <section class="zhihu-ask-card" id="zhihu-ask-card" hidden aria-label="生成知乎提问好奇卡">
+              <section class="zhihu-ask-card" id="zhihu-ask-card" data-parent-only hidden aria-label="生成知乎提问好奇卡">
                 <div class="zhihu-ask-head">
                   <span class="zhihu-ask-title"><i>知</i> 带去知乎社区问问大家</span>
                   <button type="button" class="pill small" id="zhihu-ask-close">收起</button>
@@ -244,12 +306,12 @@
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5v10"/><path d="M8 11l4 4 4-4"/><path d="M5 19h14"/></svg>
               <span class="ico-label">手记</span>
             </button>
-            <button type="button" class="icon-btn" id="share-zhihu" aria-label="知乎好奇卡" title="生成「去知乎提问」好奇分享卡" disabled>
+            <button type="button" class="icon-btn" id="share-zhihu" data-parent-only aria-label="知乎好奇卡" title="生成「去知乎提问」好奇分享卡" disabled>
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 12h6M12 9v6"/></svg>
               <span class="ico-label">知乎卡</span>
             </button>
           </div>
-          <div class="zhihu-oauth-card" id="zhihu-oauth-card" hidden aria-label="知乎账号连接">
+          <div class="zhihu-oauth-card" id="zhihu-oauth-card" data-parent-only hidden aria-label="知乎账号连接">
             <div class="zhihu-oauth-row">
               <div class="zhihu-oauth-user">
                 <img class="zhihu-oauth-avatar" id="zhihu-oauth-avatar" alt="" hidden>
@@ -269,7 +331,7 @@
               <strong id="persona-title">成长中的看山</strong>
               <span class="memory-stats" id="memory-stats">已互动 0 轮 · 0 张跨图记忆</span>
             </div>
-            <button type="button" class="pill small" id="memory-clear">清空记忆</button>
+            <button type="button" class="pill small" id="memory-clear" data-parent-only>清空记忆</button>
           </div>
           <p class="persona-note" id="persona-note">理性知识与温暖故事均衡搭配，会用轻松适中的节奏引导你观察。</p>
           <div class="persona-bar" aria-label="理性科普与温暖故事倾向">
@@ -292,6 +354,11 @@
               <button type="button" class="pill small" id="pref-pace-active" data-active="false">爱追问</button>
               <button type="button" class="pill small" id="pref-pace-gentle" data-active="false">适中</button>
               <button type="button" class="pill small" id="pref-pace-quiet" data-active="false">安静伴</button>
+            </div>
+            <div class="pref-row" role="group" aria-label="摄像头方向">
+              <span class="pref-label">镜头方向</span>
+              <button type="button" class="pill small" id="pref-camera-environment" data-active="true">后置</button>
+              <button type="button" class="pill small" id="pref-camera-user" data-active="false">前置</button>
             </div>
             <div class="pref-row" role="group" aria-label="看山跟随状态">
               <span class="pref-label">看山</span>
@@ -342,7 +409,7 @@
           </button>
           <!-- 其余的（知乎同款好奇 / 去知乎发问 / 追问选项）：每轮由 JS 随机挑一颗显示 -->
           <p class="zhihu-q-banner" id="zhihu-question" hidden></p>
-          <button type="button" class="pill small zhihu-ask-trigger" id="ask-zhihu-trigger" hidden>去知乎发问</button>
+          <button type="button" class="pill small zhihu-ask-trigger" id="ask-zhihu-trigger" data-parent-only hidden>去知乎发问</button>
           <div class="options" id="options"></div>
         </div>
       </div>
@@ -359,19 +426,17 @@
     </div>
     </div>
 
-    <!-- 底栏：一个带边框的圆角输入框。上面一行打字，下面一行图标——左边是画面工具，
-         右边是语音圆钮和「发送」。原来两端那两枚极淡线描（看山 / 知）跟着通栏白纸一起撤了。 -->
+    <!-- 底栏：单个白色胶囊。默认是「左侧工具 + 蓝色语音长条 + 发送」；
+         点键盘圆钮后，语音长条原位收成麦克风圆钮，并把文字输入放进同一排。 -->
     <div class="dock" id="dock">
-      <form class="question-form" id="question-form" data-editing-name="false" data-collapsed="true">
-        <label class="sr-only" for="question" id="question-label">关于这个细节，你还想问什么？</label>
-        <input type="text" id="question" name="question" maxlength="200" autocomplete="off" enterkeyhint="send"
-               placeholder="也可以在这里打字追问…" disabled>
-      </form>
-      <p class="speech-status" id="speech-status" role="status"></p>
-
       <nav class="controls" id="controls" aria-label="画面与提问">
-      <div class="voice-dock" id="voice-dock">
-        <button type="button" class="voice-hero" id="mic" aria-pressed="false" data-recording="false" data-transcribing="false" hidden>
+      <button type="button" class="icon-btn live" id="resume-live" hidden aria-label="回到实时" title="回到实时画面继续拍">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M19.5 4.5v4.2h-4.2"/></svg>
+      </button>
+      <!-- 上传照片与反转镜头已搬到画面区左下角（.stage-tools），底栏这一排不再留它们 -->
+      <div class="voice-dock" id="voice-dock" hidden>
+        <button type="button" class="voice-hero" id="mic" aria-pressed="false" data-recording="false" data-transcribing="false"
+                title="按住说话，松开发送；轻点输入文字" hidden>
           <span class="voice-hero-ring" aria-hidden="true">
             <svg class="voice-hero-ico" viewBox="0 0 24 24" aria-hidden="true">
               <rect x="9" y="3.5" width="6" height="11" rx="3"/>
@@ -381,31 +446,23 @@
             </svg>
           </span>
           <span class="voice-hero-copy">
-            <strong class="voice-hero-title" id="mic-title">语音问看山</strong>
+            <strong class="voice-hero-title" id="mic-title">按住语音问看山</strong>
             <small class="voice-hero-sub" id="mic-sub">直接说出你的好奇，不用打字</small>
           </span>
-          <span class="voice-hero-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-        </button>
-        <button type="button" class="kbd-toggle" id="typing-toggle" aria-pressed="false" aria-controls="question-form" title="展开打字输入框">
-          <svg class="kbd-ico" viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/>
-            <path d="M6.5 9.5h.01M10 9.5h.01M13.5 9.5h.01M17 9.5h.01M7 14.5h10"/>
-          </svg>
         </button>
       </div>
-      <button type="button" class="icon-btn live" id="resume-live" hidden aria-label="回到实时" title="回到实时画面继续拍">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M19.5 4.5v4.2h-4.2"/></svg>
+      <form class="question-form" id="question-form" data-editing-name="false" data-collapsed="true">
+        <label class="sr-only" for="question" id="question-label">关于这个细节，你还想问什么？</label>
+        <input type="text" id="question" name="question" maxlength="200" autocomplete="off" enterkeyhint="send"
+               placeholder="有什么想问看山吗～" disabled>
+      </form>
+      <!-- 最右侧固定发送：圆形向上箭头，「发送」留给读屏。 -->
+      <button type="submit" form="question-form" class="pill small solid" id="ask" aria-label="发送问题" disabled>
+        <svg class="ico ask-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19.5V5.5"/><path d="M5.5 12l6.5-6.5 6.5 6.5"/></svg>
+        <span class="ask-label">发送</span>
       </button>
-      <button type="button" class="icon-btn" id="btn-flip" aria-label="翻转镜头" title="翻转镜头">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5h3.3L8.8 6h6.4l1.5 2.5H20v10.5H4z"/><path d="M9.6 12.4a2.6 2.6 0 0 1 4.5-1.2"/><path d="M14.4 14.6a2.6 2.6 0 0 1-4.5 1.2"/></svg>
-      </button>
-      <button type="button" class="icon-btn" id="btn-album" aria-label="相册" title="从相册选一张图">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="8.6" cy="10" r="1.4"/><path d="M4.5 17.5l4.6-4.6 3.4 3.4 2.8-2.8 4.2 4.2"/></svg>
-      </button>
-      <!-- 「发送」跟着语音圆钮站在右边那一头。它已经不在 form 里了，靠 form 属性继续提交上面那个输入框。 -->
-      <button type="submit" form="question-form" class="pill small solid" id="ask" aria-label="发送问题" disabled>发送</button>
-      <!-- 设置搬进顶栏了（见 body 开头那段 .solo-topbar）：这一排只剩「翻转镜头 / 相册」 -->
       </nav>
+      <p class="speech-status" id="speech-status" role="status"></p>
     </div>
 
     <!-- 提示气泡（从岛上方弹出） -->
@@ -413,7 +470,7 @@
   </section>
 
   <!-- 放大画面时的临时入口 + 整图好奇雷达 + 可选知乎登录入口 -->
-  <button type="button" class="zhihu-login-pill" id="zhihu-login-pill" hidden title="可选连接知乎账号，记录知乎社区互动">
+  <button type="button" class="zhihu-login-pill" id="zhihu-login-pill" data-parent-only hidden title="可选连接知乎账号，记录知乎社区互动">
     <img class="zhihu-pill-avatar" id="zhihu-pill-avatar" alt="" hidden>
     <i class="zhihu-pill-badge" id="zhihu-pill-badge" aria-hidden="true">知</i>
     <span id="zhihu-pill-label">知乎登录</span>
@@ -423,6 +480,19 @@
     <svg class="radar-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5"/></svg>
     <span class="radar-label" id="radar-quick-label">找宝藏点</span>
   </button>
+
+  <!-- 权限提示条：第一次进来（或微信里每次）在背景下方说明为什么要麦克风和摄像头。
+       放在 #call 里（主页 /home/ 只搬 #call），默认 hidden，由 explore.js 控制显隐。 -->
+  <aside class="media-gate" id="media-gate" hidden role="alertdialog" aria-live="polite" aria-label="麦克风与摄像头授权">
+    <p class="media-gate-text" id="media-gate-text">为了能听你说话、看你拍的东西，需要你同意使用麦克风和摄像头。</p>
+    <div class="media-gate-actions">
+      <button type="button" class="pill small solid" id="media-gate-agree">同意并继续</button>
+      <button type="button" class="pill small" id="media-gate-mic" hidden>帮我同意麦克风</button>
+      <button type="button" class="pill small" id="media-gate-cam" hidden>帮我同意摄像头</button>
+      <button type="button" class="pill small" id="media-gate-close">先不用</button>
+    </div>
+    <p class="media-gate-tip" id="media-gate-tip" hidden></p>
+  </aside>
 
   <input type="file" id="upload" accept="image/jpeg,image/png,image/webp" hidden>
   <input type="file" id="camera" accept="image/jpeg,image/png,image/webp" capture="environment" hidden>

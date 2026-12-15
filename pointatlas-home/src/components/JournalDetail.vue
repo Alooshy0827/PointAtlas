@@ -5,6 +5,7 @@ import { ref, computed, watch } from 'vue'
 import {
   state,
   closeOverlay,
+  openJournalEntry,
   saveJournalNote,
   loadRelatedZhihu,
   sendJournalToBounty,
@@ -14,6 +15,7 @@ import {
 } from '../store/home.js'
 import { STAGES, STAGE_LABEL } from '../config.js'
 import { formatAgo, formatDay, daysUntil } from '../lib/format.js'
+import { useEscape } from '../lib/useEscape.js'
 import { stampFact } from '../data/stamp-library.js'
 import { stampCredit } from '../data/flower-library.js'
 import {
@@ -25,6 +27,7 @@ import {
 } from '../lib/journal.js'
 import { downloadDataUrl, copyText } from '../lib/treasure-share.js'
 import StampArt from './StampArt.vue'
+import SourceSticker from './SourceSticker.vue'
 
 const myNote = ref('')
 const scene = ref('')
@@ -32,6 +35,7 @@ const mood = ref('')
 const shareMode = ref('idea') // idea | homework | ask
 const cardBusy = ref(false)
 const cardPreview = ref('')
+const moreOpen = ref(false)
 
 const entry = computed(() => state.activeJournal)
 const planet = computed(() => (entry.value ? planetOf(entry.value.label) : null))
@@ -45,6 +49,25 @@ const nextReview = computed(() => {
   return days <= 1 ? '明天再回访' : `${days} 天后回访`
 })
 const hasZhihu = computed(() => !!(entry.value?.url || entry.value?.author))
+const detailEntries = computed(() => {
+  const labels = Array.isArray(state.journalDetailOrder) ? state.journalDetailOrder : []
+  const list = labels.map(label => state.journal.find(item => item.label === label)).filter(Boolean)
+  return list.length ? list : state.journal
+})
+const detailIndex = computed(() => {
+  if (!entry.value) return -1
+  return detailEntries.value.findIndex(item => item.label === entry.value.label)
+})
+const canSwitchEntry = computed(() => detailEntries.value.length > 1)
+
+useEscape(closeOverlay)
+
+function stepEntry(delta) {
+  if (!canSwitchEntry.value || detailIndex.value < 0) return
+  const total = detailEntries.value.length
+  const next = detailEntries.value[(detailIndex.value + delta + total) % total]
+  if (next) openJournalEntry(next, detailEntries.value)
+}
 
 const liveEntry = computed(() => {
   if (!entry.value) return null
@@ -82,6 +105,7 @@ watch(entry, val => {
   scene.value = val.scene || ''
   mood.value = val.mood || ''
   cardPreview.value = ''
+  moreOpen.value = false
   shareMode.value = val.url ? 'idea' : 'ask'
 }, { immediate: true })
 
@@ -117,40 +141,124 @@ async function downloadJournalCard() {
 
 <template>
   <div class="overlay" @click.self="closeOverlay">
+    <!-- 翻页键必须是 .overlay 的直接子元素：.h-sheet 的 h-rise 入场动画会为 fixed 后代建立包含块，
+         使按钮相对账本（而非视口）定位、挤到装订缝；.overlay 无 transform/filter，fixed 才能贴窗口边缘。 -->
+    <button
+      v-if="entry && canSwitchEntry"
+      type="button"
+      class="journal-detail-nav is-prev"
+      aria-label="上一篇手记"
+      @click="stepEntry(-1)"
+    >‹</button>
+    <button
+      v-if="entry && canSwitchEntry"
+      type="button"
+      class="journal-detail-nav is-next"
+      aria-label="下一篇手记"
+      @click="stepEntry(1)"
+    >›</button>
     <div v-if="entry" class="h-sheet jnl-detail-sheet" role="dialog" aria-modal="true" aria-labelledby="jnl-detail-title">
       <div class="h-sheet-head">
         <div class="tsheet-title-row">
           <h2 id="jnl-detail-title">{{ entry.label }}</h2>
           <span v-if="entry.fromTreasure" class="jnl-treasure-stamp">藏宝图打卡</span>
+          <span v-if="canSwitchEntry" class="journal-detail-counter">{{ detailIndex + 1 }} / {{ detailEntries.length }}</span>
         </div>
         <button type="button" class="x" aria-label="关闭" @click="closeOverlay">×</button>
       </div>
 
       <div class="h-sheet-body">
-        <!-- 拍立得大抬头 -->
-        <div class="jnl-detail-hero">
-          <div class="jnl-detail-photo">
-            <img v-if="entry.photo" :src="entry.photo" :alt="entry.label" />
-            <StampArt v-else :label="entry.label" :planet="planet?.id || ''" :thumb="entry.thumb" />
-          </div>
-          <div class="stamp-hero-text">
-            <div class="tsheet-tags">
-              <span v-if="planet" class="tag">{{ planet.name.replace(/星球$/, '') }}</span>
-              <span v-if="entry.scene" class="jnl-scene-badge">📍 {{ entry.scene }}</span>
+        <!-- 图三式打开式手账页 -->
+        <div class="jnl-book-spread">
+          <aside class="jnl-book-cover">
+            <div class="jnl-book-photo">
+              <img v-if="entry.photo" :src="entry.photo" :alt="entry.label" />
+              <StampArt v-else :label="entry.label" :planet="planet?.id || ''" :thumb="entry.thumb" />
+              <span class="jnl-book-photo-caption">实地记录 · {{ formatDay(entry.ts) }}</span>
             </div>
-            <p class="stage-line">
-              <span class="stage-dot" aria-hidden="true">
-                <i v-for="(s, i) in STAGES" :key="s" :class="{ on: i <= stageIndex }"></i>
-              </span>
-              {{ STAGE_LABEL[entry.stage] }}
-            </p>
-            <p class="muted">记录于 {{ formatAgo(entry.ts) }} · {{ nextReview }}</p>
-            <p v-if="entry.due_at" class="muted">
-              已回访 {{ entry.reviews }} 次 · 下次回访：{{ formatDay(entry.due_at) }}
-            </p>
-          </div>
+            <div class="jnl-book-cover-copy">
+              <span class="jnl-book-kicker">探索手账 · {{ STAGE_LABEL[entry.stage] }}</span>
+              <h3>{{ entry.label }}</h3>
+              <div class="tsheet-tags">
+                <span v-if="planet" class="tag">{{ planet.name.replace(/星球$/, '') }}</span>
+                <span v-if="entry.scene" class="jnl-scene-badge">{{ entry.scene }}</span>
+              </div>
+              <p class="stage-line">
+                <span class="stage-dot" aria-hidden="true">
+                  <i v-for="(s, i) in STAGES" :key="s" :class="{ on: i <= stageIndex }"></i>
+                </span>
+                {{ STAGE_LABEL[entry.stage] }}
+              </p>
+              <p class="muted">记录于 {{ formatAgo(entry.ts) }} · {{ nextReview }}</p>
+              <p v-if="entry.due_at" class="muted">
+                已回访 {{ entry.reviews }} 次 · 下次回访：{{ formatDay(entry.due_at) }}
+              </p>
+            </div>
+            <div class="jnl-book-memo">
+              <span>看山批注 · MUSEUM NOTE</span>
+              <p>{{ fact || entry.summary || '把眼前看到的小细节，认真记成自己的发现。' }}</p>
+            </div>
+          </aside>
+
+          <section
+            class="jnl-book-page"
+            :data-page-index="String(Math.max(detailIndex + 1, 1)).padStart(2, '0')"
+            :aria-label="canSwitchEntry ? `第 ${detailIndex + 1} 篇，共 ${detailEntries.length} 篇` : undefined"
+          >
+            <div class="jnl-book-page-head">
+              <span>探索解说</span>
+              <strong>{{ entry.label }}</strong>
+            </div>
+            <p class="jnl-book-summary">{{ entry.summary || fact || '在现实里发现了这个有趣的细节，并和看山一起把它记进了手账。' }}</p>
+
+            <div v-if="entry.questions?.length" class="jnl-book-questions">
+              <h4>我还想知道</h4>
+              <ul>
+                <li v-for="q in entry.questions" :key="q">{{ q }}</li>
+              </ul>
+            </div>
+
+            <blockquote v-if="entry.myNote" class="jnl-book-note">
+              “{{ entry.myNote }}”
+            </blockquote>
+
+            <div class="jnl-book-source">
+              <template v-if="hasZhihu">
+                <span class="jnl-book-source-badge">知</span>
+                <div>
+                  <strong>{{ entry.title || '知乎原帖科普' }}</strong>
+                  <small v-if="entry.author">知乎答主 @{{ entry.author }}</small>
+                </div>
+                <a v-if="entry.url" data-parent-only :href="entry.url" target="_blank" rel="noopener noreferrer">读原文 ↗</a>
+              </template>
+              <template v-else>
+                <span class="jnl-book-source-badge">?</span>
+                <div><strong>小百科伴读</strong><small>尚未关联知乎原帖</small></div>
+              </template>
+            </div>
+
+            <svg class="jnl-book-doodle" viewBox="0 0 120 96" aria-hidden="true">
+              <circle cx="53" cy="53" r="28"></circle>
+              <circle cx="53" cy="53" r="22" stroke-dasharray="2 5"></circle>
+              <path d="m53 34 7 19-7-4-7 4 7-19Zm0 38-7-19 7 4 7-4-7 19Z"></path>
+              <path d="M96 17v16M88 25h16M18 19l3 8 8 3-8 3-3 8-3-8-8-3 8-3 3-8ZM101 67l2 5 5 2-5 2-2 5-2-5-5-2 5-2 2-5Z"></path>
+            </svg>
+
+            <button
+              type="button"
+              class="jnl-detail-more-toggle"
+              data-parent-only
+              :aria-expanded="moreOpen"
+              @click="moreOpen = !moreOpen"
+            >
+              {{ moreOpen ? '收起编辑与分享' : '展开编辑与分享' }}
+              <span aria-hidden="true">{{ moreOpen ? '⌃' : '⌄' }}</span>
+            </button>
+          </section>
         </div>
 
+        <Transition name="sheet">
+        <div v-if="moreOpen" class="jnl-detail-more">
         <!-- 板块 1：我的发现小记（可编辑 + 心情贴纸） -->
         <section class="panel jnl-note-editor">
           <p class="panel-label">我的发现小记（随时补充孩子的话）</p>
@@ -199,24 +307,23 @@ async function downloadJournalCard() {
 
         <!-- 板块 3：知乎原帖出处 + 顺藤摸瓜延伸阅读 -->
         <section class="panel tsheet-zhihu">
-          <p class="panel-label"><i>知</i> 知乎原帖与延伸阅读</p>
-          <div v-if="hasZhihu" class="source">
-            <strong class="tsheet-zhihu-title">{{ entry.title || '知乎真实科普内容' }}</strong>
-            <span class="byline">知乎答主 · @{{ entry.author || '知乎社区' }}</span>
-            <p v-if="entry.excerpt" class="tsheet-excerpt">“{{ entry.excerpt }}”</p>
-            <p v-if="entry.url" class="excerpt">
-              <a :href="entry.url" target="_blank" rel="noopener noreferrer">去知乎读完整原帖 ↗</a>
-            </p>
-          </div>
+          <SourceSticker
+            v-if="hasZhihu"
+            label="知乎原帖与延伸阅读"
+            :title="entry.title || '知乎真实科普内容'"
+            :author="entry.author"
+            :url="entry.url"
+            :excerpt="entry.excerpt"
+          />
           <div v-else class="jnl-no-zhihu">
             <p class="muted">这篇发现当时由小百科伴读，尚未关联知乎原帖。</p>
-            <button type="button" class="h-chip" @click="sendJournalToBounty(entry)">
+            <button type="button" class="h-chip" data-parent-only @click="sendJournalToBounty(entry)">
               收入藏宝图 · 向知乎征集答案 →
             </button>
           </div>
 
           <!-- 顺藤摸瓜：从知乎拉 2–3 篇不同角度的延伸好帖 -->
-          <div class="jnl-related-area">
+          <div class="jnl-related-area" data-parent-only>
             <button
               type="button"
               class="h-chip is-blue"
@@ -237,7 +344,7 @@ async function downloadJournalCard() {
         </section>
 
         <!-- 板块 4：3 模式反哺知乎社区 -->
-        <section class="panel tsheet-receipt">
+        <section class="panel tsheet-receipt" data-parent-only>
           <p class="panel-label"><i>知</i> 把这篇手记分享回知乎社区</p>
           <div class="jnl-share-tabs" role="tablist" aria-label="选择反哺知乎的方式">
             <button type="button" class="jnl-share-tab" :aria-selected="shareMode === 'idea'" @click="shareMode = 'idea'">
@@ -283,9 +390,16 @@ async function downloadJournalCard() {
             </p>
           </div>
         </section>
+        </div>
+        </Transition>
       </div>
 
       <div class="h-sheet-foot">
+        <div v-if="canSwitchEntry" class="journal-detail-mobile-nav">
+          <button type="button" @click="stepEntry(-1)">‹ 上一篇</button>
+          <span>{{ detailIndex + 1 }} / {{ detailEntries.length }}</span>
+          <button type="button" @click="stepEntry(1)">下一篇 ›</button>
+        </div>
         <button type="button" class="h-pill" @click="closeOverlay">收起</button>
         <button type="button" class="cta" @click="visitJournalEntry(entry)">
           {{ entry.due ? '去回访拍实物' : '再去拍一次' }}

@@ -1,6 +1,9 @@
 <script setup>
 import { computed } from 'vue'
 import { state, closeOverlay, ask, snap } from '../store/home.js'
+import { useEscape } from '../lib/useEscape.js'
+
+useEscape(closeOverlay)
 
 const asks = computed(() => {
   const list = state.explain?.asks
@@ -15,7 +18,7 @@ const originalUrl = computed(() => state.activeTopic?.url || '')
 
 <template>
   <div class="overlay" @click.self="closeOverlay">
-    <div class="h-sheet" role="dialog" aria-modal="true" aria-labelledby="topic-title">
+    <div class="h-sheet paper-sheet" role="dialog" aria-modal="true" aria-labelledby="topic-title">
       <div class="h-sheet-head">
         <span class="tag">知乎</span>
         <h2 id="topic-title">{{ state.activeTopic?.title }}</h2>
@@ -59,6 +62,7 @@ const originalUrl = computed(() => state.activeTopic?.url || '')
         <a
           v-if="originalUrl"
           class="h-pill"
+          data-parent-only
           :href="originalUrl"
           target="_blank"
           rel="noopener noreferrer"

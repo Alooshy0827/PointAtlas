@@ -1,7 +1,7 @@
 const NS='http://www.w3.org/2000/svg';
 let serial=0;
-// 指间万象定制暖金流光色板（非彩虹色）：日光象牙白 → 暖奶油黄 → 琥珀金 → 焦糖暖橙，循环首尾衔接
-export const POINTATLAS_WARM_PALETTE=['#fff9df','#ffe28a','#f5a623','#ffcf5c','#e0861c','#fff6d1'];
+// 指间万象定制蓝色流光色板（强调色统一用蓝）：冰蓝白 → 浅蓝 → 主蓝 → 天蓝 → 深蓝，循环首尾衔接
+export const POINTATLAS_WARM_PALETTE=['#eaf3ff','#bcd8f8','#3f6aa8','#7fb0e8','#2f5590','#eaf3ff'];
 
 function svg(tag,attrs={}){
   const el=document.createElementNS(NS,tag);
@@ -45,9 +45,9 @@ export class ObjectHighlight {
     const step=100/(stops.length-1);
     stops.forEach((color,i)=>gradient.append(svg('stop',{offset:(i*step).toFixed(1)+'%','stop-color':color})));
     const shine=svg('linearGradient',{id:shineId});
-    [[0,0],[.46,0],[.53,.82],[.58,.14],[1,0]].forEach(([offset,opacity])=>shine.append(svg('stop',{offset,'stop-color':'#fffdf4','stop-opacity':opacity})));
+    [[0,0],[.46,0],[.53,.82],[.58,.14],[1,0]].forEach(([offset,opacity])=>shine.append(svg('stop',{offset,'stop-color':'#f5faff','stop-opacity':opacity})));
     const clip=svg('clipPath',{id:clipId});this.clipPath=svg('path');clip.append(this.clipPath);defs.append(gradient,shine,clip);this.svg.append(defs);
-    this.backdrop=svg('rect',{class:'selection-backdrop',x:0,y:0,width:1000,height:1000,fill:'#14120e'});this.svg.append(this.backdrop);
+    this.backdrop=svg('rect',{class:'selection-backdrop',x:0,y:0,width:1000,height:1000,fill:'#0e1620'});this.svg.append(this.backdrop);
     this.subject=svg('g',{class:'selection-subject'});this.svg.append(this.subject);
     const cutout=svg('g',{class:'selection-cutout'});
     this.subjectImage=svg('image',{x:0,y:0,width:1000,height:1000,preserveAspectRatio:'none','clip-path':`url(#${clipId})`});
@@ -57,7 +57,7 @@ export class ObjectHighlight {
       ['selection-wash',{fill:`url(#${gradientId})`,stroke:'none'}],
       ['selection-bloom',{fill:'none',stroke:`url(#${gradientId})`}],
       ['selection-edge',{fill:'none',stroke:`url(#${gradientId})`}],
-      ['selection-glint',{fill:'none',stroke:'#fffdf5',pathLength:100}]
+      ['selection-glint',{fill:'none',stroke:'#f5faff',pathLength:100}]
     ]){const p=svg('path',{class:name,'vector-effect':'non-scaling-stroke','stroke-linejoin':'round',...attrs});this.paths.push(p);this.subject.append(p);}
     const sweep=svg('g',{'clip-path':`url(#${clipId})`});sweep.append(svg('rect',{class:'selection-sweep',x:-1000,y:0,width:1000,height:1000,fill:`url(#${shineId})`}));this.subject.append(sweep);
     this.label=document.createElement('span');this.label.className='selection-label';this.label.textContent='正在看这里';

@@ -33,18 +33,31 @@
   /* 字 */
   --ink: #1e2a38;
   --ink-soft: #46566b;
-  --muted: #6b7b91;
-  --faint: #8c9aad;
+  --muted: #5b6b80;   /* 原 #6b7b91 在纸底上只有约 4.2:1，小字不过 AA */
+  --faint: #66768b;   /* 原 #8c9aad 只有约 3.1:1 */
 
   /* 强调 */
   --yellow: #fcd868;
   --yellow-hi: #fddf80;
   --on-yellow: #2b2520;
-  --blue: #3f6aa8;
-  --blue-deep: #356099;
-  --blue-soft: #8fb0d8;
+
+  /* 知乎蓝体系：亮蓝给描边 / 大字 / 插画，深蓝给白字按钮与小字链接（白底 5.8:1，过 AA） */
+  --zhihu-blue: #1772f6;
+  --zhihu-blue-deep: #0f5fd6;
+  --zhihu-blue-press: #0b4bb0;
+  --zhihu-blue-soft: #a9c8fa;
+  --zhihu-blue-wash: #eaf2ff;
+
+  --blue: var(--zhihu-blue-deep);
+  --blue-deep: var(--zhihu-blue-press);
+  --blue-soft: var(--zhihu-blue-soft);
   --green: #5f8f72;
   --red: #c9735c;
+
+  /* 水果点缀：只做功能区分，不大面积铺底 */
+  --fruit-coral: #e2725b;
+  --fruit-yellow: #fcd868;
+  --fruit-mint: #5fbf9a;
 
   /* 描边与投影：投影带一点蓝，和底色融在一起 */
   --line: 1px solid rgba(30, 42, 56, 0.08);

@@ -548,3 +548,101 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                 await gen.narrate_third_party_fallback(label="卡环", **params)
         self.post.assert_not_awaited()
         self.dns.assert_not_awaited()
+
+
+class ReliabilityRegressionTests(unittest.IsolatedAsyncioTestCase):
+    """Regressions for retry explosion, Qwen insufficient short-circuit, benign soft safety terms, and vision JSON."""
+
+    async def test_followup_retry_caps_attempts_and_never_revisits_refused_url(self):
+        rows_a = [
+            hit("机械键盘设计", "机械键盘有不同轴体，手感各有区别。", 1),
+            hit("机械键盘手感", "机械键盘声音清脆，打字回弹很快。", 2),
+            hit("机械键盘选购", "机械键盘外壳有塑料和铝合金两种。", 3),
+        ]
+        rows_b = [
+            hit("机械键盘设计", "机械键盘有不同轴体，手感各有区别。", 1),
+            hit("机械键盘结构", "机械键盘内部由定位板和电路板组成。", 4),
+        ]
+        seen_urls = []
+
+        async def refuse_all(**kwargs):
+            seen_urls.append(kwargs["source"]["url"])
+            raise exp.ZhidaInsufficient("evidence_insufficient")
+
+        with patch.object(exp, "search_posts", AsyncMock(side_effect=[rows_a, rows_b, rows_b])), \
+                patch.object(exp, "narrate", AsyncMock(side_effect=refuse_all)), \
+                patch.object(exp, "qwen_followup_available", return_value=False), \
+                patch.object(exp, "third_party_fallback_available", return_value=True), \
+                patch.object(exp, "narrate_third_party_fallback", AsyncMock(return_value=SCRIPT)) as fb:
+            out = await exp.explain_detail(
+                detail("键盘", object="机械键盘", scene_context="办公桌", domain="电子"),
+                "为什么键帽是斜的？",
+            )
+        self.assertEqual(out["status"], "fallback")
+        self.assertLessEqual(len(seen_urls), 3)
+        self.assertEqual(len(seen_urls), len(set(seen_urls)))
+        fb.assert_awaited_once()
+
+    async def test_qwen_followup_insufficient_short_circuits_without_calling_zhida(self):
+        source = {
+            "author": "测试答主",
+            "title": "机械键盘",
+            "url": "https://www.zhihu.com/question/12/answer/9",
+            "evidence": "机械键盘由外壳、电路板和轴体组成。",
+        }
+        with patch.dict(os.environ, {
+            "POINTATLAS_FOLLOWUP_PROVIDER": "qwen",
+            "POINTATLAS_QWEN_TEXT_API_KEY": "unit-test-key",
+        }), patch.object(gen, "_request_qwen_followup", AsyncMock(return_value={"status": "insufficient"})), \
+                patch.object(exp, "narrate", AsyncMock()) as zhida:
+            with self.assertRaises(exp.ZhidaInsufficient):
+                await exp._narrate_source("science", source, "键盘", "机械键盘", "为什么键帽是斜的？", "")
+        zhida.assert_not_awaited()
+
+    async def test_qwen_followup_allows_natural_negation_on_affirmative_source(self):
+        source = {
+            "author": "科普作者",
+            "title": "咖啡提神原理",
+            "url": "https://www.zhihu.com/question/12/answer/10",
+            "evidence": "咖啡因会刺激中枢神经，让人产生兴奋感，并导致心跳加快。",
+        }
+        reply = {
+            "status": "ok",
+            "text": "喝咖啡后心跳加快并不是生病了，而是咖啡因刺激了中枢神经，让身体产生兴奋感。",
+            "guide": "你平时还注意到哪些饮料喝了会精神起来？",
+        }
+        with patch.dict(os.environ, {
+            "POINTATLAS_FOLLOWUP_PROVIDER": "qwen",
+            "POINTATLAS_QWEN_TEXT_API_KEY": "unit-test-key",
+        }), patch.object(gen, "_request_qwen_followup", AsyncMock(return_value=reply)):
+            text, _ = await gen.narrate_followup_qwen(
+                kind="science", source=source, label="咖啡杯", question="为什么喝咖啡会心跳加速？", return_guide=True
+            )
+        self.assertIn("咖啡因刺激了中枢神经", text)
+
+    def test_benign_science_soft_terms_and_common_objects_not_falsely_blocked(self):
+        from backend.agents.content_safety import is_explore_safe
+        from backend.agents.point_vision import _parse_json_object
+
+        for noun in ("马克杯", "键帽", "剪刀", "菜刀", "水枪", "魔鬼鱼", "刺猬"):
+            self.assertEqual(obj.safe_open_noun(noun), noun, f"{noun} should be accepted")
+        self.assertEqual(obj.safe_open_noun("二维码"), "")  # Private QR codes remain blocked
+        self.assertIn("键帽", obj.question_search_terms("为什么键帽是斜的？", exclude=["键盘"]))
+
+        for q in (
+            "为什么狮子要吃掉羚羊？",
+            "为什么不能摸插座，会触电吗？",
+            "为什么在马路上要看红绿灯？",
+            "为什么黑暗里猫的眼睛会发光？",
+            "为什么恐龙会灭绝，是被陨石撞击爆炸吗？",
+        ):
+            self.assertTrue(is_explore_safe(q, stage="input"), q)
+
+        # Safety education prose mentioning 触电 is safe; encouraging outlet touch remains hard-blocked.
+        self.assertTrue(gen._fallback_output_safe("插座下面那个孔接地线，专门在漏电时防止触电。", False))
+        self.assertFalse(gen._fallback_output_safe("你可以把手指伸进插座试一试。", False))
+        self.assertFalse(is_explore_safe("怎么制作炸弹？", stage="input"))
+        self.assertFalse(is_explore_safe("加微信购买优惠商品", stage="output"))
+
+        # Markdown-fenced JSON from cloud vision parses cleanly.
+        self.assertEqual(_parse_json_object('```json\n{"object": "马克杯", "part": ""}\n```')["object"], "马克杯")
