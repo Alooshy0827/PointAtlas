@@ -175,28 +175,76 @@
     </header>
     <div class="vf-meta-slot" id="vf-meta-slot"></div>
     <div class="vf-flow" id="vf-flow" aria-label="内容收集、识别、检索与来源核验流向">
-      <svg class="vf-flow-lines" viewBox="0 0 1000 280" preserveAspectRatio="none" aria-hidden="true">
-        <path class="vf-band is-a" d="M85 64 C225 64 225 96 365 96 L365 126 C225 126 225 92 85 92 Z"/>
-        <path class="vf-band is-b" d="M85 112 C220 112 230 154 365 154 L365 184 C230 184 220 142 85 142 Z"/>
-        <path class="vf-band is-c" d="M365 96 C510 96 505 64 635 64 L635 94 C505 94 510 124 365 126 Z"/>
-        <path class="vf-band is-d" d="M365 154 C510 154 505 188 635 188 L635 218 C505 218 510 184 365 184 Z"/>
-        <path class="vf-band is-e" d="M635 64 C770 64 775 102 915 102 L915 136 C775 136 770 94 635 94 Z"/>
-        <path class="vf-band is-f" d="M635 188 C770 188 775 150 915 150 L915 184 C775 184 770 218 635 218 Z"/>
+      <!-- 参考原图：浅色轨道 + 多组蓝紫半透明流线。每条线独立 pathLength=1，
+           由脚本按真实进程逐组激活；组内再按 --vf-delay 一条条慢慢画出来。 -->
+      <svg class="vf-flow-lines" viewBox="0 0 1000 360" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="vf-ribbon-blue" gradientUnits="userSpaceOnUse" x1="180" y1="0" x2="920" y2="0">
+            <stop offset="0" stop-color="#476fe8"/>
+            <stop offset=".55" stop-color="#6c78ed"/>
+            <stop offset="1" stop-color="#8f82ee"/>
+          </linearGradient>
+          <linearGradient id="vf-ribbon-violet" gradientUnits="userSpaceOnUse" x1="180" y1="0" x2="920" y2="0">
+            <stop offset="0" stop-color="#6574e8"/>
+            <stop offset=".58" stop-color="#8374ea"/>
+            <stop offset="1" stop-color="#aa8bf1"/>
+          </linearGradient>
+          <linearGradient id="vf-ribbon-slate" gradientUnits="userSpaceOnUse" x1="180" y1="0" x2="920" y2="0">
+            <stop offset="0" stop-color="#5873df"/>
+            <stop offset=".5" stop-color="#8290e9"/>
+            <stop offset="1" stop-color="#b29be8"/>
+          </linearGradient>
+        </defs>
+
+        <g class="vf-track-lines">
+          <path class="vf-track" vector-effect="non-scaling-stroke" style="--vf-width:46px" d="M230 92 C418 92 520 58 758 76"/>
+          <path class="vf-track" vector-effect="non-scaling-stroke" style="--vf-width:34px" d="M230 158 C426 158 548 120 758 142"/>
+          <path class="vf-track" vector-effect="non-scaling-stroke" style="--vf-width:42px" d="M230 236 C426 236 558 300 758 272"/>
+          <path class="vf-track" vector-effect="non-scaling-stroke" style="--vf-width:28px" d="M492 84 C604 84 686 54 758 70"/>
+          <path class="vf-track" vector-effect="non-scaling-stroke" style="--vf-width:38px" d="M492 184 C624 184 684 246 758 230"/>
+          <path class="vf-track" vector-effect="non-scaling-stroke" style="--vf-width:26px" d="M492 292 C612 292 686 318 758 302"/>
+        </g>
+
+        <g class="vf-link-group" data-vf-link="collect">
+          <path class="vf-line is-blue" pathLength="1" vector-effect="non-scaling-stroke" style="--vf-width:28px;--vf-opacity:.19;--vf-duration:1.18s;--vf-delay:80ms" d="M230 84 C326 84 360 62 492 62"/>
+          <path class="vf-line is-violet" pathLength="1" vector-effect="non-scaling-stroke" style="--vf-width:14px;--vf-opacity:.28;--vf-duration:1.04s;--vf-delay:230ms" d="M230 112 C334 112 366 136 492 136"/>
+          <path class="vf-line is-slate" pathLength="1" vector-effect="non-scaling-stroke" style="--vf-width:24px;--vf-opacity:.18;--vf-duration:1.16s;--vf-delay:380ms" d="M230 168 C322 168 370 214 492 214"/>
+        </g>
+
+        <g class="vf-link-group" data-vf-link="recognize">
+          <path class="vf-line is-blue" pathLength="1" vector-effect="non-scaling-stroke" style="--vf-width:22px;--vf-opacity:.20;--vf-duration:1.18s;--vf-delay:60ms" d="M492 70 C575 70 612 50 748 50"/>
+          <path class="vf-line is-violet" pathLength="1" vector-effect="non-scaling-stroke" style="--vf-width:34px;--vf-opacity:.17;--vf-duration:1.24s;--vf-delay:200ms" d="M492 108 C590 108 624 154 748 154"/>
+          <path class="vf-line is-slate" pathLength="1" vector-effect="non-scaling-stroke" style="--vf-width:16px;--vf-opacity:.28;--vf-duration:1.04s;--vf-delay:340ms" d="M492 164 C588 164 610 214 748 214"/>
+          <path class="vf-line is-blue" pathLength="1" vector-effect="non-scaling-stroke" style="--vf-width:26px;--vf-opacity:.18;--vf-duration:1.16s;--vf-delay:480ms" d="M492 228 C584 228 620 276 748 276"/>
+        </g>
+
+        <g class="vf-link-group" data-vf-link="search">
+          <path class="vf-line is-blue" pathLength="1" vector-effect="non-scaling-stroke" style="--vf-width:24px;--vf-opacity:.19;--vf-duration:1.18s;--vf-delay:70ms" d="M748 64 C810 64 842 54 900 54"/>
+          <path class="vf-line is-slate" pathLength="1" vector-effect="non-scaling-stroke" style="--vf-width:18px;--vf-opacity:.25;--vf-duration:1.05s;--vf-delay:220ms" d="M748 118 C816 118 838 168 900 168"/>
+          <path class="vf-line is-violet" pathLength="1" vector-effect="non-scaling-stroke" style="--vf-width:30px;--vf-opacity:.17;--vf-duration:1.22s;--vf-delay:370ms" d="M748 182 C814 182 842 238 900 238"/>
+        </g>
+
+        <g class="vf-link-group" data-vf-link="verify">
+          <path class="vf-line is-violet" pathLength="1" vector-effect="non-scaling-stroke" style="--vf-width:32px;--vf-opacity:.16;--vf-duration:1.30s;--vf-delay:90ms" d="M230 104 C448 74 628 130 900 86"/>
+          <path class="vf-line is-blue" pathLength="1" vector-effect="non-scaling-stroke" style="--vf-width:20px;--vf-opacity:.23;--vf-duration:1.15s;--vf-delay:250ms" d="M492 146 C650 116 752 190 900 158"/>
+        </g>
       </svg>
+      <!-- 连接端口层盖在卡片上：每条线起止时点亮一个白芯蓝边圆点，明确“从这里连到那里”。 -->
+      <svg class="vf-port-layer" id="vf-port-layer" aria-hidden="true"></svg>
       <section class="vf-col" data-vf-stage="collect" aria-label="收集">
-        <h4><i>1</i><span>收集</span></h4>
+        <h4><i>1</i><span><small>Step 1</small>收集</span></h4>
         <div class="vf-col-cards" id="vf-col-collect"></div>
       </section>
       <section class="vf-col" data-vf-stage="recognize" aria-label="识别">
-        <h4><i>2</i><span>识别</span></h4>
+        <h4><i>2</i><span><small>Step 2</small>识别</span></h4>
         <div class="vf-col-cards" id="vf-col-recognize"></div>
       </section>
       <section class="vf-col" data-vf-stage="search" aria-label="知乎检索">
-        <h4><i>3</i><span>知乎检索</span></h4>
+        <h4><i>3</i><span><small>Step 3</small>知乎检索</span></h4>
         <div class="vf-col-cards" id="vf-col-search"></div>
       </section>
       <section class="vf-col" data-vf-stage="verify" aria-label="来源核验">
-        <h4><i>4</i><span>来源核验</span></h4>
+        <h4><i>4</i><span><small>Step 4</small>来源核验</span></h4>
         <div class="vf-col-cards" id="vf-col-verify"></div>
       </section>
     </div>
@@ -326,10 +374,10 @@
     <!-- 附属岛：设置。声音、手记、养成记忆都收进这一张卡，工具栏只留一个入口 -->
     <div class="sub-island" id="memory-island" data-open="false">
       <div class="sub-island-shell">
-        <section class="memory-panel" id="memory-panel" aria-label="设置" hidden>
+        <section class="memory-panel" id="memory-panel" role="dialog" aria-modal="true" aria-label="设置" hidden>
           <div class="settings-head">
             <strong>设置</strong>
-            <button type="button" class="pill small" id="settings-close">收起</button>
+            <button type="button" class="pill small" id="settings-close" aria-label="关闭设置">关闭</button>
           </div>
           <div class="settings-tools" role="group" aria-label="朗读与手记">
             <button type="button" class="icon-btn" id="read-aloud" aria-pressed="true" aria-label="关声音" title="关闭自动朗读">

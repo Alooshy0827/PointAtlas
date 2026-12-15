@@ -438,7 +438,7 @@ function downloadJournal() {
                   <h3 class="tmd-banner-title">{{ unit.name }}</h3>
                   <p class="tmd-banner-sub">{{ unit.scene }}</p>
                 </div>
-                <button type="button" class="tmd-banner-btn" @click="openJournal(unit.name, unit.items)">
+                <button type="button" class="tmd-banner-btn" aria-label="路线手账" title="路线手账" @click="openJournal(unit.name, unit.items)">
                   <DuoIcon name="list" />
                   <span>路线手账</span>
                 </button>

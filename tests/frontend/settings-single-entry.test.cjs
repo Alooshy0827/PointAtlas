@@ -11,6 +11,8 @@ const dialog = read("pointatlas-home/src/components/SettingsDialog.vue");
 const store = read("pointatlas-home/src/store/home.js");
 const stage = read("pointatlas-home/src/components/ExploreStage.vue");
 const exploreJs = read("frontend/assets/explore.js");
+const exploreHtml = read("frontend/explore.html");
+const exploreCss = read("frontend/assets/explore.css");
 const homeCss = read("pointatlas-home/src/styles/home.css");
 
 test("设置只有一个入口：顶栏齿轮三页常驻，打开的是同一个弹窗", () => {
@@ -48,6 +50,13 @@ test("看山自己那张设置卡仍有入口：从弹窗「去调整」广播�
   assert.match(exploreJs, /addEventListener\("pointatlas:open-explore-settings", \(\) => \{[\s\S]{0,120}setMemoryOpen\(true\)/);
   // 打开看山设置卡时必须先停掉多视角自动播放（主内容框此时是隐藏的）
   assert.match(exploreJs, /pointatlas:open-explore-settings[\s\S]{0,200}cancelPerspectiveAutoplay\(\)/);
+});
+
+test("探索页设置统一为视口级模态弹窗，手机与电脑共用同一层", () => {
+  assert.match(exploreHtml, /id="memory-panel"[^>]*role="dialog"[^>]*aria-modal="true"/);
+  assert.match(exploreCss, /\.island:has\(#memory-panel:not\(\[hidden\]\)\)\s*\{[\s\S]*?position:\s*fixed;[\s\S]*?inset:\s*0;/);
+  assert.match(exploreCss, /#memory-island\.sub-island\[data-open="true"\][\s\S]*?width:\s*min\(780px,\s*100%\)/);
+  assert.match(homeCss, /\.home \.explore-root\.is-settings-open[\s\S]*?z-index:\s*160/);
 });
 
 test("清空数据必须二次确认，危险按钮有专属样式", () => {

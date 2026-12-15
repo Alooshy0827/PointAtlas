@@ -49,7 +49,7 @@ test("识图进度卡固定在点击点旁并由细线直连", () => {
 
 test("主内容框先弹出来，处理完成后进度贴片与连线一起收起", () => {
   assert.match(exploreJs, /if \(vfLink\) vfLink\.hidden = true/);
-  assert.match(exploreJs, /if \(vfWanted\) vfMount\(\);\s*else vfUnmount\(\)/);
+  assert.match(exploreJs, /if \(vfWanted\) \{[\s\S]{0,120}vfMount\(\);[\s\S]{0,260}if \(vfActive && vfKeepAlive\)/);
   assert.ok(
     !/#call\[data-vision-float="true"\] \.sheet-card\[data-body="wait"\]\s*\{\s*display:\s*none/.test(exploreCss),
     "等待期不再把主内容框整体隐藏"
@@ -58,4 +58,51 @@ test("主内容框先弹出来，处理完成后进度贴片与连线一起收�
     !/\.sheet-card\[data-body="wait"\] #reply\s*[,{]/.test(exploreCss),
     "等待期过渡正文保持可见"
   );
+});
+
+test("来源鉴权照参考原图重做：多组流线错峰逐条绘制，并留足完整播放时间", () => {
+  const groups = [...exploreHtml.matchAll(/data-vf-link="(collect|recognize|search|verify)"/g)].map(m => m[1]);
+  assert.deepEqual(groups, ["collect", "recognize", "search", "verify"]);
+
+  const lines = [...exploreHtml.matchAll(/class="vf-line [^"]*"[^>]*pathLength="1"/g)];
+  assert.ok(lines.length >= 12, `应至少有 12 条清晰流线，实际 ${lines.length} 条`);
+  assert.match(exploreHtml, /--vf-delay:80ms/);
+  assert.match(exploreHtml, /--vf-delay:480ms/);
+  assert.match(exploreHtml, /class="vf-port-layer"/);
+  assert.match(exploreCss, /@keyframes vf-ribbon-draw/);
+  assert.match(exploreCss, /stroke-dashoffset:\s*1/);
+  assert.match(exploreCss, /animation-duration:\s*calc\(var\(--vf-duration/);
+  assert.match(exploreCss, /animation-delay:\s*calc\(var\(--vf-delay/);
+  assert.match(exploreCss, /\.vf-port\.is-on\.vf-port-start/);
+  assert.match(exploreCss, /\.vf-port\.is-on\.vf-port-end/);
+  assert.match(
+    exploreCss,
+    /#vision-float \.vf-card\[data-state="running"\]::before\s*\{[\s\S]*?transform:\s*translateY\(-50%\)/
+  );
+  assert.match(exploreCss, /animation:\s*vf-card-glow/);
+  assert.match(exploreCss, /#call\[data-user-mode="child"\] #vision-float/);
+  assert.match(exploreCss, /#vision-float \.vf-flow\s*\{[\s\S]{0,180}min-height:\s*360px/);
+
+  const step = Number(exploreJs.match(/const VF_STEP_MS = (\d+)/)?.[1]);
+  const hold = Number(exploreJs.match(/const VF_COMPLETE_HOLD_MS = (\d+)/)?.[1]);
+  assert.ok(step >= 1400, "每一拍至少停留约 1.4 秒");
+  assert.ok(hold >= 3200, "最后核验组必须留足时间画完");
+  assert.match(exploreJs, /vfVisualQueue\.push\(\{event, data\}\)/);
+  assert.match(exploreJs, /function vfKickPlayback\(\)/);
+  assert.match(exploreJs, /ensurePort\("start"/);
+  assert.match(exploreJs, /ensurePort\("end"/);
+  assert.match(exploreJs, /function vfAllowedInMode\(\)/);
+  assert.match(exploreJs, /if \(!vfAllowedInMode\(\)\)/);
+  assert.match(exploreJs, /vfStageState\.verify === "done" \|\| vfStageState\.verify === "warn"/);
+});
+
+test("桌面端扩大曲线留白，手机端保留原画布与动画参数", () => {
+  assert.match(
+    exploreCss,
+    /@media \(min-width:\s*900px\)\s*\{[\s\S]*?#vision-float\s*\{[\s\S]*?width:\s*min\(1360px/
+  );
+  assert.match(exploreCss, /min-height:\s*420px/);
+  assert.match(exploreCss, /gap:\s*clamp\(44px,\s*5\.6vw,\s*88px\)/);
+  assert.match(exploreCss, /@media \(max-width:\s*899px\)[\s\S]*?min-width:\s*860px/);
+  assert.match(exploreJs, /const wideLayout = typeof window !== "undefined" && Number\(window\.innerWidth\) >= 900/);
 });

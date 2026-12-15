@@ -1450,6 +1450,21 @@ test("16kHz 单声道 WAV 编码器与养成记忆面板可正确工作并支持
   assert.equal(store.size, 0);
 });
 
+test("设置弹窗点击内部保持打开，点击遮罩会关闭", async () => {
+  const {get, fireDocument} = await openDemo();
+  get("btn-settings").fire("click");
+  assert.equal(get("memory-panel").hidden, false);
+  assert.equal(get("memory-island")["data-open"], "true");
+
+  const insidePanel = {closest: selector => selector === "#memory-panel" ? insidePanel : null};
+  fireDocument("pointerdown", {target: insidePanel});
+  assert.equal(get("memory-island")["data-open"], "true");
+
+  // 遮罩位于 #memory-panel 之外；现有 DOM 是 #memory-island 自身，closest 不会命中面板或入口。
+  fireDocument("pointerdown", {target: {closest: () => null}});
+  assert.equal(get("memory-island")["data-open"], "false");
+});
+
 test("先大后小：首次识别大物体时渲染局部细节下钻按钮，点击直接切换该细节", async () => {
   const {get, points, clickPoint} = await openDemo();
   clickPoint(55, 50);
@@ -1870,7 +1885,7 @@ function externalAnchor(href) {
 test("独立探索页：儿童点外链先提醒，家长点外链确认后才打开新标签", async () => {
   const {get, fireDocument, opened} = await openDemo({upload: false});
   const call = get("call");
-  const reminder = "当前处于儿童模式，需要切换至家长模式后才能打开链接。";
+  const reminder = "当前处于儿童模式，请点击右上角模式按钮，切换到家长模式后再打开链接。";
 
   call.setAttribute("data-user-mode", "child");
   const childEvent = fireDocument("click", {

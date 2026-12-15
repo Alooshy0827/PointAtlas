@@ -1003,6 +1003,29 @@
   }
 }
 
+/* 空间不足时，带文字的图标按钮统一降级为纯图标（aria-label/title 保留用途）。 */
+@media (max-width: 480px) {
+  .jnlam-close {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+    gap: 0;
+    justify-content: center;
+  }
+  .jnlam-close-label,
+  .jnlam-back-label { display: none; }
+  .jnlam-back {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+    gap: 0;
+    justify-content: center;
+  }
+  .jnlam-back-arrow { font-size: 1.05rem; }
+}
+
 /* ── 减少动态效果：去掉描线与循环动画，只保留淡入 ────────────── */
 
 @media (prefers-reduced-motion: reduce) {

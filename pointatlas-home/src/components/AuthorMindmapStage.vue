@@ -1029,10 +1029,11 @@ function edgeDelay(edge, index) {
             type="button"
             class="jnlam-close"
             aria-label="关闭答主墙舞台"
+            title="关闭答主墙舞台"
             @click="emit('close')"
           >
             <span class="jnlam-close-x" aria-hidden="true">×</span>
-            <span>合上</span>
+            <span class="jnlam-close-label">合上</span>
           </button>
         </div>
 
@@ -1143,7 +1144,10 @@ function edgeDelay(edge, index) {
           aria-label="主题答主发现横向思维导图"
         >
           <div class="jnlam-branch-bar">
-            <button type="button" class="jnlam-back" @click="backToOverview">← 返回星图</button>
+            <button type="button" class="jnlam-back" aria-label="返回星图" title="返回星图" @click="backToOverview">
+              <span class="jnlam-back-arrow" aria-hidden="true">←</span>
+              <span class="jnlam-back-label">返回星图</span>
+            </button>
             <div class="jnlam-branch-title">
               {{ activeTheme ? activeTheme.shortName : '全部星球' }}
               <small v-if="activeTheme">{{ activeTheme.authors.length }} 位答主 · {{ activeTheme.count }} 篇发现</small>

@@ -40,7 +40,7 @@ test("儿童模式动态知乎原文/外链先提醒切换家长模式", () => {
   const explore = read("frontend/assets/explore.js");
   const app = read("pointatlas-home/src/App.vue");
   const reminder = read("pointatlas-home/src/components/LinkReminder.vue");
-  const phrase = "当前处于儿童模式，需要切换至家长模式后才能打开链接。";
+  const phrase = "当前处于儿童模式，请点击右上角模式按钮，切换到家长模式后再打开链接。";
   assert.ok(explore.includes(phrase));
   assert.ok(reminder.includes(phrase));
   assert.match(explore, /event\.preventDefault\(\);\s*event\.stopPropagation\(\);/s);
