@@ -2020,3 +2020,83 @@
 @media (hover: none) {
   .home .page[data-page="map"] .tmd-popover { animation-name: none; }
 }
+
+@media (max-width: 860px) {
+  /* §17 20:9 手机端专项适配：当前节点弹出卡改回流内展开，自动下推后续节点不再遮挡 Node 2；
+     放开路径纵向滚动、放宽气泡与铭牌行数，并让 3D 看山在 HUD 下层行走不挡战绩与气泡。 */
+  .home .page[data-page="map"] {
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .home .page[data-page="map"] .page-body.tmd-shell {
+    height: auto;
+    min-height: calc(100dvh - var(--topbar-h, 62px));
+    padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+  }
+  .tmd-layout,
+  .tmd-main,
+  .tmd-unit,
+  .tmd-path,
+  .tmd-nodes {
+    flex: 0 0 auto;
+    min-height: 0;
+  }
+  .tmd-nodes {
+    gap: 14px;
+    justify-content: flex-start;
+  }
+  .tmd-node-row {
+    transform: translateX(calc(var(--dx, 0px) * .36));
+  }
+  .tmd-node-row:has(.tmd-popover) {
+    transform: none;
+  }
+  .tmd-popover {
+    position: relative;
+    left: auto;
+    right: auto;
+    top: auto;
+    bottom: auto;
+    transform: none;
+    margin: 12px auto 4px;
+    width: min(304px, calc(100vw - 28px));
+    animation: none;
+  }
+  .tmd-popover .tmd-popover-arrow {
+    left: 50%;
+    top: -10px;
+    transform: translateX(-50%);
+  }
+  .tmd-guide-bubble {
+    padding: 8px 12px 9px;
+  }
+  .tmd-guide-bubble p {
+    -webkit-line-clamp: 3;
+    font-size: .78rem;
+    line-height: 1.42;
+  }
+  .tmd-node-caption {
+    width: auto;
+    max-width: min(268px, calc(100vw - 44px));
+    padding: 3px 10px;
+  }
+  .tmd-node-q strong {
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+  .tmd-unit > .tmd-stats,
+  .tmd-guide,
+  .tmd-switch {
+    position: relative;
+    z-index: 10;
+  }
+  .m3d-actor {
+    z-index: 2;
+    pointer-events: none;
+  }
+  .home .page[data-page="map"] .tmd-bury {
+    max-height: calc(100dvh - var(--topbar-h, 62px) - 110px);
+    padding-bottom: 18px;
+    background: #fffdf8;
+  }
+}

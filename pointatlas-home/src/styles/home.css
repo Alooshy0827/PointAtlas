@@ -5590,3 +5590,65 @@
   }
 }
 
+
+@media (max-width: 899px) {
+  /* 20:9 手机端专项适配：同步 --topbar-h 为真实 62px，寻宝任务条改为顶栏下方通栏胶囊不再裁切或压住照片中心 */
+  :root, .home { --topbar-h: 62px; }
+  .home .quest-banner:not(.is-celebrate) {
+    top: calc(var(--topbar-h, 62px) + 6px + env(safe-area-inset-top, 0px));
+    left: 10px; right: 10px;
+    transform: none;
+    width: auto; max-width: none;
+    min-height: 44px;
+    padding: 4px 6px 4px 12px;
+    justify-content: space-between;
+    z-index: 66;
+  }
+  .home .quest-banner .quest-copy {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .home:has(#call[data-chat-full="true"]) .quest-banner {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+@media (max-width: 520px) {
+  /* 手记日历工具栏改为双行布局：首行左月/周切换 + 右「回到今天」，次行居中年月，消除 360px 裁切与重叠 */
+  .jnl-calendar-toolbar {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    grid-template-rows: auto auto;
+    row-gap: 6px;
+    column-gap: 6px;
+    align-items: center;
+  }
+  .jnl-calendar-views { grid-column: 1; grid-row: 1; order: initial; }
+  .jnl-calendar-today {
+    grid-column: 3; grid-row: 1; order: initial;
+    justify-self: end; margin-left: 0;
+    min-height: 32px; height: 32px; padding: 0 10px;
+    font-size: 12px; white-space: nowrap;
+  }
+  .jnl-calendar-period {
+    grid-column: 1 / -1; grid-row: 2; order: initial;
+    justify-content: center; width: 100%; margin-left: 0; gap: 6px;
+  }
+  .jnl-calendar-page { padding: 10px 6px 8px; }
+  .jnl-cal-label { font-size: 12px; line-height: 1.18; }
+  /* 手记详情纸页底部的发现计数邮戳改流内排布，不再压住摘录正文 */
+  .jnl-scrap-counter { position: static; margin: 12px auto 0; }
+  .jnl-scrap-doodle { display: none; }
+  /* 藏宝图手账分享弹窗：文案区留足高度、底部三钮规整为 2+1 网格不裁切 */
+  .tmap-textarea { min-height: 92px; }
+  .tmap-sheet-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+  .tmap-sheet-actions .tmap-link-cta {
+    grid-column: 1 / -1;
+    justify-content: center;
+  }
+}

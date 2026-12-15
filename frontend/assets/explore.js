@@ -521,7 +521,8 @@
     chatToggle.id = "chat-toggle";
     chatToggle.setAttribute("aria-expanded", "false");
     chatToggle.setAttribute("aria-controls", "chat-thread");
-    chatToggle.hidden = true;
+    const isMobileViewport = () => typeof window !== "undefined" && typeof window.innerWidth === "number" && window.innerWidth < 900;
+    chatToggle.hidden = !isMobileViewport();
     const chatToggleSvg = (() => {
       let svg;
       if (typeof document.createElementNS === "function") {
@@ -760,16 +761,23 @@
       chatRound = 0;
       chatPendingPoint = null;
       chatVoiceDraft = false;
-      if (chatToggle) chatToggle.hidden = true;
+      if (chatToggle) chatToggle.hidden = !isMobileViewport();
     }
 
     chatToggle.addEventListener("click", () => {
       if (call) call.setAttribute("data-chat-full", "true");
       chatToggle.setAttribute("aria-expanded", "true");
+      if (typeof requestFrame === "function") {
+        requestFrame(() => { chatScrollBottom(true); });
+      }
     });
     chatClose.addEventListener("click", () => {
       if (call) call.removeAttribute("data-chat-full");
       chatToggle.setAttribute("aria-expanded", "false");
+      if (typeof exitTalking === "function") exitTalking();
+      if (typeof requestFrame === "function") {
+        requestFrame(() => { layoutFrame(); publishToolsRect(); parkMascot(); });
+      }
     });
 
     // ── 通话式背景层：实时摄像头 / 冻结帧 / 静态图 ───────────────
@@ -939,7 +947,9 @@
         const safeY = dockTop > 160 ? Math.max(68, dockTop - size - 24) : Math.max(68, Math.round(vh * 0.45));
         return {x: Math.max(16, box.left + 16), y: safeY};
       }
-      return {x: box.left + 6, y: rawY};
+      const vhNow = typeof window !== "undefined" && typeof window.innerHeight === "number" ? window.innerHeight : 860;
+      const clampedY = box.height <= 4 ? Math.min(vhNow - size - 14, rawY) : rawY;
+      return {x: box.left + 6, y: clampedY};
     }
     function homeSpot() {
       const rect = frameBox();
@@ -2534,12 +2544,31 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         top = stageBox.height - 64;
       }
       const dockEl = el("dock");
-      if (dockEl && typeof dockEl.getClientRects === "function" && dockEl.getClientRects().length) {
-        const d = dockEl.getBoundingClientRect();
-        const toolsLeft = stageBox.left + left;
-        const overlaps = d.right > toolsLeft && d.left < toolsLeft + 110;   // 底栏真的压在这两个按钮上面
-        if (d.height > 0 && overlaps && (!hasFrame || box.bottom > d.top)) {
-          top = Math.min(top, d.top - stageBox.top - 52);
+      const emptyVisible = emptyEl && !emptyEl.hidden && typeof emptyEl.getBoundingClientRect === "function";
+      const islandBox = island && typeof island.getBoundingClientRect === "function" ? island.getBoundingClientRect() : null;
+      const islandRight = islandBox ? (islandBox.right ?? (islandBox.left + islandBox.width)) : 0;
+      const stageRight = stageBox.right ?? (stageBox.left + stageBox.width);
+      const sideBySide = !!islandBox && islandBox.width > 0 &&
+        (islandRight <= stageBox.left + 1 || islandBox.left >= stageRight - 1);
+      if (!sideBySide) {
+        // 20:9 手机相机主界面：工具钮固定在取景画面右下角；有紧凑识物卡时贴卡顶沿上方，收起聊天框时贴画面底部，与「对话」呼出钮平齐
+        const dockVisible = !!(dockEl && typeof dockEl.getClientRects === "function" && dockEl.getClientRects().length);
+        left = Math.max(8, stageBox.width - 108);
+        if (islandBox && islandBox.height > 20 && islandBox.top > stageBox.top + 60) {
+          top = islandBox.top - stageBox.top - 54;
+        } else if (dockVisible) {
+          top = dockEl.getBoundingClientRect().top - stageBox.top - 54;
+        } else {
+          top = stageBox.height - 56;
+        }
+      } else {
+        if (dockEl && typeof dockEl.getClientRects === "function" && dockEl.getClientRects().length) {
+          const d = dockEl.getBoundingClientRect();
+          const toolsLeft = stageBox.left + left;
+          const overlaps = d.right > toolsLeft && d.left < toolsLeft + 110;   // 底栏真的压在这两个按钮上面
+          if (d.height > 0 && overlaps && (!hasFrame || box.bottom > d.top)) {
+            top = Math.min(top, d.top - stageBox.top - 52);
+          }
         }
       }
       top = Math.max(8, Math.min(stageBox.height - 52, top));

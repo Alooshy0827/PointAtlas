@@ -6231,3 +6231,248 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
 .stage-tools .icon-btn:active:not(:disabled) { transform: translate(1px, 1px); }
 .stage-tools .ico { width: 22px; height: 22px; }
 .stage-tools #btn-album { background: #ffe075; }
+
+@media (max-width: 899px) {
+  /* 20:9 手机端专项适配（摄像头画面为主 + 聊天框作为呼出选项）：
+     1) 顶栏统一 62px，实时摄像头 / 照片取景占满主屏；
+     2) 默认收起底部大输入框 .dock 与追问气泡，仅保留底部悬浮「对话」呼出胶囊 + 相册/翻转镜头 + 看山；
+     3) 识物结果以紧凑底部浮卡呈现（留出 65%+ 完整画面），点「对话」随时呼出完整聊天抽屉。 */
+  :root { --topbar-h: 62px; }
+  .solo-topbar #solo-mode { height: 44px; min-height: 44px; }
+  #call[data-mode="camera"] > .empty { display: none !important; }
+  #call[data-mode="camera"] .stage .media-backdrop {
+    display: block;
+    opacity: 0.42;
+    filter: blur(18px) saturate(1.08);
+    transform: scale(1.12);
+  }
+  #call[data-mode="still"]:has(> .empty:not([hidden])) .stage::after {
+    content: "相机取景框 · 点右下角开启镜头或选图";
+    position: absolute;
+    left: 50%;
+    top: 24%;
+    transform: translate(-50%, -50%);
+    width: min(260px, 76vw);
+    height: 118px;
+    display: grid;
+    place-items: center;
+    text-align: center;
+    padding: 0 14px;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--ink-soft);
+    border: 2px dashed rgba(var(--blue-rgb, 18, 97, 212), 0.34);
+    border-radius: 20px;
+    background: rgba(255, 253, 247, 0.42);
+    pointer-events: none;
+  }
+  .call > .empty {
+    top: auto;
+    left: 12px;
+    right: 12px;
+    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+    max-height: min(352px, 46dvh);
+    padding: 12px 12px 10px;
+    gap: 8px;
+    justify-content: flex-start;
+    background: rgba(255, 250, 240, 0.94);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  .call > .empty > strong { font-size: 1.32rem; }
+  .toast {
+    top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + 8px);
+    bottom: auto;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    max-width: calc(100vw - 24px);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    z-index: 68;
+  }
+  /* 默认摄像头主视图（未呼出聊天框）：隐藏常驻大输入框 .dock / 标签条 / 追问大泡，把舞台还给镜头 */
+  #call:not([data-chat-full="true"]) .island {
+    gap: 0;
+    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  #call:not([data-chat-full="true"]) .island[data-state="idle"],
+  #call:not([data-chat-full="true"]) .island[data-state="intro"] {
+    padding-bottom: 0;
+  }
+  #call:not([data-chat-full="true"]) .island > .dock,
+  #call:not([data-chat-full="true"]) .island > .dock-above,
+  #call:not([data-chat-full="true"]) .island > .note {
+    display: none;
+  }
+  #call:not([data-chat-full="true"]) .island[data-state="idle"] .island-body,
+  #call:not([data-chat-full="true"]) .island[data-state="intro"] .island-body {
+    display: none;
+  }
+  /* 识物后：以紧凑底部浮卡展示要点，保留上方 65%+ 完整取景/照片画面 */
+  #call:not([data-chat-full="true"]) .island[data-state="sheet"] {
+    max-height: min(236px, 31dvh);
+  }
+  #call:not([data-chat-full="true"]) .island[data-state="sheet"] .island-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  #call:not([data-chat-full="true"]) .island[data-state="sheet"] .island-inner,
+  #call:not([data-chat-full="true"]) .island[data-state="sheet"] .guide {
+    flex: 1 1 auto;
+    min-height: 0;
+    gap: 0;
+  }
+  #call:not([data-chat-full="true"]) .island[data-state="sheet"] .nudge-card,
+  #call:not([data-chat-full="true"]) .island[data-state="sheet"] #guide-nudge-card {
+    display: none !important;
+  }
+  #call:not([data-chat-full="true"]) .guide[data-stage="nudge"] .sheet-card {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+  }
+  #call:not([data-chat-full="true"]) .island[data-state="sheet"] .sheet-card {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  #call:not([data-chat-full="true"]) .island[data-state="sheet"] .guide-head-bar {
+    padding: 6px 10px 5px;
+  }
+  #call:not([data-chat-full="true"]) .island[data-state="sheet"] .guide-handle {
+    gap: 1px;
+  }
+  #call:not([data-chat-full="true"]) .island[data-state="sheet"] .peek {
+    font-size: 1.2rem;
+    line-height: 1.15;
+  }
+  #call:not([data-chat-full="true"]) .island[data-state="sheet"] .sheet {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding: 6px 12px 8px;
+  }
+  #call:not([data-chat-full="true"]) .island[data-state="sheet"] #chain {
+    display: none;
+  }
+  #call:not([data-chat-full="true"]) .island[data-state="sheet"] .guide-head-bar {
+    padding: 6px 10px 5px;
+    min-height: 0;
+  }
+  #call:not([data-chat-full="true"]) .island[data-state="sheet"] .peek-head {
+    gap: 4px;
+    row-gap: 2px;
+  }
+  /* 呼出聊天框主胶囊：始终可见、与右下角相册/翻转镜头按钮水平齐平、0 重叠 */
+  #call:not([data-chat-full="true"]) #chat-toggle[hidden],
+  #call:not([data-chat-full="true"]) #chat-toggle,
+  #call:not([data-chat-full="true"]) .chat-toggle {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    position: absolute;
+    top: auto;
+    right: 108px;
+    bottom: calc(100% + 16px + env(safe-area-inset-bottom, 0px));
+    height: 44px;
+    min-height: 44px;
+    padding: 0 15px;
+    border: 2px solid #ffffff;
+    border-radius: 999px;
+    background: var(--zhihu-blue-deep);
+    color: #ffffff;
+    box-shadow: 0 4px 12px rgba(15, 95, 214, 0.28);
+    font-size: 0.9rem;
+    font-weight: 700;
+    z-index: 49;
+  }
+  #call:not([data-chat-full="true"]) #chat-toggle:hover,
+  #call:not([data-chat-full="true"]) .chat-toggle:hover {
+    background: var(--zhihu-blue);
+  }
+  #call:not([data-chat-full="true"]) .island[data-state="sheet"] #chat-toggle,
+  #call:not([data-chat-full="true"]) .island[data-state="bubble"] #chat-toggle,
+  #call:not([data-chat-full="true"]) .island[data-state="busy"] #chat-toggle {
+    bottom: calc(100% + 10px);
+  }
+  /* 呼出聊天框全屏抽屉态：完整对话记录 + 看山气泡 + 讲稿 + 标签条 + 语音/文字底栏 */
+  #call[data-chat-full="true"] .stage-tools { display: none; }
+  #call[data-chat-full="true"] .pip {
+    opacity: 0 !important;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  #call[data-chat-full="true"] #chat-toggle,
+  #call[data-chat-full="true"] .chat-toggle { display: none !important; }
+  #call[data-chat-full="true"] .island-body {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    opacity: 1;
+  }
+  #call[data-chat-full="true"] .chat-thread-head { display: flex; }
+  #call[data-chat-full="true"] .island[data-state="idle"] .chat-list:empty::after,
+  #call[data-chat-full="true"] .island[data-state="intro"] .chat-list:empty::after {
+    content: "点右上角「返回」对准好奇的东西拍一张，就能和看山边看边聊啦～";
+    display: block;
+    margin: 24px 8px;
+    padding: 14px 16px;
+    border-radius: 16px;
+    background: var(--sheet);
+    border: var(--line-soft);
+    color: var(--ink-soft);
+    font-size: 0.9rem;
+    line-height: 1.55;
+    text-align: center;
+  }
+  #call[data-chat-full="true"] .island > .dock-above {
+    flex-wrap: nowrap;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  #call[data-chat-full="true"] .island > .dock-above > .nudge-side {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    -webkit-mask-image: none;
+            mask-image: none;
+  }
+  #call[data-chat-full="true"] .island > .dock-above > .nudge-side .options,
+  #call[data-chat-full="true"] .island > .dock-above > .nudge-side .nudge-track,
+  #call[data-chat-full="true"] .island > .dock-above > .nudge-side .marquee-track {
+    justify-content: flex-start;
+    transform: none !important;
+    animation: none !important;
+  }
+  #call[data-chat-full="true"] .island > .dock-above > .trail-bar {
+    flex: 0 1 auto;
+    max-width: 42%;
+  }
+  #chain .chain-sum-link {
+    flex-wrap: wrap;
+    row-gap: 2px;
+    white-space: normal;
+  }
+  #chain .chain-sum-text,
+  #chain .chain-sum-credit {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+  }
+}
+
+@media (max-width: 430px) {
+  /* 360px-430px 20:9 窄屏：保证「今日知乎奇妙灵感」标题一行完整显示不拆单字 */
+  .hot-sparks-head-row { gap: 6px; flex-wrap: nowrap; }
+  .hot-sparks-head { min-width: 0; font-size: .78rem; white-space: nowrap; }
+  #hot-sparks-head-text { white-space: nowrap; font-size: .78rem; }
+  .hot-sparks-nav { flex: none; gap: 4px; }
+  .hot-sparks-nav > button { width: 28px; height: 28px; min-width: 28px; min-height: 28px; padding: 0; }
+}
