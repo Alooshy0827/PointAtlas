@@ -6,11 +6,25 @@
   <meta name="theme-color" content="#fff8e5">
   <title>指间万象 · 首页</title>
   <link rel="icon" href="data:,">
-  <script type="module" crossorigin src="./assets/index-BAmpyuZn.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-CQq-76-I.css">
+  <script type="module" crossorigin src="./assets/index-wwR9o8A2.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-N8tHozmm.css">
 </head>
 <body>
-<div id="app"></div>
+<div id="app">
+  <main role="status" style="display:grid;place-content:center;min-height:90vh;text-align:center;background:#eff6e9;color:#345672;font:17px/1.7 system-ui">
+    <strong>指间万象正在准备探索画面…</strong>
+    <div id="boot-help" hidden>
+      <p>加载有点慢，请检查网络。</p>
+      <a href="">重新加载</a>　<a href="/">打开独立探索页</a>
+    </div>
+  </main>
+</div>
+<script>
+  setTimeout(function () {
+    var help = document.getElementById('boot-help')
+    if (help) help.hidden = false
+  }, 8000)
+</script>
 <noscript><p class="noscript">指间万象需要启用 JavaScript 才能使用。</p></noscript>
 </body>
 </html>

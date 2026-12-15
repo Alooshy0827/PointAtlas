@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -66,7 +67,13 @@ class PlanetsAndHomeRouteTests(unittest.TestCase):
 
         home_resp = self.client.get("/home/")
         self.assertEqual(home_resp.status_code, 200)
-        self.assertIn("<div id=\"app\"></div>", home_resp.text)
+        self.assertRegex(home_resp.text, r'<div id="app">\s*<main role="status"')
+        self.assertIn('id="boot-help"', home_resp.text)
+        entry = re.search(r'<script[^>]*src="\./(assets/[^"]+\.js)"', home_resp.text)
+        self.assertIsNotNone(entry)
+        script = self.client.get(f"/home/{entry.group(1)}")
+        self.assertEqual(script.status_code, 200)
+        self.assertIn("javascript", script.headers["content-type"])
 
 
 class CredentialsAndFallbackTests(unittest.IsolatedAsyncioTestCase):
