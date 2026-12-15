@@ -249,8 +249,8 @@ def _strip_fillers(norm: str) -> str:
 #    用整句声母骨架与高频指令比对，救回这类误识。
 #    安全性：骨架必须覆盖整句（不是子串匹配），"需要"(xy) 不会撞上"下一页"(xyy)。
 #    2 字骨架（jb/xt/wy/wz）太短易撞，只在当前状态允许该意图时启用
-#    （st=None 的离线评估模式视为全允许）。PAPERPAL_INTENT_FUZZY=0 一键回滚。
-INTENT_FUZZY = os.getenv("PAPERPAL_INTENT_FUZZY", "1").strip().lower() not in (
+#    （st=None 的离线评估模式视为全允许）。POINTATLAS_INTENT_FUZZY=0 一键回滚。
+INTENT_FUZZY = os.getenv("POINTATLAS_INTENT_FUZZY", "1").strip().lower() not in (
     "0", "false", "off", "no")
 
 _FUZZY_SKELETONS: tuple[tuple[str, Intent], ...] = (

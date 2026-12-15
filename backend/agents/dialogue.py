@@ -23,7 +23,7 @@ from backend.config import OUTPUT_DIR
 SESSION_ROOT = OUTPUT_DIR / "sessions"
 # 送模型的短窗口（3 轮由调用方另限）；持久审计保留当前会话完整记录（C09）。
 MAX_TURNS = 30
-FULL_KEEP = os.getenv("PAPERPAL_HISTORY_FULL", "1") not in (
+FULL_KEEP = os.getenv("POINTATLAS_HISTORY_FULL", "1") not in (
     "0", "false", "off", "no")
 ARCHIVE_NAME = "turns_all.jsonl"
 _LOCK = threading.RLock()

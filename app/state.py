@@ -669,7 +669,7 @@ class StateMachine:
         if (self._book_gone_stable(now) and not self._explore_asked
                 and not C.EXPLORE_CHILD_INITIATED
                 and self._explore_cooldown_ok(now)):
-            # 回滚路径（PAPERPAL_EXPLORE_CHILD_INITIATED=0）：书推走先问一句，
+            # 回滚路径（POINTATLAS_EXPLORE_CHILD_INITIATED=0）：书推走先问一句，
             # 孩子同意才生成场景。V2 冷却用于斩断书抖动时的重复邀请。
             self._explore_asked = True
             self._explore_confirmed = False

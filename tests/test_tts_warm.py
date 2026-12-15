@@ -42,7 +42,7 @@ class _WarmCase(unittest.TestCase):
             "TTS_WARM_DIR": str(self._dir),
             "TTS_WARM_MAX_MB": "50",
             "TTS_WARM_MAX_CHARS": "300",
-            "PAPERPAL_TTS_WARM": "1",
+            "POINTATLAS_TTS_WARM": "1",
         }
         patcher = mock.patch.dict(os.environ, self._env)
         patcher.start()
@@ -77,7 +77,7 @@ class TestGate(_WarmCase):
         self.assertFalse(W.enabled())
 
     def test_disabled_by_switch(self):
-        os.environ["PAPERPAL_TTS_WARM"] = "0"
+        os.environ["POINTATLAS_TTS_WARM"] = "0"
         self.assertFalse(W.enabled())
 
     def test_dormant_zero_side_effect(self):

@@ -664,7 +664,7 @@ class PageTracker:
         # 书页搜索 ROI（相机像素）：由 calib.json 把“书页画布”反算到相机坐标，
         # 防止视野变宽后把灰垫板/白桌面当成书。None = 全画面搜索。
         self.roi: tuple[int, int, int, int] | None = None
-        # 最近几帧矫正页图：书页稳定后选最清晰一帧（PAPERPAL_CAPTURE_FUSION）
+        # 最近几帧矫正页图：书页稳定后选最清晰一帧（POINTATLAS_CAPTURE_FUSION）
         self._recent: list[tuple[float, np.ndarray]] = []
         self._change_since: float | None = None
         self.page_threshold: float | None = self.diff_threshold   # 诊断用
@@ -687,7 +687,7 @@ class PageTracker:
         所以这段窗口要覆盖到新投影真正出现在相机里并稳定为止。
         权衡：窗口内 _remember() 逐帧刷新基准，恰在窗口里发生的真实翻页会被吞，
         因此窗口必须短且只覆盖已知投影变化，不能靠放宽阈值或全局屏蔽来替代。
-        默认 1.0 s 可由 PAPERPAL_PAGE_ABSORB_S 覆盖，便于真机做 2 s A/B 对照。
+        默认 1.0 s 可由 POINTATLAS_PAGE_ABSORB_S 覆盖，便于真机做 2 s A/B 对照。
         """
         dur = C.PAGE_ABSORB_S if duration is None else float(duration)
         self._absorb_until = max(self._absorb_until, now + dur)

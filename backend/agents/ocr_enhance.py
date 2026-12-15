@@ -2,16 +2,16 @@
 
 策略（保守，不盲融合）：
 1. 先跑一次 RapidOCR，拿到行框与置信度；
-2. 只对 score < `PAPERPAL_OCR_SR_MIN_SCORE` 的行做 ROI 处理：
+2. 只对 score < `POINTATLAS_OCR_SR_MIN_SCORE` 的行做 ROI 处理：
    - 有 `models/sr/super-resolution-10.onnx` 时走 ONNX 超分（3×，仅 Y 通道）；
    - 模型缺失/失败回退 Lanczos 2× + CLAHE + 轻锐化；
 3. 复识别 ROI，只有置信度明显提升才替换原行文本（防止模型“脑补字”）。
 4. 整页基线为空时，才对整页做一次增强复识别。
 
 开关：
-    PAPERPAL_OCR_ENHANCE=auto|off   默认 auto
-    PAPERPAL_OCR_SR=roi|off         默认 roi（仅 ROI）
-    PAPERPAL_OCR_SR_MIN_SCORE=0.80  低于此分数才超分
+    POINTATLAS_OCR_ENHANCE=auto|off   默认 auto
+    POINTATLAS_OCR_SR=roi|off         默认 roi（仅 ROI）
+    POINTATLAS_OCR_SR_MIN_SCORE=0.80  低于此分数才超分
 """
 from __future__ import annotations
 
@@ -26,13 +26,13 @@ from . import ocr_text
 
 ROOT = Path(__file__).resolve().parents[2]
 SR_MODEL = Path(os.getenv(
-    "PAPERPAL_OCR_SR_MODEL",
+    "POINTATLAS_OCR_SR_MODEL",
     str(ROOT / "models" / "sr" / "super-resolution-10.onnx")))
-ENHANCE = os.getenv("PAPERPAL_OCR_ENHANCE", "auto").strip().lower()
-SR_MODE = os.getenv("PAPERPAL_OCR_SR", "off").strip().lower()
-SR_MIN_SCORE = float(os.getenv("PAPERPAL_OCR_SR_MIN_SCORE", "0.80"))
+ENHANCE = os.getenv("POINTATLAS_OCR_ENHANCE", "auto").strip().lower()
+SR_MODE = os.getenv("POINTATLAS_OCR_SR", "off").strip().lower()
+SR_MIN_SCORE = float(os.getenv("POINTATLAS_OCR_SR_MIN_SCORE", "0.80"))
 # 整页置信度已经很好时不启动 ROI 超分：离线 A/B 显示收益≈0、耗时 +0.8s。
-SR_PAGE_SCORE = float(os.getenv("PAPERPAL_OCR_SR_PAGE_SCORE", "0.85"))
+SR_PAGE_SCORE = float(os.getenv("POINTATLAS_OCR_SR_PAGE_SCORE", "0.85"))
 
 _SR = None
 _SR_FAIL: str | None = None

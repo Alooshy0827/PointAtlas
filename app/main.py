@@ -143,7 +143,7 @@ class App:
         self._page_diag_fp = None
         self._page_diag_dir = None
         self._page_diag_last_img = 0.0
-        if os.getenv("PAPERPAL_PAGE_DIAG") == "1":
+        if os.getenv("POINTATLAS_PAGE_DIAG") == "1":
             diag_dir = Path("data/diag/page_diag")
             diag_dir.mkdir(parents=True, exist_ok=True)
             self._page_diag_dir = diag_dir
@@ -1139,7 +1139,7 @@ class App:
         """连续"没听清"的递进引导（config.VOICE_UNCLEAR_POOL，见 BBC 儿童语音
         原则：不让孩子卡在错误循环里，每次失败给更具体的下一步，最后提供
         语音之外的替代路径）。任何一句被听懂（含歧义/否定这类"听清了但
-        不执行"）都会把 streak 清零。PAPERPAL_VOICE_RETRY=0 回滚旧固定文案。"""
+        不执行"）都会把 streak 清零。POINTATLAS_VOICE_RETRY=0 回滚旧固定文案。"""
         idx = min(self._unclear_streak, len(C.VOICE_UNCLEAR_POOL) - 1)
         line = C.VOICE_UNCLEAR_POOL[idx] if C.VOICE_RETRY_ESCALATE \
             else C.VOICE_UNCLEAR_TEXT
@@ -2084,7 +2084,7 @@ class App:
         # S4a：用进入时那只手的指尖判定锚点（漂移超限时暂停，避免误命中）
         if self.machine.state == state.State.S4A and pointing_ok:
             # 中位数投票触点：停留窗口 ~10+ 样本的逐轴中位数，当帧瞬时抖动/单帧
-            # 误检不再直接决定命中点（PAPERPAL_POINT_MEDIAN=0 回滚当帧瞬时值）。
+            # 误检不再直接决定命中点（POINTATLAS_POINT_MEDIAN=0 回滚当帧瞬时值）。
             tip_px = self.last_tip
             if C.POINT_DWELL_MEDIAN and self.dwell.fired and self.calib is not None:
                 med = self.dwell.median_point()
@@ -2406,7 +2406,7 @@ class App:
     def _music_check(self):
         """氛围态轻背景乐：阅读/讲述/答问/识字态、TTS 出声、家长静音时一律停。
 
-        默认开（PAPERPAL_MUSIC=0 回滚）：enabled=False 直接返回，不碰混音器、零开销。
+        默认开（POINTATLAS_MUSIC=0 回滚）：enabled=False 直接返回，不碰混音器、零开销。
         静音时也不调 is_playing()，避免 no-audio 下无谓初始化音频设备。
         """
         if not self.music.enabled:
@@ -3043,7 +3043,7 @@ class App:
             print(f"[calib] ⚠️ 漂移 {mm:.1f} mm 超限：已暂停指物，按 K 重标")
 
     def _page_diag(self, obs, now: float):
-        """PAPERPAL_PAGE_DIAG=1 时落逐帧帧差/阈值，并定时存矫正页图。
+        """POINTATLAS_PAGE_DIAG=1 时落逐帧帧差/阈值，并定时存矫正页图。
 
         除帧差外还记录吸收窗、连续计时与投影状态，用于把"投影变化 → flip
         → 相机帧差 → 吸收结束 → page.changed"严格对齐。提示状态取自上一帧
@@ -3477,7 +3477,7 @@ class App:
                             except Exception:
                                 self._card_pos_px = None
                         if self._hand_pointing(hand_result):
-                            # One Euro 指尖滤波（PAPERPAL_TIP_FILTER=0 回滚原始值）：
+                            # One Euro 指尖滤波（POINTATLAS_TIP_FILTER=0 回滚原始值）：
                             # 静止时强平滑压住 ONNX 逐帧抖动，快速移动时低延迟跟上。
                             tip_cam = (self.tip_filter.update(hand_result.tip[0],
                                                               hand_result.tip[1], now)
@@ -3603,7 +3603,7 @@ class App:
             except Exception as exc:
                 self._loop_error("eye_rest", exc, now)
 
-            # 背景乐：只在非阅读氛围态轻放，TTS/静音即停（默认开，PAPERPAL_MUSIC=0 回滚）
+            # 背景乐：只在非阅读氛围态轻放，TTS/静音即停（默认开，POINTATLAS_MUSIC=0 回滚）
             try:
                 self._music_check()
             except Exception as exc:
@@ -3671,7 +3671,7 @@ class App:
                 pass
         voice.stop()
         self.video.stop()
-        # PAPERPAL_PAGE_DIAG=1 时打开的 trace.jsonl：显式关闭，避免缓冲丢尾部
+        # POINTATLAS_PAGE_DIAG=1 时打开的 trace.jsonl：显式关闭，避免缓冲丢尾部
         if self._page_diag_fp is not None:
             try:
                 self._page_diag_fp.close()

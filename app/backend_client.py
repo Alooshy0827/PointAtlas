@@ -141,7 +141,7 @@ class BackendClient:
         # page_id 来自后端 JSON，拼路径前先收窄字符集，避免异常值带 ../ 逃出目录。
         safe = re.sub(r"[^A-Za-z0-9._-]", "_", str(page_id))[:64] or "audio"
         safe = re.sub(r"\.{2,}", "_", safe)
-        dest = Path(tempfile.gettempdir()) / "paperpal_audio" / f"{safe}.wav"
+        dest = Path(tempfile.gettempdir()) / "pointatlas_audio" / f"{safe}.wav"
         tmp = dest.with_name(f"{dest.name}.{threading.get_ident()}.part")
         try:
             dest.parent.mkdir(parents=True, exist_ok=True)

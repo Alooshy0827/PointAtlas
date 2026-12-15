@@ -42,9 +42,9 @@ def port_available(host: str = "127.0.0.1", port: int = 8000) -> bool:
 if __name__ == "__main__":
     # 默认仅本机回环：服务无鉴权，/outputs 会暴露会话录音与页图，全网卡默认等于
     # 把儿童录音/页图直接暴露给局域网任意设备。需要平板/投影机经局域网访问时，
-    # 才显式设 PAPERPAL_HOST=0.0.0.0，且仅限受信任局域网（见 .env.example）。
-    host = (os.getenv("PAPERPAL_HOST") or "127.0.0.1").strip()
-    port = int(os.getenv("PAPERPAL_PORT") or "8000")
+    # 才显式设 POINTATLAS_HOST=0.0.0.0，且仅限受信任局域网（见 .env.example）。
+    host = (os.getenv("POINTATLAS_HOST") or "127.0.0.1").strip()
+    port = int(os.getenv("POINTATLAS_PORT") or "8000")
     # 重开就生效：先结束占着同一个端口的旧后端（含 venv 启动器），再做端口自检。
     kill_stale_siblings(("run_web.py",), label="后端进程")
     for _ in range(10):

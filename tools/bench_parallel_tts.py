@@ -82,7 +82,7 @@ def main(argv=None) -> int:
         print("[tts] 没有旁白")
         return 2
 
-    with tempfile.TemporaryDirectory(prefix="paperpal_tts_bench_") as td:
+    with tempfile.TemporaryDirectory(prefix="pointatlas_tts_bench_") as td:
         td = Path(td)
         # 顺序：生产链路（单模型 + 锁）
         t0 = time.perf_counter()

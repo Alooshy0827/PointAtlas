@@ -44,7 +44,7 @@ def _comp(base, ann):
 def _speak(char: str):
     from backend.agents import speech
 
-    out = Path(tempfile.gettempdir()) / "paperpal_pinyin.wav"
+    out = Path(tempfile.gettempdir()) / "pointatlas_pinyin.wav"
     try:
         path, engine = speech.speak_to_file(char, out)
         print(f"[拼音] 朗读「{char}」→ {engine}")

@@ -6,7 +6,7 @@
     t_total = book_pipeline.start 返回（成片发布 + 索引）
     冷启动预算按 t_total ≤ 480 秒判分（官方“不超过 8 分钟”）。
 
-数据隔离：默认写到 data/coldstart_<book>_<时间>/，通过 PAPERPAL_DATA_DIR
+数据隔离：默认写到 data/coldstart_<book>_<时间>/，通过 POINTATLAS_DATA_DIR
 让 backend.config 把 books/output/jobs 全部落到该目录，不碰现场演示缓存。
 
 用法：
@@ -49,7 +49,7 @@ def main(argv=None) -> int:
         import shutil
         shutil.rmtree(data_dir)
     data_dir.mkdir(parents=True, exist_ok=True)
-    os.environ["PAPERPAL_DATA_DIR"] = str(data_dir)
+    os.environ["POINTATLAS_DATA_DIR"] = str(data_dir)
     # 冷启动默认走快速成片，不逐页调用 14B；现场需要 AI 页视频时另行开启。
     os.environ.setdefault("BOOK_VIDEO_MODE", "fast")
     os.environ.setdefault("BOOK_AI_VIDEO", "0")

@@ -455,7 +455,7 @@ async def render_page(image_path: str | Path, panels: list[tuple], prompt: str,
     from backend.agents import video_router
     from backend.agents.video_comfy import stable_seed
 
-    tmpdir = Path(tempfile.mkdtemp(prefix="paperpal_panel_"))
+    tmpdir = Path(tempfile.mkdtemp(prefix="pointatlas_panel_"))
     videos: list[tuple[tuple, Path]] = []
     try:
         # 先取完所有格的提示词再开生成：VLM 调用会让视频模型让出显存，

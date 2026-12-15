@@ -2,7 +2,7 @@
 
 设计口径：
 - 只叠加半透明/加色图元，不覆盖书页印刷内容；文字只落在安全区。
-- 全部由时间驱动、无外部素材，PAPERPAL_UI_ANIM=0 时整体关闭。
+- 全部由时间驱动、无外部素材，POINTATLAS_UI_ANIM=0 时整体关闭。
 - 本模块只做绘制，状态/时间由 Renderer 传入，便于离线测试。
 """
 from __future__ import annotations

@@ -10,7 +10,7 @@
 
 启用条件（两者都满足才生效，缺一休眠）：
   1. `TTS_CPU_ENGINE=kokoro`（与音质引擎同一个总闸：没有 Kokoro 就没有暖存）
-  2. `PAPERPAL_TTS_WARM` 不为 0（默认开）
+  2. `POINTATLAS_TTS_WARM` 不为 0（默认开）
 
 休眠时本模块**零副作用**：不开线程、不写文件、不改变任何调用形状——
 测试环境没设 kokoro 引擎，行为与加入本模块前逐字节一致。
@@ -38,11 +38,11 @@ from pathlib import Path
 
 from backend.config import DATA_DIR
 
-WARM_ENV = "PAPERPAL_TTS_WARM"
+WARM_ENV = "POINTATLAS_TTS_WARM"
 DIR_ENV = "TTS_WARM_DIR"
 MAX_MB_ENV = "TTS_WARM_MAX_MB"
 MAX_CHARS_ENV = "TTS_WARM_MAX_CHARS"
-LIVE_ENGINE_ENV = "PAPERPAL_TTS_LIVE_ENGINE"
+LIVE_ENGINE_ENV = "POINTATLAS_TTS_LIVE_ENGINE"
 
 DEFAULT_DIR = DATA_DIR / "tts_warm"
 DEFAULT_MAX_MB = 150
@@ -74,7 +74,7 @@ def enabled() -> bool:
 
 def live_prefer() -> str:
     """实时合成用哪个引擎。默认 vits（piper）保证首声延迟；
-    彩排/演示等不在乎延迟的场景可设 PAPERPAL_TTS_LIVE_ENGINE=kokoro。"""
+    彩排/演示等不在乎延迟的场景可设 POINTATLAS_TTS_LIVE_ENGINE=kokoro。"""
     return os.getenv(LIVE_ENGINE_ENV, "vits").strip().lower() or "vits"
 
 

@@ -424,7 +424,7 @@ class Director:
         # 主循环把真实触点提交给能力层做局部 VLM（app/main.py 合成 touch_vlm 占位
         # region 后进 S5），能力层未命中会返回“没看清”提示，S5 播完再回 S4。
         # 这里按后端真实未命中响应注入，断言“没编出对象名”且回到 S4；把
-        # PAPERPAL_TOUCH_LOCAL_VLM 置 0 时仍按旧的 point.miss 判定。
+        # POINTATLAS_TOUCH_LOCAL_VLM 置 0 时仍按旧的 point.miss 判定。
         blank = {"injected": False, "src": None, "name": None, "answers": 0}
 
         def blank_tip():

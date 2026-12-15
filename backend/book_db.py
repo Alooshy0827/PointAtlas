@@ -1,7 +1,7 @@
 """整书索引的 SQLite + FTS5 存储（可选增强层，默认 auto）。
 
 设计口径：
-- 主链路仍是 JSON；本模块只做旁路索引。PAPERPAL_DB=json 直接全关；
+- 主链路仍是 JSON；本模块只做旁路索引。POINTATLAS_DB=json 直接全关；
   auto 时数据库可用才启用，任何读写失败都静默返回 False / []，不影响主链路。
 - 每个线程一个连接（threading.local），开 WAL + foreign_keys。
 - 所有写操作单事务；异常只打印一次，strict=True 时才抛给调用方。
@@ -134,18 +134,18 @@ END;
 # ---------------- 配置 / 状态 ----------------
 
 def db_path() -> Path:
-    """默认 data/paperpal.sqlite3；PAPERPAL_DB_PATH 优先。"""
-    raw = os.getenv("PAPERPAL_DB_PATH", "").strip()
+    """默认 data/pointatlas.sqlite3；POINTATLAS_DB_PATH 优先。"""
+    raw = os.getenv("POINTATLAS_DB_PATH", "").strip()
     if raw:
         return Path(raw).expanduser()
-    data_dir = os.getenv("PAPERPAL_DATA_DIR", "").strip()
+    data_dir = os.getenv("POINTATLAS_DATA_DIR", "").strip()
     base = Path(data_dir) if data_dir else ROOT / "data"
-    return base / "paperpal.sqlite3"
+    return base / "pointatlas.sqlite3"
 
 
 def mode() -> str:
     """json | sqlite | auto（默认 auto，非法值按 auto）。"""
-    raw = os.getenv("PAPERPAL_DB", "auto").strip().lower()
+    raw = os.getenv("POINTATLAS_DB", "auto").strip().lower()
     if raw in ("sqlite", "json", "auto"):
         return raw
     if raw in ("0", "off", "false", "no", "disabled"):
@@ -162,7 +162,7 @@ def enabled() -> bool:
 def _strict_on(strict: bool) -> bool:
     if strict:
         return True
-    return os.getenv("PAPERPAL_DB_STRICT", "") not in ("", "0", "false", "no")
+    return os.getenv("POINTATLAS_DB_STRICT", "") not in ("", "0", "false", "no")
 
 
 def _warn(key: str, exc: BaseException) -> None:

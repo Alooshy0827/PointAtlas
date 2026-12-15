@@ -224,9 +224,9 @@ async def _record_timing(request, call_next):
 
 # 网页由本服务同源托管，平板经局域网打开也是同源，不需要放开 "*"。
 # "*" 会让任意网页读取 /api/session（儿童录音/页图）。需要额外来源时用
-# PAPERPAL_CORS_ORIGINS 逗号分隔显式添加。
+# POINTATLAS_CORS_ORIGINS 逗号分隔显式添加。
 _cors_origins = [o.strip() for o in (
-    os.getenv("PAPERPAL_CORS_ORIGINS")
+    os.getenv("POINTATLAS_CORS_ORIGINS")
     or "http://127.0.0.1:8000,http://localhost:8000").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,

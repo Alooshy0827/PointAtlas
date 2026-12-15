@@ -4,7 +4,7 @@
 - 绝不占用 voice 的短句声道与故事/回答 music，避免把短音效误判成 TTS；
 - TTS 出声时自动压低音量（duck），不抢孩子正在听的内容；
 - 素材缺失/混音器不可用/静音时全部静默返回 False；
-- 单一回滚开关：PAPERPAL_SFX=0。
+- 单一回滚开关：POINTATLAS_SFX=0。
 """
 from __future__ import annotations
 

@@ -71,7 +71,7 @@ class TestVoicePack(unittest.TestCase):
 
     def test_disabled_returns_none(self):
         text = B.collect_texts()[0]
-        with mock.patch.dict(os.environ, {"PAPERPAL_VOICE_PACK": "0"}):
+        with mock.patch.dict(os.environ, {"POINTATLAS_VOICE_PACK": "0"}):
             self.assertIsNone(V.lookup(text, speed=1.0))
 
 

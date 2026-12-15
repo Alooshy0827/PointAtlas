@@ -5,8 +5,8 @@
   - pack：构建期生成、随源码分发；`speech.speak_to_file` 查到时**完全不碰 TTS**。
 
 开关（默认开，缺失时自动回落，不改变旧链路）：
-  - `PAPERPAL_VOICE_PACK=0` 关闭；
-  - `PAPERPAL_VOICE_PACK_DIR` 指定目录（默认 `assets/voice/fixed`）。
+  - `POINTATLAS_VOICE_PACK=0` 关闭；
+  - `POINTATLAS_VOICE_PACK_DIR` 指定目录（默认 `assets/voice/fixed`）。
 
 契约：命中后必须把文件复制到调用方传入的 `output_path`，因为老调用方
 （`scheduler.say` 等）只认自己的路径、不理会返回值。
@@ -22,8 +22,8 @@ from pathlib import Path
 
 from backend.config import ROOT
 
-ENV_ON = "PAPERPAL_VOICE_PACK"
-ENV_DIR = "PAPERPAL_VOICE_PACK_DIR"
+ENV_ON = "POINTATLAS_VOICE_PACK"
+ENV_DIR = "POINTATLAS_VOICE_PACK_DIR"
 DEFAULT_DIR = ROOT / "assets" / "voice" / "fixed"
 DEFAULT_VOICE = "xiao_ya"
 
@@ -36,7 +36,7 @@ _cache_voices: tuple[str, ...] = (DEFAULT_VOICE,)
 
 
 def enabled() -> bool:
-    return os.getenv("PAPERPAL_VOICE_PACK", "1").strip().lower() not in (
+    return os.getenv("POINTATLAS_VOICE_PACK", "1").strip().lower() not in (
         "0", "false", "off", "no", "")
 
 
@@ -45,7 +45,7 @@ def canonical_voice(voice: str = "") -> str:
 
 
 def pack_dir() -> Path:
-    p = Path(os.getenv("PAPERPAL_VOICE_PACK_DIR", "") or DEFAULT_DIR)
+    p = Path(os.getenv("POINTATLAS_VOICE_PACK_DIR", "") or DEFAULT_DIR)
     return p if p.is_absolute() else ROOT / p
 
 

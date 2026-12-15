@@ -104,7 +104,7 @@ class TestFuzzyPinyin(unittest.TestCase):
         self.assertIsNot(d.intent, intent.Intent.PAGE_NEXT)
 
     def test_fuzzy_disabled_by_env(self):
-        """PAPERPAL_INTENT_FUZZY=0：一键回滚到无兜底行为。"""
+        """POINTATLAS_INTENT_FUZZY=0：一键回滚到无兜底行为。"""
         with mock.patch.object(intent, "INTENT_FUZZY", False):
             d = intent.decide("夏一燕", State.S4)
             self.assertIs(d.intent, intent.Intent.UNKNOWN)

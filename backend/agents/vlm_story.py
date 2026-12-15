@@ -612,7 +612,7 @@ async def recognize_touch_region(image_path: str | Path, x: float, y: float,
             crop_arr = np.asarray(crop)
             touch_model, touch_sharpness, touch_route = choose_vlm_model(
                 crop_arr, OLLAMA_TOUCH_VLM_MODEL, OLLAMA_TOUCH_FALLBACK_MODEL)
-            with tempfile.NamedTemporaryFile(prefix="paperpal_touch_", suffix=".jpg",
+            with tempfile.NamedTemporaryFile(prefix="pointatlas_touch_", suffix=".jpg",
                                              delete=False) as tmp:
                 tmp_name = tmp.name
             crop.save(tmp_name, format="JPEG", quality=92)

@@ -21,7 +21,7 @@
 
 没有投影仪/没有实体书时，勾上「彩排」即可：
   - `SDL_VIDEODRIVER=dummy` → 虚拟屏（不弹窗、不占第二块屏）
-  - `PAPERPAL_CAM_IMAGE=<图片>` → 用一张绘本图代替摄像头
+  - `POINTATLAS_CAM_IMAGE=<图片>` → 用一张绘本图代替摄像头
 这样 S0→S5 全链路能在没有硬件的情况下跑通，日志照样能看。
 
 用法：双击 `启动器.cmd`，或 `python launcher.py`。
@@ -60,7 +60,7 @@ WAIT = "#f5c451"
 def _read_dotenv(path: Path) -> dict[str, str]:
     """极简 .env 解析：KEY=VALUE，忽略注释与引号。
 
-    只为了让投影端在 `-m app.main` 启动时也能拿到 PAPERPAL_AUDIO_SR 这类
+    只为了让投影端在 `-m app.main` 启动时也能拿到 POINTATLAS_AUDIO_SR 这类
     真机参数（run_projector.py 原本靠 runpy+load_dotenv 解决，这里自己解析
     就不用依赖 dotenv 是否装了）。
     """
@@ -460,12 +460,12 @@ class Launcher:
         env["PYTHONPATH"] = str(ROOT)
         env["PYTHONUNBUFFERED"] = "1"
         if self.var_char.get():
-            env["PAPERPAL_CHARACTER_ALIVE"] = "1"
-            env["PAPERPAL_CHARACTER_ANIM"] = "1"
-            env["PAPERPAL_CHARACTER_VOICE"] = "1"
+            env["POINTATLAS_CHARACTER_ALIVE"] = "1"
+            env["POINTATLAS_CHARACTER_ANIM"] = "1"
+            env["POINTATLAS_CHARACTER_VOICE"] = "1"
         if self.var_seg.get():
-            env["PAPERPAL_QA_SEGMENT_TTS"] = "1"
-            env["PAPERPAL_QA_SEG_PLAY"] = "1"
+            env["POINTATLAS_QA_SEGMENT_TTS"] = "1"
+            env["POINTATLAS_QA_SEG_PLAY"] = "1"
         return env
 
     def _cmd_ollama(self) -> list[str]:
@@ -491,7 +491,7 @@ class Launcher:
             env["SDL_VIDEODRIVER"] = "dummy"
             img = self.var_image.get().strip()
             if img:
-                env["PAPERPAL_CAM_IMAGE"] = img
+                env["POINTATLAS_CAM_IMAGE"] = img
         return env
 
     # ---------------------------------------------------------------- 控制

@@ -47,7 +47,7 @@ def _client(resp):
 
 
 def _audio_dir() -> Path:
-    return Path(tempfile.gettempdir()) / "paperpal_audio"
+    return Path(tempfile.gettempdir()) / "pointatlas_audio"
 
 
 def _cleanup(page_id: str):

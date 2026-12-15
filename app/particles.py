@@ -10,7 +10,7 @@
   - 同屏粒子数有上界（config.PARTICLE_MAX），帧预算可控。
   - 固定种子随机：仿真/回放可复现。
   - 亮度量化到 0.1 档、半径取整像素：贴图缓存键有界，不撑爆 glow._CACHE。
-  - 单一回滚开关 PAPERPAL_PARTICLES=0：Renderer 根本不建粒子场。
+  - 单一回滚开关 POINTATLAS_PARTICLES=0：Renderer 根本不建粒子场。
 """
 
 from __future__ import annotations

@@ -25,7 +25,7 @@ INDEX_TIP = 8
 
 
 def model_path() -> Path:
-    p = Path(os.getenv("PAPERPAL_HAND_MP_MODEL", C.HAND_MP_MODEL))
+    p = Path(os.getenv("POINTATLAS_HAND_MP_MODEL", C.HAND_MP_MODEL))
     return p if p.is_absolute() else Path(C.ASSET_ROOT) / p
 
 

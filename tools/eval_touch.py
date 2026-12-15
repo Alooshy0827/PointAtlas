@@ -23,7 +23,7 @@ x/y 为页面归一化坐标（左上 0,0，右下 1,1）。
   backend.retrieval.recognize_touch 的 0.08 口径。输出报告带
   judge_algorithm / judge_max_d 字段，历史 0.08 数字不可与本脚本结果混算。
   注：真机局部 VLM 开关状态会影响单锚点兜底，本脚本跟随 app.config，
-  报告时请一并记录 PAPERPAL_TOUCH_LOCAL_VLM。
+  报告时请一并记录 POINTATLAS_TOUCH_LOCAL_VLM。
 """
 import argparse
 import json

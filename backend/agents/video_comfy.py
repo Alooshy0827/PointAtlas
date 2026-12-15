@@ -108,7 +108,8 @@ def stable_seed(image_path: str | Path, prompt: str) -> int:
     except OSError:
         h.update(str(image_path).encode("utf-8"))
     h.update(b"\0")
-    h.update((prompt or "").encode("utf-8"))
+    from backend.agents.style_bible import seed_text
+    h.update(seed_text(prompt or "").encode("utf-8"))
     return int(h.hexdigest()[:8], 16) & 0x7FFFFFFF
 
 

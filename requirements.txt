@@ -43,4 +43,4 @@ sherpa-onnx==2.0.1
 # 手部检测（可选，2026-11-15）：mediapipe 1.2.3 会拉 opencv-contrib-python，
 # 覆盖现有 opencv-python-headless。用 --no-deps 安装，保留原 cv2：
 #   python -m pip install --no-deps mediapipe==1.2.3 absl-py==2.5.1
-# 不装也能跑（PAPERPAL_HAND_BACKEND=auto 自动回退 ONNX/肤色）。
+# 不装也能跑（POINTATLAS_HAND_BACKEND=auto 自动回退 ONNX/肤色）。

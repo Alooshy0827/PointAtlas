@@ -4,7 +4,7 @@ TTS 规则：
     GUIDE_V2（默认开）：CPU 全程——只要 CPU 权重在，auto 不论长短都走 CPU
         （sherpa-onnx int8，整段故事 ~4 s，不占显存）。实测 GPU CosyVoice2
         即便 fp16 也 18.6 s/段、vLLM 不可用，长文走 GPU 会拖垮每页等待。
-    回滚 PAPERPAL_GUIDE_V2=0：恢复旧规则——短句（<= TTS_CPU_MAX_CHARS，默认
+    回滚 POINTATLAS_GUIDE_V2=0：恢复旧规则——短句（<= TTS_CPU_MAX_CHARS，默认
         120）走 CPU，超长段走 GPU（CosyVoice2，4.5 GB 显存，慢 10~15 倍）。
     显式 TTS_ENGINE=cpu|gpu 始终优先；GPU 忙 / CPU 合成失败 → 退回另一引擎，
         宁可音色差一点也不要没声音。

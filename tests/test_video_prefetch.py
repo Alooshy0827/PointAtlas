@@ -33,9 +33,9 @@ def _reset_prefetch():
 
 
 class TestPrefetchEnabled(unittest.TestCase):
-    def test_paperpal_prefixed_switch_disables_prefetch(self):
+    def test_pointatlas_prefixed_switch_disables_prefetch(self):
         with mock.patch.dict(os.environ, {
-                "PAPERPAL_VIDEO_PREFETCH": "0", "VIDEO_PREFETCH": "1"}, clear=True):
+                "POINTATLAS_VIDEO_PREFETCH": "0", "VIDEO_PREFETCH": "1"}, clear=True):
             self.assertFalse(video_prefetch.enabled())
 
     def test_default_is_off_and_explicit_opt_in_still_works(self):

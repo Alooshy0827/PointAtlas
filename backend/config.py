@@ -6,40 +6,40 @@ from pathlib import Path
 # =1（默认）：TTS **全程 CPU**（见 backend/agents/speech.py）；OCR 文字锚点只要有行
 # 就与 VLM 物体合并供指物使用，但**故事提示词仍只用 VLM 物体**（见 orchestrator.py）。
 # =0 退回旧行为（长文可能走 GPU CosyVoice，OCR 仅作空物体兜底）。
-GUIDE_V2 = os.getenv("PAPERPAL_GUIDE_V2", "1") not in ("0", "false", "False")
+GUIDE_V2 = os.getenv("POINTATLAS_GUIDE_V2", "1") not in ("0", "false", "False")
 
 # 角色活化（分角色配音）——与 app/config.py 读同一组环境变量。
 # 后端只需要知道"要不要预热第二个音色模型"；开关本身由投影端决定是否用。
 # 默认关：不预热、不改变任何既有启动路径。
 CHARACTER_ALIVE = os.getenv(
-    "PAPERPAL_CHARACTER_ALIVE", "0").strip().lower() not in (
+    "POINTATLAS_CHARACTER_ALIVE", "0").strip().lower() not in (
         "0", "false", "off", "no", "")
 CHARACTER_VOICE = CHARACTER_ALIVE and os.getenv(
-    "PAPERPAL_CHARACTER_VOICE", "0").strip().lower() not in (
+    "POINTATLAS_CHARACTER_VOICE", "0").strip().lower() not in (
         "0", "false", "off", "no", "")
 # 角色台词语速倍率（相对全局 TTS_SPEED）。取值依据：
 #   - 6~8 岁适宜 125~140 wpm、9~12 岁 140~155 wpm；多数 TTS 默认 ~160~175 wpm
 #   - K12 课堂实测（ACM 2023）把合成语音统一降到 0.7× 才"听得清、记得住"
 #   - 睡前故事建议"默认语速的 75~80%"
 # 角色是"对孩子说话"，比旁白更该慢一点；取 0.85 作为折中（旁白仍用全局语速）。
-# 回滚：PAPERPAL_CHAR_SPEECH_RATE=1.0 与旁白同速。
+# 回滚：POINTATLAS_CHAR_SPEECH_RATE=1.0 与旁白同速。
 CHARACTER_SPEECH_RATE = min(1.2, max(0.6, float(
-    os.getenv("PAPERPAL_CHAR_SPEECH_RATE", "0.85") or "0.85")))
+    os.getenv("POINTATLAS_CHAR_SPEECH_RATE", "0.85") or "0.85")))
 # 现实提醒（拟人化服务要求"身份标识 + 动态提醒"）：每 N 次角色回答补一句
 # "我是故事里的角色，不是真人哦"。默认每 10 次——太频繁会破坏沉浸，
 # 完全不提又不合规。只在角色活化开启时生效（关闭时链路与旧版一致）。
 CHARACTER_REALITY_REMINDER = CHARACTER_ALIVE and os.getenv(
-    "PAPERPAL_CHAR_REALITY_REMINDER", "1").strip().lower() not in (
+    "POINTATLAS_CHAR_REALITY_REMINDER", "1").strip().lower() not in (
         "0", "false", "off", "no", "")
 
 # 等待语（filler）：后端启动时预合成一句极短的"让我看看哦"，投影端在
 # "提交问答后还没回应"的窗口里播它。孩子判定"系统坏了"的阈值约 1 秒，
 # 而问答平均要 1.5–3 s；把这句接上，等待就从"死寂"变成"正在处理"。
 # 默认开：只在本地播一个 wav，不影响任何请求路径。
-QA_FILLER = os.getenv("PAPERPAL_QA_FILLER", "1").strip().lower() not in (
+QA_FILLER = os.getenv("POINTATLAS_QA_FILLER", "1").strip().lower() not in (
     "0", "false", "off", "no", "")
 CHARACTER_REMIND_EVERY = max(1, int(
-    os.getenv("PAPERPAL_CHAR_REMIND_EVERY", "10") or "10"))
+    os.getenv("POINTATLAS_CHAR_REMIND_EVERY", "10") or "10"))
 
 # ---- 回答的分段合成（首句先出声）------------------------------------------
 # 依据（2026-11 调研 + 本机实测）：
@@ -51,17 +51,17 @@ CHARACTER_REMIND_EVERY = max(1, int(
 #     这种碎片段（每段一次调用有固定开销）。
 # 默认关：这一步要投影端配合按段续播，先保证关闭时链路与旧版逐字节一致。
 QA_SEGMENT_TTS = os.getenv(
-    "PAPERPAL_QA_SEGMENT_TTS", "0").strip().lower() not in (
+    "POINTATLAS_QA_SEGMENT_TTS", "0").strip().lower() not in (
         "0", "false", "off", "no", "")
-QA_SEG_MIN_CHARS = max(0, int(os.getenv("PAPERPAL_QA_SEG_MIN_CHARS", "15") or "15"))
-QA_SEG_MAX_CHARS = max(0, int(os.getenv("PAPERPAL_QA_SEG_MAX_CHARS", "48") or "48"))
-QA_SEG_MAX_COUNT = max(1, int(os.getenv("PAPERPAL_QA_SEG_MAX_COUNT", "6") or "6"))
+QA_SEG_MIN_CHARS = max(0, int(os.getenv("POINTATLAS_QA_SEG_MIN_CHARS", "15") or "15"))
+QA_SEG_MAX_CHARS = max(0, int(os.getenv("POINTATLAS_QA_SEG_MAX_CHARS", "48") or "48"))
+QA_SEG_MAX_COUNT = max(1, int(os.getenv("POINTATLAS_QA_SEG_MAX_COUNT", "6") or "6"))
 
 # 工作副本根目录：所有可写产物只落在这里。
-# PAPERPAL_DATA_DIR 可把整书导入/成片/缓存隔离到临时目录，用于冷启动演练，
+# POINTATLAS_DATA_DIR 可把整书导入/成片/缓存隔离到临时目录，用于冷启动演练，
 # 避免污染现场演示缓存（不设时仍是项目内 data/）。
 ROOT = Path(__file__).resolve().parent.parent
-DATA_DIR = Path(os.getenv("PAPERPAL_DATA_DIR", "") or (ROOT / "data"))
+DATA_DIR = Path(os.getenv("POINTATLAS_DATA_DIR", "") or (ROOT / "data"))
 BOOKS_DIR = DATA_DIR / "books"
 CACHE_DIR = DATA_DIR / "cache"
 OUTPUT_DIR = DATA_DIR / "output"
@@ -164,7 +164,7 @@ OLLAMA_VLM_MODEL = os.getenv("OLLAMA_VLM_MODEL", "qwen25vl3b")
 OLLAMA_PREFERRED_VLM_MODEL = os.getenv("OLLAMA_PREFERRED_VLM_MODEL", "qwen2.5vl:7b")
 OLLAMA_TOUCH_VLM_MODEL = os.getenv("OLLAMA_TOUCH_VLM_MODEL", OLLAMA_PREFERRED_VLM_MODEL)
 OLLAMA_TOUCH_FALLBACK_MODEL = os.getenv("OLLAMA_TOUCH_FALLBACK_MODEL", OLLAMA_VLM_MODEL)
-VLM_7B_SHARP_MIN = float(os.getenv("PAPERPAL_VLM_7B_SHARP_MIN", "50"))
+VLM_7B_SHARP_MIN = float(os.getenv("POINTATLAS_VLM_7B_SHARP_MIN", "50"))
 VLM_LOCAL_ENABLED = os.getenv("VLM_LOCAL_ENABLED", "1") not in ("0", "false", "False")
 VLM_TIMEOUT_S = float(os.getenv("VLM_TIMEOUT_S", "5.0"))
 
@@ -190,7 +190,7 @@ VLM_DEDUP_IOU = float(os.getenv("VLM_DEDUP_IOU", "0.55"))
 # 缓存未命中时按指尖裁局部做 VLM，避免稀疏锚点页把远处对象强行当答案。
 # 成功后由 scheduler 回写局部锚点；0 精确回滚到只查缓存。
 TOUCH_LOCAL_VLM = os.getenv(
-    "PAPERPAL_TOUCH_LOCAL_VLM", "1").strip().lower() not in ("0", "false", "off", "no")
+    "POINTATLAS_TOUCH_LOCAL_VLM", "1").strip().lower() not in ("0", "false", "off", "no")
 
 # 设备：优先GPU，自动回退CPU（lazy检测，避免强依赖torch）
 def _detect_device():
@@ -219,8 +219,8 @@ VIDEO_FPS = 24
 VIDEO_PLAY_FPS = int(os.getenv("VIDEO_PLAY_FPS", "16"))
 VIDEO_DURATION = 6.0          # 每页视频时长（秒）
 # Wan 工作流帧数（4k+1 约束，原生 16fps）：81 帧≈5.1s/页，4 页拼接>15s。
-# 旧值 49 帧≈3.1s，拼 4 页也不到 15s。显存紧张可回退 PAPERPAL_VIDEO_FRAMES=49。
-VIDEO_FRAMES = int(os.getenv("PAPERPAL_VIDEO_FRAMES", "81"))
+# 旧值 49 帧≈3.1s，拼 4 页也不到 15s。显存紧张可回退 POINTATLAS_VIDEO_FRAMES=49。
+VIDEO_FRAMES = int(os.getenv("POINTATLAS_VIDEO_FRAMES", "81"))
 HUNYUAN_ENABLED = False       # 生成式路径（可选，显存大时开启）
 # 视频内容索引：按需视频生成后抽几帧做 caption，供“视频里…”问答检索
 VIDEO_INDEX_FRAMES = int(os.getenv("VIDEO_INDEX_FRAMES", "4"))

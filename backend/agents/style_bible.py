@@ -11,7 +11,10 @@
 """
 from __future__ import annotations
 
-STYLE_VERSION = "paperpal-style-v1"
+import re
+import warnings
+
+STYLE_VERSION = "pointatlas-style-v1"
 _MARK = f"[{STYLE_VERSION}]"
 
 STYLE = {
@@ -36,11 +39,38 @@ def style_suffix(with_comma: bool = True) -> str:
     return f"{head}{body}。{_MARK}"
 
 
+def _seed_marker() -> str:
+    # 只有升级过的数据目录带有旧标记。它只用于还原哈希输入，不发送给模型。
+    from backend.config import DATA_DIR
+    try:
+        with (DATA_DIR / ".video-seed-v1").open(encoding="ascii") as f:
+            marker = f.read(96).strip()
+        if not re.fullmatch(r"\[[a-z][a-z0-9_]{0,63}-style-v1\]", marker):
+            raise ValueError("invalid marker")
+        return marker
+    except FileNotFoundError:
+        return _MARK
+    except (OSError, ValueError):
+        warnings.warn("无法读取 .video-seed-v1，本次使用新画风标记计算种子", RuntimeWarning)
+        return _MARK
+
+
+def seed_text(prompt: str) -> str:
+    """标识改名不应改变已迁移书页的 SHA-256 种子。"""
+    if _MARK not in prompt:
+        return prompt
+    return prompt.replace(_MARK, _seed_marker())
+
+
 def apply(prompt: str) -> str:
     """给提示词补画风约束；已带标记则原样返回（幂等）。"""
     text = (prompt or "").strip().rstrip("。")
     if _MARK in text:
         return text
+    if "-style-v1]" in text:
+        original = _seed_marker()
+        if original in text:
+            return text.replace(original, _MARK)
     if not text:
         return style_suffix(with_comma=False)
     return f"{text}{style_suffix()}"

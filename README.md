@@ -62,6 +62,18 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements-explore.txt
 ```
 
+**从旧命名升级的设备**需要在首次启动前迁移一次。新安装可跳过。先停止本地控制台和投影进程，把系统环境、服务配置和启动脚本中的旧配置前缀改为 `POINTATLAS_`，保留原值。项目根目录的 `.env` 交给下方工具处理。运行时输入旧版 `.env.example` 中 `_GUIDE_V2` 前面的实际前缀。
+
+```sh
+read -r OLD_PREFIX
+python tools/migrate_namespace.py --from-prefix "$OLD_PREFIX"
+python tools/migrate_namespace.py --from-prefix "$OLD_PREFIX" --apply
+```
+
+Windows PowerShell 下第一行改用 `$OLD_PREFIX = Read-Host '原配置前缀'`。先预览，再运行带 `--apply` 的命令。工具在改写配置前会备份到本机的 `.env.pre-pointatlas`，并将默认书籍索引复制到 `pointatlas.sqlite3`。自定义数据库路径保持不变。若新旧配置冲突或目标已有不同内容，先核对数据再运行。旧库保留供回退，确认检索正常后可将它归档。不要提交本机配置或数据。
+
+迁移生成的数据文件 `.video-seed-v1` 只用于复现历史画风提示词的种子。迁机时一同复制数据目录。要保留临时音频，可在两条命令中都加上 `--cache-dir` 和原临时目录路径。普通书籍、缓存、手记及已导出的视频无需转换。
+
 如需二次开发 Vue 3 新主页（仓库已包含构建好的 `frontend/home/`，仅运行服务端无需 Node 构建）：
 
 ```sh
@@ -69,10 +81,10 @@ cd pointatlas-home && npm install && npm run build
 rm -rf ../frontend/home && cp -R dist ../frontend/home
 ```
 
-在**服务端运行账户**安装并完成官方知乎 CLI 认证（`zhihu-cli`）。复制 `.env.example` 为本地 `.env`（已列入 `.gitignore`，**切勿提交真实密钥**）：
+在**服务端运行账户**安装并完成官方知乎 CLI 认证（`zhihu-cli`）。仅首次安装且没有 `.env` 时复制模板。**切勿提交真实密钥。**
 
 ```sh
-cp .env.example .env
+test -e .env || cp .env.example .env
 ```
 
 常用环境变量（均写在本地 `.env` 中，仅服务端读取，绝不暴露给浏览器）：

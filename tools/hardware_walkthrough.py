@@ -84,7 +84,7 @@ STEPS = (
     ("sfx", "交互音效",
      "SoundBoard 依次播放 7 个 Kenney 音效；操作员确认都能听到、不刺耳"),
     ("live", "投影教程与交互抽查",
-     "打印启动命令（PAPERPAL_TUTORIAL=force），操作员完成 7 步教程 + "
+     "打印启动命令（POINTATLAS_TUTORIAL=force），操作员完成 7 步教程 + "
      "5 条交互抽查后逐项填写"),
 )
 
@@ -1169,7 +1169,7 @@ def step_voice(report: Report, ctx: dict, args) -> None:
     print(f"  录音 {duration:.2f}s  RMS={rms:.4f}  -> {mic_path.name}")
     if duration < 0.5 or rms < 0.005:
         _add(report, "voice", FAIL,
-             "录音过短或几乎无声；检查麦克风/设置 PAPERPAL_AUDIO_SR=44100",
+             "录音过短或几乎无声；检查麦克风/设置 POINTATLAS_AUDIO_SR=44100",
              {"duration_s": round(duration, 2), "rms": round(rms, 5)})
         return
 
@@ -1357,7 +1357,7 @@ def step_live(report: Report, ctx: dict, args) -> None:
     print("\n=== [live] 投影教程与交互抽查 ===", flush=True)
     py = sys.executable
     cmd = (
-        "$env:PAPERPAL_TUTORIAL=\"force\"\n"
+        "$env:POINTATLAS_TUTORIAL=\"force\"\n"
         f"& \"{py}\" -m app.main --display {args.display} "
         f"--camera {ctx.get('camera', args.camera)} --backend http --debug"
     )

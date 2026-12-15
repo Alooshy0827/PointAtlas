@@ -38,9 +38,9 @@ class TestEnvExample(unittest.TestCase):
 
     def test_critical_keys_are_active_lines(self):
         text = (ROOT / ".env.example").read_text(encoding="utf-8-sig")
-        for key in ("OLLAMA_VLM_MODEL", "OLLAMA_LLM_MODEL", "PAPERPAL_AUDIO_SR",
+        for key in ("OLLAMA_VLM_MODEL", "OLLAMA_LLM_MODEL", "POINTATLAS_AUDIO_SR",
                     "BOOK_VIDEO_MIN_W", "BOOK_VIDEO_MIN_H", "BOOK_VIDEO_FPS",
-                    "BOOK_VIDEO_MAX_S", "PAPERPAL_VIDEO_PREFETCH",
+                    "BOOK_VIDEO_MAX_S", "POINTATLAS_VIDEO_PREFETCH",
                     "WAN14_TARGET_PX", "WAN14_FRAMES_FAST"):
             with self.subTest(key=key):
                 self.assertRegex(text, rf"(?m)^{key}=", f"{key} 必须是生效行")

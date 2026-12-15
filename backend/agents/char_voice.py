@@ -5,7 +5,7 @@
 两者没有天然同名关系，直接把 desc 当音色名只会永远回退默认音色，
 把"黑色的小鱼"读成男声。所以按三级回落：
 
-    1. 显式配置表：PAPERPAL_CHAR_VOICE_MAP="小和尚=chaowen,小鱼=xiao_ya"
+    1. 显式配置表：POINTATLAS_CHAR_VOICE_MAP="小和尚=chaowen,小鱼=xiao_ya"
        （先按名字精确匹配，再按名字包含匹配——处理"小乌龟"vs"绿色小乌龟"）
     2. 描述性别启发式：desc 出现"男/爸爸/爷爷/他"→ 男声，"女/妈妈/她"→ 女声
     3. 默认音色（xiao_ya，女声旁白底子）
@@ -22,7 +22,7 @@ import re
 # 默认音色 / 男声音色：与 backend.agents.tts_cpu.VOICE_MODELS 保持一致。
 DEFAULT_VOICE = "xiao_ya"
 MALE_VOICE = "chaowen"
-VOICE_MAP_ENV = "PAPERPAL_CHAR_VOICE_MAP"
+VOICE_MAP_ENV = "POINTATLAS_CHAR_VOICE_MAP"
 
 # 中文绘本里角色性别的可用线索。只做"明显指向"的判断，不含模糊词
 # （"孩子/小朋友/它"都不判性别，避免把中性角色硬塞男声）。

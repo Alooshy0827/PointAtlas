@@ -20,11 +20,11 @@ class Renderer:
         self.ox, self.oy, self.fw, self.fh = origin
         self.scale = scale
         self.debug = debug
-        # 粒子光场：只在非阅读态发射；PAPERPAL_PARTICLES=0 时根本不建
+        # 粒子光场：只在非阅读态发射；POINTATLAS_PARTICLES=0 时根本不建
         self.particles = particles.ParticleField() if C.PARTICLES_ENABLED else None
         self._prev_state = None
         self._last_draw = None
-        # 字号层级（config FONT_SIZE_*，PAPERPAL_FONT_V2=0 回滚旧单一 26px）：
+        # 字号层级（config FONT_SIZE_*，POINTATLAS_FONT_V2=0 回滚旧单一 26px）：
         # self.font = HINT 级（儿童主要反馈文字）；_get_font() 按需取其它层级。
         # 字体常驻：探索分支旁白、标定漂移提示都要用，不能只在 debug 下建。
         self._fonts: dict[int, "pygame.font.Font"] = {}

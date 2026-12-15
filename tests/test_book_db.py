@@ -1,7 +1,7 @@
 """SQLite + FTS5 整书索引存储：离线单元测试（不依赖正式 data/）。
 
-每个用例使用临时数据库；PAPERPAL_DB=sqlite 强制走数据库分支，
-另有一个用例验证 PAPERPAL_DB=json 时整层关闭。
+每个用例使用临时数据库；POINTATLAS_DB=sqlite 强制走数据库分支，
+另有一个用例验证 POINTATLAS_DB=json 时整层关闭。
 """
 import contextlib
 import io
@@ -95,10 +95,10 @@ class TestBookDB(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self._env = {k: os.environ.get(k)
-                     for k in ("PAPERPAL_DB_PATH", "PAPERPAL_DB", "PAPERPAL_DB_STRICT")}
-        os.environ["PAPERPAL_DB_PATH"] = str(Path(self.tmp.name) / "paperpal.sqlite3")
-        os.environ["PAPERPAL_DB"] = "sqlite"
-        os.environ.pop("PAPERPAL_DB_STRICT", None)
+                     for k in ("POINTATLAS_DB_PATH", "POINTATLAS_DB", "POINTATLAS_DB_STRICT")}
+        os.environ["POINTATLAS_DB_PATH"] = str(Path(self.tmp.name) / "pointatlas.sqlite3")
+        os.environ["POINTATLAS_DB"] = "sqlite"
+        os.environ.pop("POINTATLAS_DB_STRICT", None)
         book_db.close()
 
     def tearDown(self):
@@ -215,7 +215,7 @@ class TestBookDB(unittest.TestCase):
         self.assertTrue(book_db.search_text("book1", "castle"))
 
     def test_json_mode_disabled(self):
-        with mock.patch.dict(os.environ, {"PAPERPAL_DB": "json"}):
+        with mock.patch.dict(os.environ, {"POINTATLAS_DB": "json"}):
             self.assertEqual(book_db.mode(), "json")
             self.assertFalse(book_db.available())
             self.assertFalse(book_db.upsert_manifest(_manifest()))

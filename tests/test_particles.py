@@ -2,7 +2,7 @@
 
 覆盖 app/particles.py 与 Renderer._draw_particles 的状态门控：
 S0 汇聚放书提示、S4A 离子引导、miss 柔和重试、S6/S7 氛围、
-S3/S5/S10 清场、视频播放不叠加、PAPERPAL_PARTICLES=0 完全旁路。
+S3/S5/S10 清场、视频播放不叠加、POINTATLAS_PARTICLES=0 完全旁路。
 """
 import math
 import os

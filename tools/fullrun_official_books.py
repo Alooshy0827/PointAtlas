@@ -41,11 +41,11 @@ def main(argv=None) -> int:
         import shutil
         shutil.rmtree(data_dir)
     data_dir.mkdir(parents=True, exist_ok=True)
-    os.environ["PAPERPAL_DATA_DIR"] = str(data_dir)
+    os.environ["POINTATLAS_DATA_DIR"] = str(data_dir)
     os.environ.setdefault("BOOK_VIDEO_MODE", "fast")
     os.environ.setdefault("BOOK_AI_VIDEO", "0")
     os.environ.setdefault("BOOK_IMPORT_OCR_ALL", "1")
-    os.environ.setdefault("PAPERPAL_OCR_SR", "off")
+    os.environ.setdefault("POINTATLAS_OCR_SR", "off")
 
     from backend import book_pipeline, book_store
     from backend.agents import book_import

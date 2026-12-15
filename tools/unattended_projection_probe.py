@@ -8,9 +8,9 @@
 适配器；未使用 SDL dummy，未改动 app/ 下的检测或状态机逻辑。
 
 用法（项目根目录，唯一解释器）：
-    set PAPERPAL_PAGE_DIAG=1
+    set POINTATLAS_PAGE_DIAG=1
     python -m tools.unattended_projection_probe --display 1 --camera 1 --seconds 75
-可选：PAPERPAL_PAGE_ABSORB_S=2 做 A/B；PAPERPAL_FADE_ABSORB_S=0.25 收窄淡出窗口。
+可选：POINTATLAS_PAGE_ABSORB_S=2 做 A/B；POINTATLAS_FADE_ABSORB_S=0.25 收窄淡出窗口。
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ DIAG = ROOT / "data" / "diag"
 DIAG.mkdir(parents=True, exist_ok=True)
 
 # 必须在 App.__init__ 读取之前打开逐帧诊断
-os.environ["PAPERPAL_PAGE_DIAG"] = "1"
+os.environ["POINTATLAS_PAGE_DIAG"] = "1"
 
 import pygame  # noqa: E402
 
@@ -216,8 +216,8 @@ def run(argv=None) -> int:
         "run_id": RUN_ID, "tag": a.tag,
         "t_start": round(S["t0"], 3),
         "argv": app_argv,
-        "absorb_s": os.getenv("PAPERPAL_PAGE_ABSORB_S", "default(1.0)"),
-        "fade_absorb_s": os.getenv("PAPERPAL_FADE_ABSORB_S", "default(None)"),
+        "absorb_s": os.getenv("POINTATLAS_PAGE_ABSORB_S", "default(1.0)"),
+        "fade_absorb_s": os.getenv("POINTATLAS_FADE_ABSORB_S", "default(None)"),
         "event_file": EVENT_PATH.name,
         "shot_file": SHOT_PATH.name if SHOT_PATH.exists() else None,
     }

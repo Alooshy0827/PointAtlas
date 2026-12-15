@@ -1,7 +1,7 @@
 """投影端启动器：先加载 .env，再按 README 的参数启动 app.main。
 
 run_web.py 会自己 load_dotenv，但 app.main 不会；直接 `python -m app.main`
-会把 PAPERPAL_AUDIO_SR 等真机参数丢回默认值（本机 16 kHz 麦克风会静音）。
+会把 POINTATLAS_AUDIO_SR 等真机参数丢回默认值（本机 16 kHz 麦克风会静音）。
 """
 import os
 import runpy

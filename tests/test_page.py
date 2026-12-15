@@ -239,10 +239,10 @@ class TestSmallBookGate(unittest.TestCase):
         self.assertFalse(obs.found)
 
     def test_env_override_honored(self):
-        """真机可用 PAPERPAL_BOOK_MIN_AREA_M2 继续微调，无需改代码。"""
+        """真机可用 POINTATLAS_BOOK_MIN_AREA_M2 继续微调，无需改代码。"""
         try:
             with mock.patch.dict(os.environ,
-                                 {"PAPERPAL_BOOK_MIN_AREA_M2": "0.09"}):
+                                 {"POINTATLAS_BOOK_MIN_AREA_M2": "0.09"}):
                 importlib.reload(C)
                 self.assertAlmostEqual(C.BOOK_MIN_AREA_M2, 0.09, places=6)
         finally:
@@ -593,10 +593,10 @@ class TestQuadFreshness(unittest.TestCase):
 
 
 class TestThresholdEnv(unittest.TestCase):
-    """PAPERPAL_PAGE_DIFF_THRESHOLD 只能由 config 解析一次。"""
+    """POINTATLAS_PAGE_DIFF_THRESHOLD 只能由 config 解析一次。"""
 
     def test_invalid_value_is_ignored_not_fatal(self):
-        with mock.patch.dict(os.environ, {"PAPERPAL_PAGE_DIFF_THRESHOLD": "abc"}):
+        with mock.patch.dict(os.environ, {"POINTATLAS_PAGE_DIFF_THRESHOLD": "abc"}):
             importlib.reload(C)
             try:
                 tracker = page.PageTracker()
@@ -606,7 +606,7 @@ class TestThresholdEnv(unittest.TestCase):
                 importlib.reload(C)
 
     def test_zero_does_not_turn_every_frame_into_a_page_turn(self):
-        with mock.patch.dict(os.environ, {"PAPERPAL_PAGE_DIFF_THRESHOLD": "0"}):
+        with mock.patch.dict(os.environ, {"POINTATLAS_PAGE_DIFF_THRESHOLD": "0"}):
             importlib.reload(C)
             try:
                 tracker = page.PageTracker()
@@ -850,7 +850,7 @@ class TestFeatureGuard(unittest.TestCase):
                          "同页压暗不得判翻页（ORB 复核应否决）")
 
     def test_guard_off_restores_old_behavior(self):
-        """PAPERPAL_PAGE_FEATURE_GUARD=0 时回滚：同一场景旧判定照常触发。"""
+        """POINTATLAS_PAGE_FEATURE_GUARD=0 时回滚：同一场景旧判定照常触发。"""
         self._no_hash_gate()
         base = make_rich_frame()
         dark = self._darkened(base)

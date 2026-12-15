@@ -17,7 +17,7 @@ ASSET_ROOT = (Path(_ASSET_MARKER.read_text(encoding="utf-8").strip())
 # =1（默认）：开场主动带读 / 书抖动去抖+探索冷却 / 离线指读引导 /
 #             提示语轮换 / 故事走 GPU 音色。=0：整体退回旧行为。
 # 后端 backend/config.py 读同一个环境变量，两端一起回滚。
-GUIDE_V2 = os.getenv("PAPERPAL_GUIDE_V2", "1") not in ("0", "false", "False")
+GUIDE_V2 = os.getenv("POINTATLAS_GUIDE_V2", "1") not in ("0", "false", "False")
 
 # ---------- 几何（米） ----------
 FRAME_W = 0.60          # 投影幅面宽 [README §6.2]
@@ -59,8 +59,8 @@ SAFE_MARGIN_PX = 15                  # 四角安全边距，防过扫描切边
 # 0.38–0.42，边缘还有模糊，拼音卡/探索视频/关键警告收进中央安全区；
 # 普通提示和字幕可使用顶部、底部的中央清晰带，只保留相同的左右边界。
 # 四周暗角与模糊区仍可承载光效、粒子等不需要阅读的内容。
-# 边距顺序：左、上、右、下（占幅面比例）。PAPERPAL_SAFE_AREA=0 一键退回全幅面。
-PROJ_SAFE_AREA_ENABLED = os.getenv("PAPERPAL_SAFE_AREA", "1") == "1"
+# 边距顺序：左、上、右、下（占幅面比例）。POINTATLAS_SAFE_AREA=0 一键退回全幅面。
+PROJ_SAFE_AREA_ENABLED = os.getenv("POINTATLAS_SAFE_AREA", "1") == "1"
 PROJ_SAFE_INSETS = (0.18, 0.10, 0.18, 0.06)
 
 # 相机：新机按 3840×2160 @15fps YUY2 USB3.0 采集；工作帧仍降到 1920×1080，
@@ -74,12 +74,12 @@ CAM_FOURCC = os.getenv("CAM_FOURCC", "YUY2").strip().upper()
 # 图片帧源（彩排用）：给一个图片路径就代替摄像头，把这张图合成到"桌面"上
 # 当作镜头画面。投影仪不可用、手上没有实体书时，靠它把 S0→S5 全链路跑通。
 # 默认空 = 走真实摄像头，行为完全不变。
-CAM_IMAGE = os.getenv("PAPERPAL_CAM_IMAGE", "").strip()
+CAM_IMAGE = os.getenv("POINTATLAS_CAM_IMAGE", "").strip()
 # 整帧图片源（彩排用）：这张图已经是 1920×1080 的完整相机画面，不再二次
 # 合成“桌面+书页”。用于回放真机录屏/合成帧；与 CAM_IMAGE 二选一，优先本项。
-CAM_FRAME = os.getenv("PAPERPAL_CAM_FRAME", "").strip()
+CAM_FRAME = os.getenv("POINTATLAS_CAM_FRAME", "").strip()
 # 合成帧里书页占画面宽度的比例（太小会让书页检测判成"没有书"）
-CAM_IMAGE_COVER = float(os.getenv("PAPERPAL_CAM_IMAGE_COVER", "0.62"))
+CAM_IMAGE_COVER = float(os.getenv("POINTATLAS_CAM_IMAGE_COVER", "0.62"))
 # 相机视场比幅面宽 8 cm（留余量），代价是书页少 12% 像素
 CAM_COVER_W = 0.68
 CAM_COVER_H = 0.40
@@ -127,7 +127,7 @@ T_POINT_DWELL_ADULT = 800  # 成人对照值，仅调试用，不参与默认链
 T_CARD_TAP_HOLD = 400
 # 点字朗读：识字句式与字典解释之间留真实停顿。本机 TTS 对句内标点的停顿
 # 不到 0.2 s（实测"布。布。布。"只有 0.85 s），必须按句排队、按时间隔。
-CARD_REPEAT_GAP = float(os.getenv("PAPERPAL_CARD_REPEAT_GAP", "0.7") or 0.7)
+CARD_REPEAT_GAP = float(os.getenv("POINTATLAS_CARD_REPEAT_GAP", "0.7") or 0.7)
 T_PAGE_STABLE = 500       # 翻页稳定
 # 手势是辅助通道：只保留"确认/否定"两类意图，保持时间比指物更长以压误触。
 T_GESTURE_HOLD = 900      # 手势保持（辅助）
@@ -156,11 +156,11 @@ T_EXPLORE_COOLDOWN_S = 30.0
 #             开场第一次页就绪时只教一次关键词。
 #   0 = 回滚旧行为：书稳定推走 -> “想去想象的世界吗？” -> 孩子说“想”才生成。
 EXPLORE_CHILD_INITIATED = os.getenv(
-    "PAPERPAL_EXPLORE_CHILD_INITIATED", "1").strip().lower() not in (
+    "POINTATLAS_EXPLORE_CHILD_INITIATED", "1").strip().lower() not in (
         "0", "false", "off", "no", "")
 # 讲完故事后自动 CROWD 提问的轮数上限（默认 1：问一次，孩子不答就安静）。
-# 回滚/加长可设 PAPERPAL_CROWD_MAX_TURNS=3；年龄档只会往下调，不会超过它。
-LESSON_MAX_TURNS = max(1, int(os.getenv("PAPERPAL_CROWD_MAX_TURNS", "1")))
+# 回滚/加长可设 POINTATLAS_CROWD_MAX_TURNS=3；年龄档只会往下调，不会超过它。
+LESSON_MAX_TURNS = max(1, int(os.getenv("POINTATLAS_CROWD_MAX_TURNS", "1")))
 T_S9_RETURN = 8000        # 退出探索后等书回来；8 s 没回就回待机，别卡在收拢动画
 # 识字卡不再自动收：卡片一直留着，等孩子主动说"退出拼音/不学了"。
 # 旧值 12 s 会在孩子刚看清一行时收卡，点字也被打断（现场要求改为主动退出）。
@@ -191,7 +191,7 @@ T_BREATH = 3000           # 待机呼吸光点周期
 # 2026-11-15 真机 A/B：当前《父与子》摊开页轮廓约 470k px，0.063 连续
 # 139 帧不检出，0.055 则 139/139 检出；默认降到 0.055。灰垫/低内容页由
 # 面积上限、宽高比与书页内容清晰度共同兜底，不能只靠抬高面积阈值。
-BOOK_MIN_AREA_M2 = float(os.getenv("PAPERPAL_BOOK_MIN_AREA_M2", "0.055"))
+BOOK_MIN_AREA_M2 = float(os.getenv("POINTATLAS_BOOK_MIN_AREA_M2", "0.055"))
 # 书面积上限：名义摊开面积 0.126 m²，透视/书页弯曲最多放大到 1.4 倍。
 # 再大就是灰色垫板（0.60 × 0.3375 = 0.2025 m²，1.6 倍）或整幅画面，不是书。
 # 不加这条，梯度掩膜会把垫板的外框当成书选走（实测偏 92 mm）。
@@ -203,14 +203,14 @@ BOOK_ASPECT_MAX = 2.20
 # 实测低清相机（720p/1080p 软镜头）全幅 lapvar 仅 7~46、书页区域约 59，
 # 旧默认 100 会把每一帧都判模糊 -> 永不更新页签名 -> 永不建档。20 为实测
 # 安全下限（真实对焦帧 >=26，死帧/失焦 <10）；清晰相机可用环境变量调高。
-BLUR_LAPVAR_MIN = float(os.getenv("PAPERPAL_BLUR_LAPVAR_MIN", "20"))
+BLUR_LAPVAR_MIN = float(os.getenv("POINTATLAS_BLUR_LAPVAR_MIN", "20"))
 # 书页内容闸：几何上像矩形不代表是可读页面。真机灰垫矫正图
 # gray_std=6.26 / edge=0，真实《父与子》为 39.98 / 0.0375。
 # 两项同时满足才建档；设为 0 可分别关闭对应检查。
 # 边缘密度只算页心 70%：实拍真页≈0.041，灰垫/投影 UI≈0.0005~0.0021，
 # 0.006 既挡得住投影自激，又给插画稀疏的页面留足余量。
-BOOK_CONTENT_STD_MIN = float(os.getenv("PAPERPAL_BOOK_CONTENT_STD_MIN", "12"))
-BOOK_CONTENT_EDGE_MIN = float(os.getenv("PAPERPAL_BOOK_CONTENT_EDGE_MIN", "0.006"))
+BOOK_CONTENT_STD_MIN = float(os.getenv("POINTATLAS_BOOK_CONTENT_STD_MIN", "12"))
+BOOK_CONTENT_EDGE_MIN = float(os.getenv("POINTATLAS_BOOK_CONTENT_EDGE_MIN", "0.006"))
 # 遮挡判定：只统计**书外**的皮肤面积——书外的暖色只可能是手，插画再红也在书页里。
 # 实测「手从下缘伸入」为 0.019~0.020，「静置的暖色插画」为 0.000。
 # 残留盲区：手完全落在书页内部时不判遮挡，靠翻页"稳定 500 ms"兜底（手走了会自愈）。
@@ -225,12 +225,12 @@ T_QUAD_HOLD = 0.30
 # 故对四角做 EMA 融合：α=0.25 时抖动降到 mean 3px/p95 11px（约 8×），仅 3% 帧
 # 被判离群。离群帧（角位移 > OUTLIER_PX）先保持上一稳定值；连续 REACQUIRE 帧
 # 都离群才认定书真被挪动、重新播种，避免永久锁死在旧位置。
-# 单一回滚开关：PAPERPAL_QUAD_STAB_ALPHA=1.0 完全旁路（回到原始逐帧四角）。
-QUAD_STAB_ALPHA = float(os.getenv("PAPERPAL_QUAD_STAB_ALPHA", "0.25"))
+# 单一回滚开关：POINTATLAS_QUAD_STAB_ALPHA=1.0 完全旁路（回到原始逐帧四角）。
+QUAD_STAB_ALPHA = float(os.getenv("POINTATLAS_QUAD_STAB_ALPHA", "0.25"))
 # 离群保持阈值（1080p 基准像素，按帧宽缩放）。<=0 关闭离群保持。
-QUAD_STAB_OUTLIER_PX = float(os.getenv("PAPERPAL_QUAD_STAB_OUTLIER_PX", "90"))
+QUAD_STAB_OUTLIER_PX = float(os.getenv("POINTATLAS_QUAD_STAB_OUTLIER_PX", "90"))
 # 连续离群多少帧后重新播种（书被真正挪动）。26Hz 下 8 帧≈0.3s。
-QUAD_STAB_REACQUIRE = int(os.getenv("PAPERPAL_QUAD_STAB_REACQUIRE", "8"))
+QUAD_STAB_REACQUIRE = int(os.getenv("POINTATLAS_QUAD_STAB_REACQUIRE", "8"))
 BOOK_GONE_DROP = 0.80         # 书面积骤减 80% 以上 -> 进入探索态
 # 指物热区：**整页**。原先「只认幅面下缘 1/3」在物理上不成立——
 # 手影位移 ≈ d·h/(H−h)，d 是离光轴的水平距离，是**径向**量，
@@ -240,26 +240,26 @@ BOOK_GONE_DROP = 0.80         # 书面积骤减 80% 以上 -> 进入探索态
 POINT_HIT_RADIUS_MM = 15.0    # 锚点命中测试半径（直径 30 mm = 5~7 岁下限）
 # 缓存未命中时提交真实触点，由后端做局部 VLM；0 恢复旧行为（含单锚点全页兜底）。
 TOUCH_LOCAL_VLM = os.getenv(
-    "PAPERPAL_TOUCH_LOCAL_VLM", "1").strip().lower() not in ("0", "false", "off", "no")
+    "POINTATLAS_TOUCH_LOCAL_VLM", "1").strip().lower() not in ("0", "false", "off", "no")
 # 停留窗口内指尖位移容差。8 mm 对"纹丝不动"够用，但 5~7 岁孩子指住时指尖
 # 会晃 ±5 mm 以上，逐帧位移频繁超 8 mm 把计时清零→指不中。放宽到 12 mm 更宽容
 # （命中半径仍 15 mm，精度损失很小）；离线轨迹扫参确认不引入误触发。
-# 单一回滚开关：PAPERPAL_POINT_TOL_MM=8 回到旧的紧容差。
-POINT_DWELL_TOL_MM = float(os.getenv("PAPERPAL_POINT_TOL_MM", "12.0"))
+# 单一回滚开关：POINTATLAS_POINT_TOL_MM=8 回到旧的紧容差。
+POINT_DWELL_TOL_MM = float(os.getenv("POINTATLAS_POINT_TOL_MM", "12.0"))
 # 停留窗口内的累计路程上限。只看"离锚点多远"时，孩子指尖慢慢画圈，
 # 位移始终小于 8 mm，计时照样攒满——这就是"划了很久也判成点击"的来源。
 # 加一条"手一直在动"的判据：从锚点起累计走过 19 mm 就重来。
 POINT_DWELL_PATH_MM = 19.0
 # 指尖 EMA 平滑系数（0<α<=1）。ONNX 指尖逐帧抖动 ~1-3mm，15Hz 下累计路程
 # 会在 ~0.4s 内撞满 19mm 上限，导致"手指停住也永远指不中"。先平滑再判停留。
-# 单一回滚开关：PAPERPAL_POINT_SMOOTH_ALPHA=1.0 关闭平滑（回到原始逐帧判定）。
-POINT_DWELL_SMOOTH_ALPHA = float(os.getenv("PAPERPAL_POINT_SMOOTH_ALPHA", "0.35"))
+# 单一回滚开关：POINTATLAS_POINT_SMOOTH_ALPHA=1.0 关闭平滑（回到原始逐帧判定）。
+POINT_DWELL_SMOOTH_ALPHA = float(os.getenv("POINTATLAS_POINT_SMOOTH_ALPHA", "0.35"))
 # 手检测漏帧宽限（秒）。ONNX 分数逐帧抖动，手指明明停着却偶尔检不出；
 # 生产里手检测只在"书检出 且 ~10Hz"的帧跑，一旦那帧 hand=None 就 update(None)
 # 清零停留，攒满的进度永远兑不成触发（实测门控下 3 次停住只触发 1 次）。
 # 与相机单帧丢帧同理念：短暂漏检按 peek 推进、不清零，持续漏检才当真没手。
-# 单一回滚开关：PAPERPAL_HAND_MISS_GRACE_S=0 关闭宽限（回到漏帧即清零）。
-HAND_MISS_GRACE_S = float(os.getenv("PAPERPAL_HAND_MISS_GRACE_S", "0.35"))
+# 单一回滚开关：POINTATLAS_HAND_MISS_GRACE_S=0 关闭宽限（回到漏帧即清零）。
+HAND_MISS_GRACE_S = float(os.getenv("POINTATLAS_HAND_MISS_GRACE_S", "0.35"))
 # 指物时指尖离纸面的典型高度。用于把相机测到的指尖位置拉回纸面：
 # 落点 = 光轴点 + (测量点 − 光轴点) × (1 − h/H)，H = CAM_HEIGHT_MM。
 # 取 20 mm 是 5~12 岁儿童"食指自然伸出"的粗估；波动 ±10 mm 只带来约 ±5 mm 残差。
@@ -278,32 +278,32 @@ def _env_switch(name: str, default: str = "0") -> bool:
         "0", "false", "off", "no", "")
 
 
-CHARACTER_ALIVE = _env_switch("PAPERPAL_CHARACTER_ALIVE")
+CHARACTER_ALIVE = _env_switch("POINTATLAS_CHARACTER_ALIVE")
 # 子开关依赖总开关：总开关关掉时，子开关即使写成 1 也不生效。
-CHARACTER_ANIM = CHARACTER_ALIVE and _env_switch("PAPERPAL_CHARACTER_ANIM")
-CHARACTER_VOICE = CHARACTER_ALIVE and _env_switch("PAPERPAL_CHARACTER_VOICE")
+CHARACTER_ANIM = CHARACTER_ALIVE and _env_switch("POINTATLAS_CHARACTER_ANIM")
+CHARACTER_VOICE = CHARACTER_ALIVE and _env_switch("POINTATLAS_CHARACTER_VOICE")
 # 角色光效在书页上呼吸，可能顶过翻页签名阈值：开启时给翻页检测开吸收窗。
 # 默认 1（安全）；真机确认不误判后可关掉以减少窗口抖动。
-CHAR_ANIM_ABSORB = _env_switch("PAPERPAL_CHAR_ANIM_ABSORB", "1")
+CHAR_ANIM_ABSORB = _env_switch("POINTATLAS_CHAR_ANIM_ABSORB", "1")
 # 纯指物主动招呼（P0 增强项）：会新增一次 LLM 调用，默认关，由用户拍板开启。
 CHARACTER_GREETING = CHARACTER_ALIVE and _env_switch(
-    "PAPERPAL_CHARACTER_GREETING")
+    "POINTATLAS_CHARACTER_GREETING")
 # 角色光效的静默上限（秒）：说话结束后最多再亮这么久就收光。
 # 为什么必须有时限：光一直打在书页上会持续改变相机看到的页签名，
 # 虽然有吸收窗兜底，但长亮会让翻页判定长期处于"被干扰"状态。
-CHAR_ANIM_HOLD_S = float(os.getenv("PAPERPAL_CHAR_ANIM_HOLD_S", "8.0"))
+CHAR_ANIM_HOLD_S = float(os.getenv("POINTATLAS_CHAR_ANIM_HOLD_S", "8.0"))
 # 讲述态也点亮页内角色（只呼吸/眨眼，不动口型）：零 LLM、零延迟，
 # 但会把光长时间打在书页上，真机若出现假翻页可单独关掉这一项。
-CHARACTER_STORY_GLOW = _env_switch("PAPERPAL_CHAR_STORY_GLOW", "1")
+CHARACTER_STORY_GLOW = _env_switch("POINTATLAS_CHAR_STORY_GLOW", "1")
 
 # ---------- 回答分段续播（首句先出声） ----------
 # 后端把回答切成若干段合成，只同步合成首段就返回；本端先播首段，后段合成
 # 好一个播一个。依据见 backend/config.py（实测首声可提前约 3.7 s）。
-# 默认关：必须与后端 PAPERPAL_QA_SEGMENT_TTS 同时开才生效，回滚只需关一侧。
-QA_SEG_PLAY = _env_switch("PAPERPAL_QA_SEG_PLAY")
+# 默认关：必须与后端 POINTATLAS_QA_SEGMENT_TTS 同时开才生效，回滚只需关一侧。
+QA_SEG_PLAY = _env_switch("POINTATLAS_QA_SEG_PLAY")
 # 等下一段的最长时间（秒）。超时就当本轮回答讲完了——后台任务可能已作废，
 # 不能让孩子对着无声的书页干等。
-T_SEG_WAIT = float(os.getenv("PAPERPAL_T_SEG_WAIT", "8.0"))
+T_SEG_WAIT = float(os.getenv("POINTATLAS_T_SEG_WAIT", "8.0"))
 
 # ---------- 等待语（filler）：把静默换成有回应 ----------
 # 实测问答要 1.5–3 s。这段静默里系统什么都不说，孩子的判定是"它坏了"
@@ -311,8 +311,8 @@ T_SEG_WAIT = float(os.getenv("PAPERPAL_T_SEG_WAIT", "8.0"))
 # 极短的话，让"正在处理"可被听见——语音交互研究里这被明确称为
 # "turn-taking 信号，不是延迟"。
 # 用独立短声道播放，不会打断/抢占随后到达的回答。
-QA_FILLER = _env_switch("PAPERPAL_QA_FILLER", "1")
-QA_FILLER_DELAY_MS = int(os.getenv("PAPERPAL_QA_FILLER_DELAY_MS", "450"))
+QA_FILLER = _env_switch("POINTATLAS_QA_FILLER", "1")
+QA_FILLER_DELAY_MS = int(os.getenv("POINTATLAS_QA_FILLER_DELAY_MS", "450"))
 
 # ---------- 打断（barge-in）：孩子开口就停下来听 ----------
 # 常开 VAD 模式下，播放期间检测到的语音**原实现整句丢弃**（怕自打断）。
@@ -320,41 +320,41 @@ QA_FILLER_DELAY_MS = int(os.getenv("PAPERPAL_QA_FILLER_DELAY_MS", "450"))
 # 在回声保护窗之外开口，就暂停播放并把它当新一轮；"嗯/啊"这类短反馈仍丢弃
 # （backchannel 不该打断）。
 # 默认关：真机回声环境未验证，误触发会不停打断自己。现场确认后再开。
-BARGE_IN = _env_switch("PAPERPAL_BARGE_IN", "0")
-BARGE_IN_MIN_S = float(os.getenv("PAPERPAL_BARGE_IN_MIN_S", "0.6"))
+BARGE_IN = _env_switch("POINTATLAS_BARGE_IN", "0")
+BARGE_IN_MIN_S = float(os.getenv("POINTATLAS_BARGE_IN_MIN_S", "0.6"))
 
 # ---------- 指读高亮：讲到哪一行，光就落在哪一行 ----------
 # 投影"只能加光"的限制反过来成了优势：光能落在纸面任何位置，而平板/点读笔
 # 必须先遮住纸。孩子听声音时不用在整页画面里找位置。
 # 依赖页档案的 text_spans（OCR 行框）；没有坐标的页自动不启用。
-READ_ALONG = _env_switch("PAPERPAL_READ_ALONG", "1")
+READ_ALONG = _env_switch("POINTATLAS_READ_ALONG", "1")
 # 行内亮度上限（0-255 的加光量）。太高会洗白正文，取一个"看得见但不刺眼"的值。
-READ_ALONG_ALPHA = int(os.getenv("PAPERPAL_READ_ALONG_ALPHA", "26"))
+READ_ALONG_ALPHA = int(os.getenv("POINTATLAS_READ_ALONG_ALPHA", "26"))
 
 # ---------- 触控精度（2026-11-14 下午班次，三条独立回滚） ----------
 # 1) One Euro 指尖滤波：EMA 是固定权衡（平滑强则拖尾、弱则抖），One Euro 按速度
 #    自适应——指住不动时强平滑压抖动，快速移动时低延迟跟上。作用于"报告给
 #    命中判定/进度环"的指尖，不改 DwellTracker 内部判据。
 #    min_cutoff 越低越平滑；beta 越高快速移动越灵。
-#    单一回滚开关：PAPERPAL_TIP_FILTER=0 回到未滤波的原始指尖。
+#    单一回滚开关：POINTATLAS_TIP_FILTER=0 回到未滤波的原始指尖。
 TIP_FILTER = os.getenv(
-    "PAPERPAL_TIP_FILTER", "1").strip().lower() not in ("0", "false", "off", "no")
+    "POINTATLAS_TIP_FILTER", "1").strip().lower() not in ("0", "false", "off", "no")
 # 默认值经离线扫参（σ=3px 白噪声 @30Hz）：噪声残留 38%、300px 阶跃 1 帧跟上 90%。
 # beta 单位是 px/(px/s)：像素坐标下取值远小于经典文献的归一化坐标值。
-TIP_FILTER_MIN_CUTOFF_HZ = float(os.getenv("PAPERPAL_TIP_MIN_CUTOFF", "0.8"))
-TIP_FILTER_BETA = float(os.getenv("PAPERPAL_TIP_BETA", "0.02"))
+TIP_FILTER_MIN_CUTOFF_HZ = float(os.getenv("POINTATLAS_TIP_MIN_CUTOFF", "0.8"))
+TIP_FILTER_BETA = float(os.getenv("POINTATLAS_TIP_BETA", "0.02"))
 TIP_FILTER_DCUTOFF_HZ = 1.0     # 导数截止频率，常规取 1.0 即可
 # 2) 停留窗口中位数投票：触发时的触点不再用"当帧瞬时指尖"（抖动 ±几 mm 全吃），
 #    改取停留窗口内全部样本的逐轴中位数（~10+ 样本，离群帧自动被丢）。
-#    单一回滚开关：PAPERPAL_POINT_MEDIAN=0 回到当帧瞬时值。
+#    单一回滚开关：POINTATLAS_POINT_MEDIAN=0 回到当帧瞬时值。
 POINT_DWELL_MEDIAN = os.getenv(
-    "PAPERPAL_POINT_MEDIAN", "1").strip().lower() not in ("0", "false", "off", "no")
+    "POINTATLAS_POINT_MEDIAN", "1").strip().lower() not in ("0", "false", "off", "no")
 # 3) 检测 ROI 跟踪：上一帧手 bbox 扩边作为本帧 ONNX 输入区域，替代"肤色轮廓 ROI /
 #    下方大区域兜底"。crop 越小，224×224 输入的有效分辨率越高，关键点越稳。
 #    跟踪失败（连续 HAND_TRACK_MAX_MISS 次检不出）自动回退原有 ROI 逻辑。
-#    单一回滚开关：PAPERPAL_HAND_TRACK_ROI=0 关闭跟踪。
+#    单一回滚开关：POINTATLAS_HAND_TRACK_ROI=0 关闭跟踪。
 HAND_TRACK_ROI = os.getenv(
-    "PAPERPAL_HAND_TRACK_ROI", "1").strip().lower() not in ("0", "false", "off", "no")
+    "POINTATLAS_HAND_TRACK_ROI", "1").strip().lower() not in ("0", "false", "off", "no")
 HAND_TRACK_PAD_RATIO = 0.45     # 跟踪 ROI 在 bbox 基础上各向扩 45%（手会动）
 HAND_TRACK_MAX_MISS = 2         # 连续 2 帧跟踪 ROI 检不出就丢轨，回全局检测
 
@@ -365,7 +365,7 @@ T_FAIL_HINT = 1500        # "失败"光效保留 1.5 s 后自然熄灭
 
 # 翻页阈值：None = 自适应（默认）；给数值 = 固定阈值（L0 对照实测用）。
 # 状态机不依赖此常量——它接收上游给出的 page_changed 布尔信号。
-# 也可用环境变量 PAPERPAL_PAGE_DIFF_THRESHOLD 临时覆盖，不必改代码。
+# 也可用环境变量 POINTATLAS_PAGE_DIFF_THRESHOLD 临时覆盖，不必改代码。
 def _env_float(name: str, default=None):
     raw = os.getenv(name, "").strip()
     if not raw:
@@ -377,12 +377,12 @@ def _env_float(name: str, default=None):
         return default
 
 
-PAGE_DIFF_THRESHOLD = _env_float("PAPERPAL_PAGE_DIFF_THRESHOLD")
+PAGE_DIFF_THRESHOLD = _env_float("POINTATLAS_PAGE_DIFF_THRESHOLD")
 
 # 页内容 dHash 至少差这么多位才算“真的换了页”。自动曝光、投影光效、手在
 # 页边挪动只会让帧差短暂越阈值，但页图哈希几乎不变（现场误报 5 bit）。
 # 真翻页通常 ≥10 bit；设 0 可回滚这条护栏。
-PAGE_HASH_MIN_DIFF = int(_env_float("PAPERPAL_PAGE_HASH_MIN_DIFF", 6) or 0)
+PAGE_HASH_MIN_DIFF = int(_env_float("POINTATLAS_PAGE_HASH_MIN_DIFF", 6) or 0)
 
 # 翻页决策的 ORB 内容复核：diff/dHash 只是预筛，真判「换没换页」看内容结构。
 # 2026-11-15 真人闭环实证：同一物理页在自动曝光/失焦/手影/微位移下，ORB
@@ -390,9 +390,9 @@ PAGE_HASH_MIN_DIFF = int(_env_float("PAPERPAL_PAGE_HASH_MIN_DIFF", 6) or 0)
 # （同页 5-16 bit vs 异页 10-22 bit），单靠哈希挡不住光影漂移。
 # 复核只在「连续 500ms 超阈值、即将判翻页」的决策点跑一次，代价可忽略。
 # 判同页则否决翻页并刷新基准（吸收当前光照），设 0 回滚为旧判定。
-PAGE_FEATURE_GUARD = _env_float("PAPERPAL_PAGE_FEATURE_GUARD", 1)
+PAGE_FEATURE_GUARD = _env_float("POINTATLAS_PAGE_FEATURE_GUARD", 1)
 # ORB 单应性内点 ≥ 该值判「同一物理页」。
-PAGE_FEATURE_MIN_INLIERS = int(_env_float("PAPERPAL_PAGE_FEATURE_MIN_INLIERS", 40) or 40)
+PAGE_FEATURE_MIN_INLIERS = int(_env_float("POINTATLAS_PAGE_FEATURE_MIN_INLIERS", 40) or 40)
 
 # 自适应翻页判定：滑动窗口里同时存在"同页噪声"和"翻页跳变"两簇时，
 # 用 Otsu 把两簇分开；单峰分布（一直同页 / 一直在缓慢变化）不判翻页。
@@ -410,9 +410,9 @@ PAGE_DIFF_BIMODAL = 0.72      # 类间方差 / 总方差 的下限，单峰分�
 # 都覆盖在吸收窗内，changed=0，卡片保持 6 s 后正常收卡。故默认调到 2.0。
 # 这是参数级缓解，不是根因修复：窗口内 _remember() 逐帧刷新基准，恰在窗口
 # 内发生的真实翻页会被吞，必须由真人翻页复测（needs-device）。
-# 回滚：PAPERPAL_PAGE_ABSORB_S=1；长期方案见 AGENTS.md §5 第五步投影感知。
+# 回滚：POINTATLAS_PAGE_ABSORB_S=1；长期方案见 AGENTS.md §5 第五步投影感知。
 # 不要靠提高 PAGE_DIFF_FLOOR 掩盖自身投影。
-PAGE_ABSORB_S = _env_float("PAPERPAL_PAGE_ABSORB_S", 2.0)
+PAGE_ABSORB_S = _env_float("POINTATLAS_PAGE_ABSORB_S", 2.0)
 if PAGE_ABSORB_S is None or PAGE_ABSORB_S < 0:
     PAGE_ABSORB_S = 2.0
 # 分层吸收（2026-11-13 下午完整仿真 23/27 回归后引入）：
@@ -420,11 +420,11 @@ if PAGE_ABSORB_S is None or PAGE_ABSORB_S < 0:
 # 提示文字、淡出、状态切换等小幅投影变化一律用短窗口，否则答问结束后
 # 1.5 s 的正常翻页会落在 2 s 窗口里被逐帧 _remember() 吞掉（sim_camera full
 # 的"翻页→S2 重新建档"确定性复现）。短窗口也避免同状态 transition 每帧续期。
-PAGE_ABSORB_LIGHT_S = _env_float("PAPERPAL_PAGE_ABSORB_LIGHT_S", 0.7)
+PAGE_ABSORB_LIGHT_S = _env_float("POINTATLAS_PAGE_ABSORB_LIGHT_S", 0.7)
 if PAGE_ABSORB_LIGHT_S is None or PAGE_ABSORB_LIGHT_S < 0:
     PAGE_ABSORB_LIGHT_S = 0.7
 # 淡出专用时长；None = 沿用上面的短窗口。保留独立开关便于真机 A/B。
-PROJ_FADE_ABSORB_S = _env_float("PAPERPAL_FADE_ABSORB_S", None)
+PROJ_FADE_ABSORB_S = _env_float("POINTATLAS_FADE_ABSORB_S", None)
 
 # ---------- 标定 ----------
 CALIB_FILE = "calib.json"
@@ -473,41 +473,41 @@ EDGE_SOFTEN_PX = 2        # 边缘柔化
 #   HINT   语音提示/分支旁白等主要交互反馈（40px ≈ 12.5 mm）——孩子必须看清
 #   BODY   用法引导/说明性文字（30px ≈ 9.4 mm）
 #   SMALL  面向成人的辅助信息（debug/角标/标定告警，24px = MIN_GLYPH_PX 下限）
-# 单一回滚：PAPERPAL_FONT_V2=0 全部回到旧值 34/26/26/26。
-_FONT_V2 = os.getenv("PAPERPAL_FONT_V2", "1").strip().lower() not in (
+# 单一回滚：POINTATLAS_FONT_V2=0 全部回到旧值 34/26/26/26。
+_FONT_V2 = os.getenv("POINTATLAS_FONT_V2", "1").strip().lower() not in (
     "0", "false", "off", "no")
-FONT_SIZE_TITLE = int(os.getenv("PAPERPAL_FONT_TITLE", "64" if _FONT_V2 else "34"))
-FONT_SIZE_HINT = int(os.getenv("PAPERPAL_FONT_HINT", "40" if _FONT_V2 else "26"))
-FONT_SIZE_BODY = int(os.getenv("PAPERPAL_FONT_BODY", "30" if _FONT_V2 else "26"))
-FONT_SIZE_SMALL = int(os.getenv("PAPERPAL_FONT_SMALL", "24" if _FONT_V2 else "26"))
+FONT_SIZE_TITLE = int(os.getenv("POINTATLAS_FONT_TITLE", "64" if _FONT_V2 else "34"))
+FONT_SIZE_HINT = int(os.getenv("POINTATLAS_FONT_HINT", "40" if _FONT_V2 else "26"))
+FONT_SIZE_BODY = int(os.getenv("POINTATLAS_FONT_BODY", "30" if _FONT_V2 else "26"))
+FONT_SIZE_SMALL = int(os.getenv("POINTATLAS_FONT_SMALL", "24" if _FONT_V2 else "26"))
 
-# ---------- 视觉层动画（开机/待机/加载，PAPERPAL_UI_ANIM=0 整体回滚） ----------
-UI_ANIM = os.getenv("PAPERPAL_UI_ANIM", "1").strip().lower() not in (
+# ---------- 视觉层动画（开机/待机/加载，POINTATLAS_UI_ANIM=0 整体回滚） ----------
+UI_ANIM = os.getenv("POINTATLAS_UI_ANIM", "1").strip().lower() not in (
     "0", "false", "no", "off")
-UI_BOOT_S = float(os.getenv("PAPERPAL_UI_BOOT_S", "2.4"))
+UI_BOOT_S = float(os.getenv("POINTATLAS_UI_BOOT_S", "2.4"))
 # 开机询问是否进入 Max 试用模式（云端 dpsk 页理解 + 1 条 ≤5 s wan2.6 场景视频）。
 # 回答方式：手指停在屏幕按钮 / 说“要/不要” / 键盘 Y/N；超时按“跳过”，
-# 绝不挡住正常阅读。PAPERPAL_MAX_TRIAL_ASK=0 可整体关掉这个询问。
-MAX_TRIAL_ASK = os.getenv("PAPERPAL_MAX_TRIAL_ASK", "1").strip().lower() not in (
+# 绝不挡住正常阅读。POINTATLAS_MAX_TRIAL_ASK=0 可整体关掉这个询问。
+MAX_TRIAL_ASK = os.getenv("POINTATLAS_MAX_TRIAL_ASK", "1").strip().lower() not in (
     "0", "false", "no", "off")
-MAX_TRIAL_ASK_S = float(os.getenv("PAPERPAL_MAX_TRIAL_ASK_S", "20"))
+MAX_TRIAL_ASK_S = float(os.getenv("POINTATLAS_MAX_TRIAL_ASK_S", "20"))
 # 问句要短：这句 TTS 播放期间麦克风会听到自己，句子越长误触发窗口越大。
 VOICE_MAX_ASK = "要进入 Max 试用模式吗？想进入就说“要”，不想就说“不要”"
 VOICE_MAX_ACK = "Max 试用模式开启啦，我们一起读吧"
 MAX_GATE_MIN_SPEECH_S = float(
-    os.getenv("PAPERPAL_MAX_GATE_MIN_SPEECH_S", "0.2"))
+    os.getenv("POINTATLAS_MAX_GATE_MIN_SPEECH_S", "0.2"))
 # 首次开机自动进入投影端交互教程；force=每次开机都进；off=关闭；按 T 可随时重学
-TUTORIAL_MODE = os.getenv("PAPERPAL_TUTORIAL", "auto").strip().lower()
+TUTORIAL_MODE = os.getenv("POINTATLAS_TUTORIAL", "auto").strip().lower()
 # 投影端手指偏移校准：force=每次开机都跑（默认）；auto=没有校准文件时跑一次；
 # off=关闭。按 F 可随时重跑。校准结果写 data/finger_calib.json，不改 calib.json。
-FINGER_CALIB_MODE = os.getenv("PAPERPAL_FINGER_CALIB", "force").strip().lower()
+FINGER_CALIB_MODE = os.getenv("POINTATLAS_FINGER_CALIB", "force").strip().lower()
 
 # ---------- 粒子光效（温暖陪伴视觉，无游戏机制） ----------
 # 只在非阅读态发射：S0 摆放汇聚 / S4A 指读引导离子 / S6/S7 环境漂浮。
 # S3/S4/S5 阅读态不发射，不打扰已经开始的阅读。
-# 单一回滚开关：PAPERPAL_PARTICLES=0 完全旁路（回到无粒子画面）。
-PARTICLES_ENABLED = os.getenv("PAPERPAL_PARTICLES", "1").strip().lower() not in ("0", "false", "no", "off")
-PARTICLE_MAX = int(os.getenv("PAPERPAL_PARTICLE_MAX", "140"))  # 同屏粒子上界，帧预算护栏
+# 单一回滚开关：POINTATLAS_PARTICLES=0 完全旁路（回到无粒子画面）。
+PARTICLES_ENABLED = os.getenv("POINTATLAS_PARTICLES", "1").strip().lower() not in ("0", "false", "no", "off")
+PARTICLE_MAX = int(os.getenv("POINTATLAS_PARTICLE_MAX", "140"))  # 同屏粒子上界，帧预算护栏
 
 # ---------- 背景乐（温暖陪伴听觉，低资源，阅读态不打扰） ----------
 # 程序化生成的五声音阶轻垫乐，无缝循环、零外部素材、零版权风险；一次性合成
@@ -517,17 +517,17 @@ PARTICLE_MAX = int(os.getenv("PAPERPAL_PARTICLE_MAX", "140"))  # 同屏粒子上
 # 识字即停，TTS 出声或家长静音时也停。合成峰值 0.12 × 音量 0.22 ≈ 0.026 RMS，
 # 远低于麦克风本底（≈0.09 RMS）与 VAD 阈值（本底×3），不会触发常开 VAD，
 # 始终保留"一直捕捉"。CPU 开销可忽略（播放走 pygame 混音，无逐帧合成）。
-# 单一回滚开关：PAPERPAL_MUSIC=0 完全旁路，回到无背景乐（默认开）。
-MUSIC_ENABLED = os.getenv("PAPERPAL_MUSIC", "1").strip().lower() not in ("0", "false", "no", "off")
-MUSIC_VOLUME = float(os.getenv("PAPERPAL_MUSIC_VOLUME", "0.22"))  # 相对播放总闸
-MUSIC_LOOP_S = float(os.getenv("PAPERPAL_MUSIC_LOOP_S", "16.0"))  # 无缝循环时长（秒）
+# 单一回滚开关：POINTATLAS_MUSIC=0 完全旁路，回到无背景乐（默认开）。
+MUSIC_ENABLED = os.getenv("POINTATLAS_MUSIC", "1").strip().lower() not in ("0", "false", "no", "off")
+MUSIC_VOLUME = float(os.getenv("POINTATLAS_MUSIC_VOLUME", "0.22"))  # 相对播放总闸
+MUSIC_LOOP_S = float(os.getenv("POINTATLAS_MUSIC_LOOP_S", "16.0"))  # 无缝循环时长（秒）
 
 # ---------- 交互音效（Kenney UI Audio，CC0） ----------
-# TTS 出声时按 SFX_DUCK 压低音量，绝不抢故事/回答；PAPERPAL_SFX=0 整体回滚。
-SFX_ENABLED = os.getenv("PAPERPAL_SFX", "1").strip().lower() not in (
+# TTS 出声时按 SFX_DUCK 压低音量，绝不抢故事/回答；POINTATLAS_SFX=0 整体回滚。
+SFX_ENABLED = os.getenv("POINTATLAS_SFX", "1").strip().lower() not in (
     "0", "false", "no", "off")
-SFX_VOLUME = float(os.getenv("PAPERPAL_SFX_VOLUME", "0.45"))
-SFX_DUCK = float(os.getenv("PAPERPAL_SFX_DUCK", "0.35"))
+SFX_VOLUME = float(os.getenv("POINTATLAS_SFX_VOLUME", "0.45"))
+SFX_DUCK = float(os.getenv("POINTATLAS_SFX_DUCK", "0.35"))
 
 # ---------- 页档案与模型 ----------
 PAGE_CACHE_N = 5          # 保留最近 5 页档案，支持翻回去恢复上下文
@@ -560,32 +560,32 @@ HAND_ONNX_MIN_SCORE = 0.6      # 无肤色 ROI 时，ONNX 置信度低于此值�
 # ---------- 摄像头多帧清晰度（2026-11-15 六修） ----------
 # off = 旧行为（只用当帧）；select = 书页稳定后从最近 5 帧挑最清晰；
 # median = 对齐后中值融合（去噪更强，但运动/反光可能糊字，默认不推荐）。
-CAPTURE_FUSION = os.getenv("PAPERPAL_CAPTURE_FUSION", "smart").strip().lower()
-CAPTURE_RECENT_N = int(os.getenv("PAPERPAL_CAPTURE_RECENT_N", "5"))
+CAPTURE_FUSION = os.getenv("POINTATLAS_CAPTURE_FUSION", "smart").strip().lower()
+CAPTURE_RECENT_N = int(os.getenv("POINTATLAS_CAPTURE_RECENT_N", "5"))
 
 # ---------- 手指检测后端（2026-11-15 五修） ----------
 # auto = 有 MediaPipe 权重就用 MediaPipe，失败自动回退现有 ONNX/肤色；
 # mediapipe = 强制 MediaPipe（失败回退）；onnx = 保持旧链路。
-HAND_BACKEND = os.getenv("PAPERPAL_HAND_BACKEND", "auto").strip().lower()
+HAND_BACKEND = os.getenv("POINTATLAS_HAND_BACKEND", "auto").strip().lower()
 HAND_MP_MODEL = os.getenv(
-    "PAPERPAL_HAND_MP_MODEL",
+    "POINTATLAS_HAND_MP_MODEL",
     str(ASSET_ROOT / "models" / "hand" / "hand_landmarker.task"))
-HAND_MP_MAX_HANDS = int(os.getenv("PAPERPAL_HAND_MP_MAX_HANDS", "2"))
-HAND_MP_MIN_HAND_CONF = float(os.getenv("PAPERPAL_HAND_MP_MIN_HAND_CONF", "0.5"))
-HAND_MP_MIN_PRESENCE = float(os.getenv("PAPERPAL_HAND_MP_MIN_PRESENCE", "0.5"))
-HAND_MP_MIN_TRACKING = float(os.getenv("PAPERPAL_HAND_MP_MIN_TRACKING", "0.5"))
+HAND_MP_MAX_HANDS = int(os.getenv("POINTATLAS_HAND_MP_MAX_HANDS", "2"))
+HAND_MP_MIN_HAND_CONF = float(os.getenv("POINTATLAS_HAND_MP_MIN_HAND_CONF", "0.5"))
+HAND_MP_MIN_PRESENCE = float(os.getenv("POINTATLAS_HAND_MP_MIN_PRESENCE", "0.5"))
+HAND_MP_MIN_TRACKING = float(os.getenv("POINTATLAS_HAND_MP_MIN_TRACKING", "0.5"))
 
 # ---------- 点击确认：停留 + 捏合/轻点混合 ----------
 # hybrid（默认）= 捏合立即触发 + 1.2s 停留兜底；dwell = 只停留（旧行为）；
 # pinch = 只捏合，不等待停留。
-POINT_CONFIRM = os.getenv("PAPERPAL_POINT_CONFIRM", "hybrid").strip().lower()
+POINT_CONFIRM = os.getenv("POINTATLAS_POINT_CONFIRM", "hybrid").strip().lower()
 # 拇指-食指距离 / 掌心尺度：小于 ON 视为捏合，大于 OFF 视为松开（滞回）。
-PINCH_ON_RATIO = float(os.getenv("PAPERPAL_PINCH_ON_RATIO", "0.30"))
-PINCH_OFF_RATIO = float(os.getenv("PAPERPAL_PINCH_OFF_RATIO", "0.48"))
-PINCH_HOLD_FRAMES = int(os.getenv("PAPERPAL_PINCH_HOLD_FRAMES", "2"))
-PINCH_COOLDOWN_S = float(os.getenv("PAPERPAL_PINCH_COOLDOWN_S", "0.45"))
+PINCH_ON_RATIO = float(os.getenv("POINTATLAS_PINCH_ON_RATIO", "0.30"))
+PINCH_OFF_RATIO = float(os.getenv("POINTATLAS_PINCH_OFF_RATIO", "0.48"))
+PINCH_HOLD_FRAMES = int(os.getenv("POINTATLAS_PINCH_HOLD_FRAMES", "2"))
+PINCH_COOLDOWN_S = float(os.getenv("POINTATLAS_PINCH_COOLDOWN_S", "0.45"))
 # 快速捏合-松开（<= 该秒数）额外标成 tap，便于控制台/日志区分。
-PINCH_TAP_MAX_S = float(os.getenv("PAPERPAL_PINCH_TAP_MAX_S", "0.35"))
+PINCH_TAP_MAX_S = float(os.getenv("POINTATLAS_PINCH_TAP_MAX_S", "0.35"))
 
 # 肤色分割（HSV，OpenCV 口径 H∈[0,179]）。⚠️待实测：不同肤色/灯光需重标
 SKIN_HSV_LOWER = (0, 35, 60)
@@ -595,8 +595,8 @@ SKIN_HSV_UPPER2 = (179, 255, 255)
 
 # 音频输入：录音默认 16 kHz 单声道，读文件一律 soundfile。
 # 部分 USB 麦克风只支持 44.1/48 kHz，按 16k 打开会返回静音（实测本机 USB 麦克风）；
-# 此时设 PAPERPAL_AUDIO_SR=44100 按设备原生采样率采集，后端 ASR 会自动重采样回 16k。
-AUDIO_SR = int(os.getenv("PAPERPAL_AUDIO_SR", "16000"))   # 录音采样率
+# 此时设 POINTATLAS_AUDIO_SR=44100 按设备原生采样率采集，后端 ASR 会自动重采样回 16k。
+AUDIO_SR = int(os.getenv("POINTATLAS_AUDIO_SR", "16000"))   # 录音采样率
 # 混音器采样率：TTS wav 实测 22050Hz（data/output/say_*.wav），与 24000 不一致，
 # pygame/SDL 自动重采样，实测 3.82s 文件播 3.88s、无变调（2026-11-15 HW-02 排查）；
 # 背景乐 24000Hz 原生。两侧各有一路要重采样，保持现状即可，勿据此改动。
@@ -607,11 +607,11 @@ VAD_CALIBRATE_S = 0.5          # 开机后用于估计本底噪声的静音段
 
 # 采集链路谱门降噪（实测本底为平稳嗡声+宽频噪声，RMS≈0.09 淹没人声）。
 # 谱减对平稳噪声最有效；零新依赖（numpy FFT）、CPU、流式 overlap-add。
-# 单一回滚开关：PAPERPAL_VOICE_DENOISE=0 完全旁路，回到原始采集。
-VOICE_DENOISE = os.getenv("PAPERPAL_VOICE_DENOISE", "1").strip().lower() not in ("0", "false", "no", "off")
-DENOISE_SUBTRACT = float(os.getenv("PAPERPAL_DENOISE_SUBTRACT", "1.5"))  # 谱减强度 α
-DENOISE_FLOOR = float(os.getenv("PAPERPAL_DENOISE_FLOOR", "0.15"))       # 增益下限，防音乐噪声
-DENOISE_NOISE_WIN_S = float(os.getenv("PAPERPAL_DENOISE_NOISE_WIN_S", "1.0"))  # 最小统计噪声窗
+# 单一回滚开关：POINTATLAS_VOICE_DENOISE=0 完全旁路，回到原始采集。
+VOICE_DENOISE = os.getenv("POINTATLAS_VOICE_DENOISE", "1").strip().lower() not in ("0", "false", "no", "off")
+DENOISE_SUBTRACT = float(os.getenv("POINTATLAS_DENOISE_SUBTRACT", "1.5"))  # 谱减强度 α
+DENOISE_FLOOR = float(os.getenv("POINTATLAS_DENOISE_FLOOR", "0.15"))       # 增益下限，防音乐噪声
+DENOISE_NOISE_WIN_S = float(os.getenv("POINTATLAS_DENOISE_NOISE_WIN_S", "1.0"))  # 最小统计噪声窗
 
 # ---------- 语音识别：唤醒词 / 常开 VAD ----------
 # 三种输入模式：
@@ -626,9 +626,9 @@ VOICE_UNCLEAR_TEXT = "我没听清，再说一次好吗？"
 VOICE_AMBIGUOUS_TEXT = "你是想翻页，还是想问我问题？"
 # 连续"没听清"的递进引导（BBC 儿童语音原则：不让孩子卡在错误循环里，
 # 每次失败都要给出更具体的下一步，最终提供语音之外的替代路径）。
-# 池第 0 条 == 旧固定文案；PAPERPAL_VOICE_RETRY=0 回到"永远只说第 0 条"。
+# 池第 0 条 == 旧固定文案；POINTATLAS_VOICE_RETRY=0 回到"永远只说第 0 条"。
 VOICE_RETRY_ESCALATE = os.getenv(
-    "PAPERPAL_VOICE_RETRY", "1").strip().lower() not in ("0", "false", "off", "no")
+    "POINTATLAS_VOICE_RETRY", "1").strip().lower() not in ("0", "false", "off", "no")
 VOICE_UNCLEAR_POOL = (
     VOICE_UNCLEAR_TEXT,
     "还是没听清哦，慢慢说，一个字一个字说",
@@ -671,8 +671,8 @@ ALWAYS_ON_PREROLL_S = 0.30     # 判到开口后向前多留一点，别吃掉�
 ALWAYS_ON_MIN_SPEECH_S = 0.20  # 短于这个时长当咳嗽/碰撞丢掉；儿童“要/嗯”约 0.2 s
 # 收句静音 700→900 ms：儿童组织语言时会在句中停顿（文献：学龄前儿童常出现
 # 非自然断句，端点检测等待过短会把一句话切成两句）。代价是响应慢 0.2 s，
-# 换取"话没说完不被切"。PAPERPAL_ALWAYS_ON_SILENCE_MS 可调/回滚。
-ALWAYS_ON_SILENCE_MS = int(os.getenv("PAPERPAL_ALWAYS_ON_SILENCE_MS", "900"))
+# 换取"话没说完不被切"。POINTATLAS_ALWAYS_ON_SILENCE_MS 可调/回滚。
+ALWAYS_ON_SILENCE_MS = int(os.getenv("POINTATLAS_ALWAYS_ON_SILENCE_MS", "900"))
 ALWAYS_ON_MAX_UTTERANCE_S = 12.0   # 单句上限，防止一直说导致延迟无限增长
 ALWAYS_ON_QUEUE_MAX = 4        # 待识别队列上限，积压时丢最旧的
 
@@ -778,7 +778,7 @@ BACKEND_URL = "http://127.0.0.1:8000"
 BACKEND_TIMEOUT_S = 120.0
 # 场景视频是"等模型出片"的长请求：Max 试用 wan2.6（5 s / 720P）实测约 140 s，
 # 云端路线更慢，单独给足超时，避免请求先断、钱白花。
-SCENE_VIDEO_TIMEOUT_S = float(os.getenv("PAPERPAL_SCENE_TIMEOUT_S", "600"))
+SCENE_VIDEO_TIMEOUT_S = float(os.getenv("POINTATLAS_SCENE_TIMEOUT_S", "600"))
 
 # ---------- 投影对相机的干扰 ----------
 # 黑帧插入暂不实现：按 60 Hz 输出折算会产生

@@ -2,7 +2,7 @@
 
 用法：
   python tools/migrate_json_to_sqlite.py
-  python tools/migrate_json_to_sqlite.py --data-dir data --db data/paperpal.sqlite3
+  python tools/migrate_json_to_sqlite.py --data-dir data --db data/pointatlas.sqlite3
   python tools/migrate_json_to_sqlite.py --dry-run
 
 扫描：
@@ -57,7 +57,7 @@ def run(data_dir: Path, dry_run: bool) -> int:
     """导入并返回失败文件数；dry-run 只统计。"""
     if not dry_run:
         if not book_db.init():
-            print("[book_db] 数据库不可用，请检查 PAPERPAL_DB / PAPERPAL_DB_PATH",
+            print("[book_db] 数据库不可用，请检查 POINTATLAS_DB / POINTATLAS_DB_PATH",
                   file=sys.stderr)
             return 1
 
@@ -126,16 +126,16 @@ def run(data_dir: Path, dry_run: bool) -> int:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="JSON 整书产物 -> SQLite 索引")
-    parser.add_argument("--data-dir", default=os.getenv("PAPERPAL_DATA_DIR", "")
+    parser.add_argument("--data-dir", default=os.getenv("POINTATLAS_DATA_DIR", "")
                         or str(ROOT / "data"), help="data 目录（默认 <项目>/data）")
-    parser.add_argument("--db", default="", help="数据库路径（默认 data/paperpal.sqlite3）")
+    parser.add_argument("--db", default="", help="数据库路径（默认 data/pointatlas.sqlite3）")
     parser.add_argument("--dry-run", action="store_true", help="只统计，不写库")
     args = parser.parse_args(argv)
 
     if args.db:
-        os.environ["PAPERPAL_DB_PATH"] = str(Path(args.db).expanduser())
-    # 迁移工具的唯一目的就是写库，显式开启（覆盖 PAPERPAL_DB=json）
-    os.environ["PAPERPAL_DB"] = "sqlite"
+        os.environ["POINTATLAS_DB_PATH"] = str(Path(args.db).expanduser())
+    # 迁移工具的唯一目的就是写库，显式开启（覆盖 POINTATLAS_DB=json）
+    os.environ["POINTATLAS_DB"] = "sqlite"
 
     failures = run(Path(args.data_dir), args.dry_run)
     return 1 if failures else 0

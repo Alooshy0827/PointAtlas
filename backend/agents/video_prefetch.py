@@ -38,11 +38,11 @@ def enabled() -> bool:
     """默认关闭主动预取；只有用户显式点播才生成视频。
 
     基本阅读交互优先。确需恢复旧的自动预取时，可显式设置
-    ``PAPERPAL_VIDEO_PREFETCH=1``（兼容旧名 ``VIDEO_PREFETCH``）。
+    ``POINTATLAS_VIDEO_PREFETCH=1``（兼容旧名 ``VIDEO_PREFETCH``）。
     新名称优先，避免交接脚本以为关闭、实际仍抢 GPU。
     """
     import os
-    raw = os.getenv("PAPERPAL_VIDEO_PREFETCH")
+    raw = os.getenv("POINTATLAS_VIDEO_PREFETCH")
     if raw is None:
         raw = os.getenv("VIDEO_PREFETCH", "0")
     return raw.strip().lower() not in ("0", "false", "off", "no")
