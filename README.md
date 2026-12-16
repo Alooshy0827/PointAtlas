@@ -146,11 +146,7 @@ POINTATLAS_VISION_PROVIDER=local .venv/bin/python tools/check_deploy.py --deep -
 
 独立入口与 `uvicorn backend.explore_web:app --env-file .env --workers 1` 共用本机模型生命周期。会话保存在单个进程里，重启会清空当前会话。已就绪的本机模型意外退出后，服务会在约 15 秒内尝试恢复，之后至少间隔 5 分钟再尝试。首次启动失败时请查看自检结果和模型日志。
 
-网页和接口按同源部署。创建会话时拒绝浏览器明确标为跨站的请求。限流使用服务识别的 IPv4 地址或 IPv6 的 `/64` 网段。同一出口的用户共享额度。通过反向代理部署时，请让代理覆盖客户端提供的转发头，并仅在 `FORWARDED_ALLOW_IPS` 中指定受信代理。以下限制在单个服务进程内生效，重启后清零。
-
-- 同一来源每分钟最多创建 90 次会话，普通和流式点选合计最多 60 次。每个来源最多占用 24 个会话，整个进程最多 48 个。并行处理的点选任务分别最多 12 个和 32 个。
-- 高开销操作还有共享额度。滚动 60 秒内，每个会话 120 单位，每个来源 240 单位，整个进程 1200 单位。来源按创建会话时的网络计算，换会话不会重置来源和进程的额度。新点选任务计 3 单位，重复读取同一任务不再扣减额度。自定义宝藏、手记延伸阅读各计 2 单位。批量分类在每批开始前按需检索的不同标签预扣额度，每个计 2 单位，命中本地规则或分类缓存的标签不占此额度。图片解码、语音识别、新合成的语音片段及未缓存的雷达、问答和视角切换各计 1 单位。这些单位用于限流，与供应商账单无关。
-- 超额返回 `429` 和 `Retry-After`，停止任务和释放会话仍可用。匿名读取藏宝图只返回有效缓存或内置路线。缺少缓存时，进入地图或查看内置线索会用当前会话补全出处。强制刷新需要有效会话，5 分钟内复用上次查询的结果，即使上次未找到出处。
+网页和接口按同源部署，不开放跨域。按服务识别的客户端地址限制一分钟内的请求数，创建会话 90 次，点选和流式点选合计 60 次。多人共用反向代理时请正确指定受信的代理地址。超频返回 `429` 和 `Retry-After`。释放会话和停止任务不计入限额。藏宝图普通读取公开，强制刷新要带当前会话，5 分钟内复用刚生成的结果。
 
 页面与 API 不存入浏览器缓存。带构建哈希的主页资源可长期缓存，其余静态资源通过 ETag 复核。两个页面共用按字符拆分的 WOFF2 字体，保留原 TTF 与授权文件。如需更新常用字集，在安装了 `fonttools[woff]` 的开发环境运行 `python tools/build_web_fonts.py` 即可。
 
@@ -172,8 +168,7 @@ PYTHONPATH=.:tests .venv/bin/python -m unittest \
   tests.test_zhida_narrator tests.test_guide_dialogue tests.test_single_point_name \
   tests.test_explore_session tests.test_explore_timing tests.test_vision_optimization \
   tests.test_zhihu_oauth tests.test_planets_and_fallback tests.test_fallback_algorithm \
-  tests.test_check_deploy tests.test_explore_reliability tests.test_treasure_map \
-  tests.test_public_budget tests.test_search_coalescing
+  tests.test_check_deploy tests.test_explore_reliability tests.test_treasure_map
 
 # 运行前端交互单测
 node --test tests/frontend/*.test.cjs

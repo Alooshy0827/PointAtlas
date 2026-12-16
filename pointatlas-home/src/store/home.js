@@ -715,52 +715,20 @@ function applyTreasureMap(data) {
   return true
 }
 
-let mapPreview = null
-let mapResolved = false
-let mapRetryAt = 0
-
-function deferMapRetry(error) {
-  if (error?.status === 429) mapRetryAt = Date.now() + error.retryAfter * 1000
-}
-
-function acceptTreasureMap(data) {
-  if (!applyTreasureMap(data)) throw new Error('地图数据不完整')
-  state.treasureLive = !!data.zhihu_live
-  // cached_at 为 0 时只有内置路线。已查询但没有命中的结果也应复用。
-  mapResolved = data.cached_at !== 0
-  if (mapResolved) writeJSON(KEYS.treasureCache, data)
-  syncTreasureHistory()
-  refreshJournal()
-  rebuild()
-}
-
-async function previewTreasureMap() {
-  const restored = applyTreasureMap(readJSON(KEYS.treasureCache, null))
-  syncTreasureHistory()
-  try {
-    const data = await api.getTreasureMap()
-    if (restored && data?.cached_at === 0) return
-    acceptTreasureMap(data)
-  } catch (error) {
-    // 探索页和手记只需路线与打卡进度。离线时沿用本机数据。
-    deferMapRetry(error)
-  }
-}
-
 export async function loadTreasureMap(refresh = false) {
-  if (state.treasureBusy || (!refresh && mapResolved)) return
+  if (state.treasureBusy) return
   state.treasureBusy = true
   try {
-    // 直接打开地图或在首屏加载中切页，先等公开缓存，防止晚到的预览覆盖真实线索。
-    await mapPreview
-    if (!refresh && (mapResolved || (state.page !== 'map' && state.overlay !== 'treasure'))) return
-    if (Date.now() < mapRetryAt) {
-      if (refresh) toast('稍后再试试，先沿着本机的线索找找吧。')
-      return
-    }
-    acceptTreasureMap(await api.getTreasureMap({ refresh, resolve: true }))
-  } catch (error) {
-    deferMapRetry(error)
+    if (!refresh) applyTreasureMap(readJSON(KEYS.treasureCache, null))
+    syncTreasureHistory()
+    const data = await api.getTreasureMap({ refresh })
+    if (!applyTreasureMap(data)) throw new Error('地图数据不完整')
+    state.treasureLive = !!data.zhihu_live
+    writeJSON(KEYS.treasureCache, data)
+    syncTreasureHistory()
+    refreshJournal()
+    rebuild()
+  } catch {
     state.treasureLive = false
     if (refresh) toast('暂时连不上藏宝图，先沿着本机的线索找找吧。')
   } finally {
@@ -774,7 +742,6 @@ export function openTreasure(item) {
   state.activeTreasure = item
   state.overlay = 'treasure'
   state.overlayShown = 'treasure'
-  if (!item.custom) loadTreasureMap()
 }
 
 export function startQuest(item) {
@@ -1034,7 +1001,7 @@ export async function boot() {
     window.addEventListener('pointatlas:memory', onMemorySynced)
     listeningForDiscoveries = true
   }
-  mapPreview = previewTreasureMap()
+  const mapReady = loadTreasureMap(false)
   const params = new URLSearchParams(window.location.search)
   const page = params.get('page')
   if (params.get('route')) state.treasureFilter = params.get('route')
@@ -1083,7 +1050,7 @@ export async function boot() {
   // 演示用：?stage=talk|cards 直接停在某个呼出阶段
   const stage = params.get('stage')
   if (stage === 'talk' || stage === 'cards') state.homeStage = stage
-  await mapPreview
+  await mapReady
 }
 
 // ── 覆盖层 ──────────────────────────────────────────────
@@ -1124,7 +1091,6 @@ export async function openTopic(card) {
 // 探索页不卸载，留在新页面底下，切回来时镜头与讲稿状态都还在。
 export function openPage(page = 'explore') {
   state.page = page
-  if (page === 'map') loadTreasureMap()
   state.activePlanet = ''
   state.overlay = ''
   state.overlayShown = ''

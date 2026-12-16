@@ -236,7 +236,7 @@ async def _classify_with_search(label: str) -> str:
     return best
 
 
-async def classify_labels(labels: list[str], *, before_search=None, search_gate=None) -> dict[str, dict]:
+async def classify_labels(labels: list[str]) -> dict[str, dict]:
     """返回 {label: {"planet": id, "source": "rules" | "zhihu_search"}}。"""
     cleaned: list[str] = []
     for raw in labels:
@@ -254,24 +254,11 @@ async def classify_labels(labels: list[str], *, before_search=None, search_gate=
     if not pending:
         return result
 
-    # Admit a batch atomically before any external work. Existing classifications
-    # and labels resolved by local rules do not consume the search budget.
-    cached = {label: _search_cache[label] for label in pending if label in _search_cache}
-    if before_search is not None:
-        before_search(len(pending) - len(cached))
     gate = asyncio.Semaphore(_SEARCH_CONCURRENCY)
 
     async def resolve(label: str) -> None:
-        # The bounded cache may be cleared while this batch is running.
-        if label in cached:
-            planet = cached[label]
-        else:
-            async with gate:
-                if search_gate is None:
-                    planet = await _classify_with_search(label)
-                else:
-                    async with search_gate:
-                        planet = await _classify_with_search(label)
+        async with gate:
+            planet = await _classify_with_search(label)
         if planet != UNKNOWN["id"]:
             result[label] = {"planet": planet, "source": "zhihu_search"}
 
