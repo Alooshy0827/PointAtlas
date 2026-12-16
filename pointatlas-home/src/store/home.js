@@ -12,7 +12,7 @@ import { readMemory, writeMemory, lastVisit, clearMemory } from '../lib/memory.j
 import { readJSON, writeJSON, removeKey, appendEvent } from '../lib/storage.js'
 import { KEYS, EXPLORE_URL, STAGES, STAGE_LABEL, REVIEW_INTERVALS } from '../config.js'
 import {
-  pickChildTopics, openingFor, greetingFor, taskFor, fallbackExplain, DEMO_SAMPLES, isChildSafe
+  pickChildTopics, openingFor, greetingFor, taskFor, DEMO_SAMPLES
 } from '../data/seed.js'
 import {
   classify, localDefinitions, planetById, planetProgress
@@ -42,6 +42,7 @@ export const state = reactive({
   greeting: '',
   bubble: '',
   cards: [],
+  requestedDemo: '',
   overlay: '',
   // 渲染用：关闭时先清它触发退出动画，面板内容由 settleOverlay() 在动画结束后清空
   overlayShown: '',
@@ -84,6 +85,7 @@ export const state = reactive({
   userMode: 'child',
   // 家长门禁是否打开；刷新后一律重新门禁，不记「已解锁」
   parentGate: false,
+  parentGateHelp: '',  // 功能暂不可用时，给家长说明本次需要协助的原因
   // 护眼 / 每日时长提醒（只提醒不锁定）：{ kind: 'eye' | 'daily', minutes, at }，没有提醒时为 null
   restReminder: null,
   // 模式切换前的「后端内容过滤机制」可视化：{ target: 'parent' | 'child' }，动画播完才真正切
@@ -111,7 +113,7 @@ export function dismissMessage(id) {
 }
 
 // ── 家长 / 儿童模式 ──────────────────────────────────────
-// 儿童模式默认。家长模式要过轻门禁（长按 3 秒 + 一道加法），不强制登录。
+// 默认儿童模式。家长模式需长按 3 秒并解一道一元一次方程。
 // 持久化只走 state.prefs（KEYS.prefs）这一份，探索页也从同一个键读。
 
 function normalizeMode(mode) {
@@ -154,6 +156,7 @@ export function toggleUserMode() {
 
 export function closeParentGate() {
   state.parentGate = false
+  state.parentGateHelp = ''
 }
 
 // 模式切换前的「内容过滤机制」可视化：先播动画，播完再真正切模式。
@@ -182,7 +185,7 @@ export function applySpeechPref() {
 }
 
 export function unlockParentMode() {
-  state.parentGate = false
+  closeParentGate()
   startModeSwitch('parent')   // 门禁过了先播过滤动画，播完才真正切到家长态
 }
 
@@ -362,9 +365,9 @@ function zhihuCard(topic, visit) {
   return {
     id: 'zhihu-' + (topic.url || topic.title),
     type: 'zhihu',
-    tag: '知乎',
+    tag: topic.originLabel,
     title: topic.title,
-    meta: related ? '与你上次的发现有关' : '来自知乎热榜 · 今日热议',
+    meta: related ? '与你上次的发现有关' : '点开看看讲解',
     topic
   }
 }
@@ -436,7 +439,7 @@ export function rebuild() {
   const top = [...state.topics].sort((a, b) => relevance(b, visit) - relevance(a, visit))[0]
   state.greeting = greetingFor(state.mode)
   if (state.mode === 'memory' && !visit?.openQuestion && !visit?.items?.length && visit?.lastTreasure?.target) {
-    state.bubble = `上次我们出门找到了藏宝图里的「${visit.lastTreasure.target}」呢！今天想接着去哪一关看看？`
+    state.bubble = `上次我们在藏宝图里点亮了「${visit.lastTreasure.target}」呢！今天想接着去哪一关看看？`
   } else {
     state.bubble = openingFor(state.mode, {
       openQuestion: visit?.openQuestion || '',
@@ -532,7 +535,8 @@ export function routeTreasures(routeId) {
 }
 
 export function treasureFoundInfo(item) {
-  return state.treasureProgress[item?.id] || null
+  const progress = state.treasureProgress[item?.id]
+  return progress?.captureKind === 'inspiration' ? null : progress || null
 }
 
 export function isTreasureFound(item) {
@@ -553,22 +557,31 @@ export function treasureStats() {
   }
 }
 
+// 即时发现和历史回填使用同一规则。旧印章没有来源标记，仍可作为照片发现。
+function matchesPhoto(item, entry) {
+  return entry.captureKind !== 'inspiration' && matchTreasure(item, entry.label)
+}
+
 function recordTreasure(item, entry) {
-  const { label, thumb = '', author = '', title = '', url = '', ts } = entry
-  // 同一处的追问、换答主和答题也会派发事件，保留首次打卡时间。
-  const foundAt = treasureFoundInfo(item)?.foundAt || ts || Date.now()
-  const progress = { foundAt, label, thumb, author, title, url }
+  const { label, thumb = '', author = '', title = '', url = '', ts, captureKind = 'unknown' } = entry
+  const previous = treasureFoundInfo(item)
+  // 追问、答题也会触发发现。缺图或缺出处的更新不能抹掉更完整的回执，亦不能借用旧署名。
+  if (previous && ((previous.thumb && !thumb) || (previous.url && !url) || (previous.author && !author))) {
+    return previous
+  }
+  const foundAt = previous?.foundAt || ts || Date.now()
+  const progress = { foundAt, label, thumb, author, title, url, captureKind }
   state.treasureProgress[item.id] = progress
   return progress
 }
 
-// 只补齐缺失的历史打卡，不重复庆祝，也不把清空前的旧印章重新点亮。
+// 只补齐缺失的历史发现，不重复庆祝，也不把清空前的旧印章重新点亮。
 function syncTreasureHistory() {
   let changed = false
   const since = state.prefs?.treasureClearedAt || 0
   for (const item of treasureList()) {
     if (isTreasureFound(item)) continue
-    const entry = state.atlas.find(stamp => (!since || stamp.ts > since) && matchTreasure(item, stamp.label))
+    const entry = state.atlas.find(stamp => (!since || stamp.ts > since) && matchesPhoto(item, stamp))
     if (!entry) continue
     recordTreasure(item, entry)
     changed = true
@@ -584,7 +597,7 @@ function nextOnRoute(item) {
 
 function refreshJournal() {
   state.journal = readJournal(state.atlas, state.memory, treasureList(), state.treasureProgress)
-  if (state.activeJournal?.label) {
+  if (state.activeJournal?.label && state.activeJournal.example !== 'eaves') {
     const fresh = state.journal.find(e => e.label === state.activeJournal.label)
     if (fresh) state.activeJournal = fresh
   }
@@ -643,13 +656,13 @@ function recordTreasureToMemory(item) {
 }
 
 function onDiscovered({ detail }) {
-  if (!detail?.label) return
+  if (!detail?.label || detail.example === 'eaves') return
   upsertJournalEntry(detail)
   syncGrowth()
   state.atlas = readAtlas()
 
   const quest = state.activeQuest
-  const questMatched = !!(quest && matchTreasure(quest, detail.label))
+  const questMatched = !!(quest && matchesPhoto(quest, detail))
   const questWasFound = questMatched ? isTreasureFound(quest) : false
   const progress = questMatched ? recordTreasure(quest, detail) : null
   const newlyLit = []
@@ -658,7 +671,7 @@ function onDiscovered({ detail }) {
   let changed = !!progress
   for (const item of treasureList()) {
     if (progress && item.id === quest.id) continue
-    if (!matchTreasure(item, detail.label)) continue
+    if (!matchesPhoto(item, detail)) continue
     const wasFound = isTreasureFound(item)
     recordTreasure(item, detail)
     if (!wasFound) newlyLit.push(item)
@@ -684,11 +697,13 @@ function onDiscovered({ detail }) {
       growth: questGrowth
     }
     const suffix = questGrowth?.label ? `（看山记下了 · ${questGrowth.label}）` : ''
-    toast(`找到「${quest.target}」啦，藏宝图又亮了一处${suffix}！`)
+    toast(`在照片里发现了「${quest.target}」${suffix}！`)
   } else if (newlyLit.length) {
     const first = newlyLit[0]
     const meta = personaGrowthMeta(first.route_id, first.planet)
-    toast(`藏宝图自动点亮「${first.target}」，看山记下了这次发现（${meta.label}）！`)
+    toast(`照片里的「${first.target}」点亮了藏宝图（${meta.label}）！`)
+  } else if (detail.captureKind === 'inspiration' && quest && matchTreasure(quest, detail.label)) {
+    toast('这次看的是灵感卡。再从照片里指给我看，就能点亮这一关。')
   }
 }
 
@@ -756,7 +771,7 @@ export function startQuest(item) {
   if (state.online) api.syncMemory({ active_quest: item }).catch(() => {})
   openPage('explore')
   state.homeStage = 'ar'
-  toast(`一起找找「${item.target}」吧，看到它就拍下来，点一点。稍后再找也可以。`)
+  toast(`一起找找「${item.target}」吧，拍一张或选张照片，点一点它。`)
 }
 
 export function cancelQuest({ silentSync = false } = {}) {
@@ -1056,9 +1071,16 @@ export async function boot() {
 
 // ── 覆盖层 ──────────────────────────────────────────────
 
+function cancelTopic() {
+  explainController?.abort()
+  explainController = null
+  state.explainBusy = false
+}
+
 export async function openTopic(card) {
   const topic = card?.topic
   if (!topic) return
+  cancelTopic()
   if (state.homeStage === 'cards') state.homeStage = 'ar'
   state.overlay = 'topic'
   state.overlayShown = 'topic'
@@ -1068,29 +1090,39 @@ export async function openTopic(card) {
   state.explainBusy = true
   appendEvent(KEYS.events, { type: 'topic', title: topic.title })
 
-  explainController?.abort()
-  explainController = new AbortController()
+  const controller = new AbortController()
+  explainController = controller
+  // 服务端讲解最长 15 秒，额外留出建会话和网络时间。取消或换卡后忽略晚到的结果。
+  const timer = setTimeout(() => {
+    if (explainController !== controller) return
+    cancelTopic()
+    state.explainError = '等得有点久了，想再试一次吗？'
+  }, 20000)
+  controller.signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
   try {
-    const data = await api.explainTopic(topic, explainController.signal)
-    state.explain = {
-      fallback: false,
-      text: data.text || '',
-      guide: data.guide || '',
-      sources: Array.isArray(data.sources) ? data.sources : []
-    }
+    const data = await api.explainTopic(topic, controller.signal)
+    if (explainController !== controller || state.overlayShown !== 'topic') return
+    if (data.status === 'unavailable') state.explainError = '现在连不上讲解服务，请稍后再试。'
+    else state.explain = data
   } catch (err) {
-    if (err?.name === 'AbortError') return
-    // 讲解接口尚未提供：降级为本地文案，不虚构答主与原文
-    state.explain = fallbackExplain(topic)
-    state.explainError = '讲解接口尚未接入'
+    if (explainController !== controller || state.overlayShown !== 'topic') return
+    if (err?.status === 422) state.explain = { status: 'expired', sources: [] }
+    else state.explainError = err?.status === 429
+      ? '正在提问的人有点多，请稍后再试。' : '这次没能连上，请检查网络后再试。'
   } finally {
-    state.explainBusy = false
+    clearTimeout(timer)
+    if (explainController === controller) {
+      explainController = null
+      state.explainBusy = false
+    }
   }
 }
 
 // 探索 / 印章 / 藏宝图是三个独立页面：切换条只换页，每页的美术各自挂在自己的 .page[data-page] 上。
 // 探索页不卸载，留在新页面底下，切回来时镜头与讲稿状态都还在。
 export function openPage(page = 'explore') {
+  cancelTopic()
+  if (state.homeStage === 'cards') state.homeStage = 'ar'
   state.page = page
   state.activePlanet = ''
   state.overlay = ''
@@ -1118,8 +1150,24 @@ export function openPlanet(id) {
   state.activePlanet = id
 }
 
+// 屋檐示例只借用手记浮层。保留当前探索画面，不按名称取真实手记，也不写浏览记录。
+export function openExampleJournal(entry) {
+  if (entry?.example !== 'eaves' || !entry.label) return
+  const { label, ts, summary, author, title, excerpt, thumb, question, quizPassed } = entry
+  state.activeJournal = {
+    example: 'eaves', label, ts, summary, author, title, excerpt, thumb,
+    questions: question ? [question] : [], quizPassed: quizPassed === true
+  }
+  state.journalDetailOrder = []
+  state.journalRelated = []
+  state.journalRelatedBusy = false
+  state.overlay = 'journal'
+  state.overlayShown = 'journal'
+}
+
 export function openJournalEntry(entry, entryList = null) {
   if (!entry?.label) return
+  if (entry.example === 'eaves') return openExampleJournal(entry)
   if (state.homeStage === 'cards') state.homeStage = 'ar'
   const matched = state.journal.find(e => e.label === entry.label) || entry
   const source = Array.isArray(entryList) && entryList.length ? entryList : state.journal
@@ -1133,13 +1181,14 @@ export function openJournalEntry(entry, entryList = null) {
 }
 
 export function saveJournalNote(label, patch) {
+  if (state.activeJournal?.example === 'eaves') return
   updateJournalNote(label, patch)
   refreshJournal()
   toast('已保存这篇探索手记 ✓')
 }
 
 export async function loadRelatedZhihu(entry = state.activeJournal) {
-  if (!entry?.label || state.journalRelatedBusy) return []
+  if (!entry?.label || entry.example === 'eaves' || state.journalRelatedBusy) return []
   state.journalRelatedBusy = true
   try {
     const data = await api.getRelatedPosts({
@@ -1147,6 +1196,7 @@ export async function loadRelatedZhihu(entry = state.activeJournal) {
       exclude_url: entry.url || '',
       question: entry.questions?.[0] || ''
     })
+    if (state.activeJournal?.example === 'eaves') return []
     const items = Array.isArray(data?.items) ? data.items : []
     state.journalRelated = items
     if (!items.length) toast('暂未在知乎找到更多不同角度的延伸好帖，可以直接去知乎发问！')
@@ -1160,7 +1210,7 @@ export async function loadRelatedZhihu(entry = state.activeJournal) {
 }
 
 export async function sendJournalToBounty(entry = state.activeJournal) {
-  if (!entry?.label) return
+  if (!entry?.label || entry.example === 'eaves') return
   closeOverlay()
   openPage('map')
   const res = await discoverCustomQuest(entry.label, entry.scene || '')
@@ -1185,7 +1235,7 @@ export function journalAuthorList() {
 }
 
 export function visitJournalEntry(entry = state.activeJournal) {
-  if (!entry?.label) return
+  if (!entry?.label || entry.example === 'eaves') return
   appendEvent(KEYS.events, { type: 'visit', label: entry.label, due: !!entry.due })
   closeOverlay()
   goExplore({ topic: entry.label })
@@ -1198,6 +1248,7 @@ export function openStampDetail(entry) {
 // 关闭：收起逻辑状态并触发退出动画；面板内容留到动画播完再清，
 // 否则面板会在半空中瞬间消失。
 export function closeOverlay() {
+  cancelTopic()
   state.overlay = ''
   state.overlayShown = ''
 }
@@ -1211,7 +1262,8 @@ export function settleOverlay() {
   state.journalRelated = []
   state.activeTreasure = null
   state.explain = null
-  explainController?.abort()
+  state.explainError = ''
+  cancelTopic()
 }
 
 // ── 印章回访 ────────────────────────────────────────────
@@ -1225,21 +1277,13 @@ export function visitStamp(entry = state.activeStamp) {
   goExplore({ topic: entry.label })
 }
 
-export function ask(text) {
-  const clean = String(text || '').trim()
-  if (!clean) return
-  if (!isChildSafe(clean)) return toast('这个问题我们换个说法再问一次吧。')
-  appendEvent(KEYS.events, { type: 'ask', text: clean })
-  // 主页不承担讲解：把问题带进探索页，由探索页的检索与讲述链路处理
-  goExplore({ topic: clean })
-}
-
 // ── 跳转探索页 ──────────────────────────────────────────
 
 export function goExplore({ topic = '', demo = '' } = {}) {
   // 探索流程已经装在主页里，不再跳页：切回探索页，让孩子直接点画面
   openPage('explore')
   state.homeStage = 'ar'
+  state.requestedDemo = demo
   try {
     window.sessionStorage.setItem('pointatlas.pendingTopic', JSON.stringify({ topic, demo, ts: Date.now() }))
   } catch {}
@@ -1250,6 +1294,10 @@ export function goExplore({ topic = '', demo = '' } = {}) {
 
 export function snap() {
   goExplore({ topic: state.activeTopic?.title || '' })
+  // 仅在用户点「去拍实物」的手势里请求相机权限。
+  if (typeof document !== 'undefined' && !document.querySelector('#call[data-mode="camera"]')) {
+    document.getElementById('btn-flip')?.click()
+  }
 }
 
 // ── 设置 ────────────────────────────────────────────────

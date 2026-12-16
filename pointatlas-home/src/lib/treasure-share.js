@@ -16,11 +16,18 @@ function thanks(authors) {
   return names.length ? `谢谢知乎答主 ${names.map(name => '@' + name).join('、')} 分享的线索！` : ''
 }
 
+export function discoveryLabel(progress) {
+  if (progress?.captureKind === 'sample') return '示例图发现'
+  if (progress?.captureKind === 'camera') return '相机照片发现'
+  if (progress?.captureKind === 'upload') return '上传照片发现'
+  return '照片发现'
+}
+
 function receipt(item, progress, childNote) {
   const label = progress?.label?.trim()
   const discovery = label && label !== item.target
-    ? `我拍到了「${label}」，点亮了「${item.target}」！`
-    : `我在实地找到了「${item.target}」！`
+    ? `${discoveryLabel(progress)} · 「${label}」点亮了「${item.target}」！`
+    : `${discoveryLabel(progress)} · 我点亮了「${item.target}」！`
   return {
     observation: [discovery, childNote.trim()].filter(Boolean).join('\n'),
     credit: thanks([authorName(item.zhihu_author) || progress?.author])
@@ -28,6 +35,7 @@ function receipt(item, progress, childNote) {
 }
 
 export function buildReceiptText(item, progress, childNote = '') {
+  if (progress?.captureKind === 'inspiration') return ''
   const { observation, credit } = receipt(item, progress, childNote)
   return [observation, credit, TAGS].filter(Boolean).join('\n')
 }
@@ -50,7 +58,7 @@ function journal(litItems) {
   const entries = litItems.map(entry => ({
     item: entry.item || entry,
     progress: entry.progress || entry
-  }))
+  })).filter(({ progress }) => progress.captureKind !== 'inspiration')
   const credit = thanks(entries.flatMap(({ item, progress }) => [item.zhihu_author, progress.author]))
   return { entries, credit }
 }
@@ -59,7 +67,7 @@ export function buildJournalText(routeName, litItems) {
   const { entries, credit } = journal(litItems)
   return [
     `「${routeName}」寻宝手账`,
-    `这一路点亮了 ${entries.length} 处宝藏。`,
+    `从照片里点亮了 ${entries.length} 处宝藏。`,
     entries.map(({ item }) => item.target).join('、'),
     credit,
     TAGS
@@ -173,13 +181,14 @@ function photo(ctx, image, x, y, side, label) {
 }
 
 export async function renderReceiptCanvas(item, progress, childNote = '') {
-  const ctx = paper(960, '知乎 · 实地回执')
+  if (progress?.captureKind === 'inspiration') return ''
+  const ctx = paper(960, '藏宝图 · 发现回执')
   text(ctx, item.target, 375, 193, 52, INK, 610, 'center')
   const image = await loadThumb(progress?.thumb || item.thumb)
   ctx.save()
   ctx.translate(375, 389)
   ctx.rotate(-0.035)
-  photo(ctx, image, -151, -151, 302, '打卡')
+  photo(ctx, image, -151, -151, 302, '发现')
   ctx.fillStyle = 'rgba(223, 199, 139, .66)'
   ctx.fillRect(-62, -165, 124, 27)
   ctx.restore()
@@ -190,7 +199,7 @@ export async function renderReceiptCanvas(item, progress, childNote = '') {
 }
 
 export async function renderJournalCanvas(routeName, litItems) {
-  const ctx = paper(1040, '知乎 · 寻宝手账')
+  const ctx = paper(1040, '藏宝图 · 照片手账')
   const { entries, credit } = journal(litItems)
   text(ctx, routeName, 375, 193, 50, INK, 610, 'center')
   const images = await Promise.all(entries.slice(0, 4).map(({ progress }) => loadThumb(progress.thumb)))
@@ -210,7 +219,7 @@ export async function renderJournalCanvas(routeName, litItems) {
     }
     ctx.restore()
   }
-  paragraph(ctx, credit || `这一路，我们点亮了 ${entries.length} 处宝藏。`, 70, 788, 610, 23, 3, BLUE)
+  paragraph(ctx, credit || `从照片里点亮了 ${entries.length} 处宝藏。`, 70, 788, 610, 23, 3, BLUE)
   return ctx.canvas.toDataURL('image/png')
 }
 

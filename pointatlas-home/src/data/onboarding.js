@@ -25,7 +25,7 @@ export const TUTORIALS = {
       page: 'explore',
       selectors: ['.switcher'],
       kind: 'info',
-      title: '左上角是三个页面',
+      title: '从顶部切换三个页面',
       text: '气泡图标是「探索」，本子图标是「手记」，指南针图标是「藏宝图」。屏幕窄时只显示图标，记住形状就好。',
       button: '知道了',
       play: 'point'
@@ -46,26 +46,26 @@ export const TUTORIALS = {
       selectors: ['.topbar-replay'],
       kind: 'info',
       title: '这个小箭头是「新手教程」',
-      text: '点这里就能接着看，也可以从头再看。空间不够时，它只留下回转箭头图标。',
+      text: '点这里可以打开或收起教程。下次打开会从第一步开始。屏幕窄时只显示回转箭头。',
       button: '明白了',
       play: 'wave'
     },
     {
       id: 'child-camera',
       page: 'explore',
-      selectors: ['#surface', '#empty', '#stage-tools'],
+      selectors: ['.ps-photo', '#surface', '#empty', '#stage-tools'],
       kind: 'info',
-      title: '把镜头对准好玩的东西',
-      text: '看一看取景框。没有摄像头也没关系，可以从相册选图，也可以试试示例。',
+      title: '选一处你想问的细节',
+      text: '先看看照片里藏了什么。即使叫不出它的名字，指给我看就行。',
       button: '好',
       play: 'point'
     },
     {
       id: 'child-tools',
       page: 'explore',
-      selectors: ['#stage-tools'],
+      selectors: ['.ps-media', '#stage-tools'],
       kind: 'info',
-      title: '画面下方的小工具',
+      title: '也可以用自己的照片',
       text: '相片图标是「从相册选图」。点相机图标可以「打开相机」，再点就能「反转镜头」。拍照后，点回转箭头回到实时画面。空间不够时只显示纯图标。',
       button: '下一步',
       play: 'point'
@@ -73,11 +73,11 @@ export const TUTORIALS = {
     {
       id: 'child-tap',
       page: 'explore',
-      selectors: ['#surface', '#try-coffee', '#empty'],
+      selectors: ['.ps-photo', '#surface', '#try-coffee', '#empty'],
       kind: 'action',
       click: true,
       title: '点一下它！',
-      text: '点一下画面里好奇的地方。没有照片时，点亮起来的咖啡杯，我带你探索这张示例图。',
+      text: '点一下画面里好奇的地方。每处都能点，试试你最想问的那一处。',
       play: 'hop'
     },
     {
@@ -116,8 +116,7 @@ export const TUTORIALS = {
       selectors: [],
       kind: 'info',
       title: '轮到你来探索啦！',
-      text: '有了新发现，点左上角的小本子，就能在手记里回看。',
-      button: '继续探索',
+      text: '有了新发现，点顶部的小本子，就能在手记里回看。',
       play: 'happy'
     }
   ],
@@ -160,7 +159,7 @@ export const TUTORIALS = {
       selectors: ['.topbar-mode'],
       kind: 'info',
       title: '儿童 / 家长模式',
-      text: '默认是儿童模式：点知乎外链会提醒先切到家长模式，发问、分享、清空都收起来了。切到家长模式要长按三秒再答一道加法。',
+      text: '默认是儿童模式。点知乎外链会提醒先切到家长模式，发问、分享、清空都收起来了。切到家长模式要长按三秒，再解一道方程。',
       button: '下一步',
       play: 'point'
     },
@@ -177,10 +176,10 @@ export const TUTORIALS = {
     {
       id: 'parent-explore',
       page: 'explore',
-      selectors: ['#stage-tools', '#dock'],
+      selectors: ['.ps-media', '#stage-tools', '#dock'],
       kind: 'info',
       title: '相机与提问按钮',
-      text: '点相片选图，点相机打开相机，再点可反转镜头。点选物体后主内容框会立即出现，收集、识别、知乎检索与来源核验会显示在更大的工作台里。观点切换位于正文标题「观点 1 / 3」旁边。',
+      text: '点相片选图，点相机打开相机，再点可反转镜头。点选物体后，可以看到识别和查找出处的过程。点「看依据」可对照引用片段。若有多位答主，可在正文标题旁切换观点。',
       button: '下一步',
       play: 'point'
     },
@@ -190,7 +189,7 @@ export const TUTORIALS = {
       selectors: ['.tmd-guide'],
       kind: 'info',
       title: '藏宝图与知乎出处',
-      text: '每一站都对应真实知乎原帖；看山会按孩子的好奇推荐下一站。发问与分享都要家长确认。',
+      text: '找到合适的知乎原帖时，线索卡会列出答主和出处。看山会根据孩子的兴趣推荐下一站。发问与分享由家长决定。',
       button: '下一步',
       play: 'point'
     },
@@ -201,7 +200,6 @@ export const TUTORIALS = {
       kind: 'info',
       title: '把设备交给孩子吧',
       text: '孩子可以点顶栏的「新手教程」跟看山一起试。家长版教程随时可以在设置里重看。',
-      button: '开始使用',
       play: 'happy'
     }
   ]

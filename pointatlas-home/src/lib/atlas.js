@@ -21,6 +21,21 @@ function deriveStage(item, growth) {
   return (item.quizPassed || growth.quizPassed) ? 'can_tell' : 'talked'
 }
 
+// 同一轮的摘要和出处一起读写。旧版在 AI 补充时可能保留了同名印章的旧链接。
+export function discoveryFields(item) {
+  const text = (value, limit) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, limit)
+  const url = item.mode === 'companion' || item.needsBounty ? '' : String(item.url || '').trim()
+  return {
+    captureKind: ['inspiration', 'camera', 'sample', 'upload'].includes(item.captureKind) ? item.captureKind : 'unknown',
+    mode: url ? item.mode || 'science' : 'companion',
+    summary: text(item.summary, 420),
+    author: url ? text(item.author, 40) : '',
+    title: url ? text(item.title, 120) : '',
+    url,
+    excerpt: url ? text(item.excerpt, 180) : ''
+  }
+}
+
 function build(item, growth) {
   const ts = Number(item.ts) || 0
   const baseReviews = Number(growth.reviews) || 0
@@ -32,10 +47,8 @@ function build(item, growth) {
     : ts + nextInterval(reviews)
   return {
     label: String(item.label || '').trim(),
-    author: String(item.author || ''),
-    title: String(item.title || ''),
-    url: String(item.url || ''),
-    thumb: String(item.thumb || ''),
+    ...discoveryFields(item),
+    thumb: item.captureKind === 'inspiration' ? '' : String(item.thumb || ''),
     quizPassed: !!(item.quizPassed || growth.quizPassed),
     ts,
     stage: deriveStage(item, growth),

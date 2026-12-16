@@ -254,8 +254,8 @@ img.media-backdrop:not([src]) { visibility: hidden; }
 .pip[data-stand="true"]:not([data-land="true"]):not([data-moving="true"]):not([data-dragging="true"]) .kanshan-body {
   animation: none !important;
 }
-/* 已识别过：回到工作状态，鼠标不再显示「可拖」 */
-.pip[data-locked="true"] .kanshan-body { cursor: default; }
+/* 只有跑动、入框和处理请求时暂停拖放；站在照片上的看山仍然可以拖。 */
+.pip:is([data-busy="true"], [data-moving="true"], [data-diving="true"], [data-inframe="true"]) .kanshan-body { cursor: default; }
 
 .pose-img {
   position: absolute; left: 50%; bottom: 0; height: 94%; width: auto; max-width: none;
@@ -311,7 +311,8 @@ img.media-backdrop:not([src]) { visibility: hidden; }
 }
 /* 进出头像框：先蹲下蓄力，再蹦成一条弧线缩进去 */
 .pip[data-charge="true"] .kanshan-body {
-  transform: scaleX(1.08) scaleY(.78);
+  transform: translateY(3px);
+  transition: transform 105ms ease-out;
   animation: none !important;
 }
 .pip[data-diving="true"] {
@@ -5899,7 +5900,7 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
 /* ── 家长门禁弹层：fixed 居中纸卡，DOM 可核验；遮罩只在门禁期间存在 ── */
 .solo-gate {
   position: fixed; inset: 0; z-index: 400;
-  display: grid; place-items: center; padding: 20px;
+  display: grid; place-items: safe center; padding: 18px 14px; overflow: auto;
   background: rgba(24, 38, 58, .46);
   animation: solo-gate-fade .18s ease both;
 }
@@ -5939,10 +5940,11 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
 .solo-gate-ring-fill { fill: none; stroke: #557fae; stroke-width: 8; stroke-linecap: round; }
 .solo-gate-hold-label { position: relative; font-family: var(--hand); font-size: 18px; color: #2f5e8f; }
 .solo-gate-quiz {
-  margin: 6px 0 14px;
-  font-family: var(--hand); font-size: 30px; color: #1e2a38;
+  margin: 12px 0 16px;
+  font: 700 clamp(19px, 6.3vw, 26px)/1.3 system-ui, sans-serif; color: #1e2a38;
 }
-.solo-gate-options { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.solo-gate-options { display: grid; gap: 14px 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.solo-gate-options .solo-gate-option { min-width: 0; padding: 0 6px; font: 650 19px/1.25 system-ui, sans-serif; }
 .solo-gate-option {
   min-width: 72px; min-height: 48px; padding: 0 16px;
   border: 2px solid #557fae; border-radius: 12px;
@@ -5952,10 +5954,6 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
 }
 .solo-gate-option:hover { background: #cfe8cb; }
 .solo-gate-option:active { transform: translateY(2px); box-shadow: 0 1px 0 #b4cbd9; }
-.solo-gate-option.is-wrong {
-  background: #ffd5bf; border-color: #d98a6a;
-  animation: solo-gate-shake .36s ease;
-}
 .solo-gate-hint {
   margin: 12px 0 0; min-height: 22px;
   font-size: 16px; font-weight: 700; color: #c05a3e;
@@ -5973,11 +5971,6 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
 @keyframes solo-gate-pop {
   from { opacity: 0; transform: translateY(10px) scale(.96); }
   to { opacity: 1; transform: none; }
-}
-@keyframes solo-gate-shake {
-  0%, 100% { transform: translateX(0); }
-  25% { transform: translateX(-5px); }
-  75% { transform: translateX(5px); }
 }
 
 /* 外链提醒 / 家长模式外链确认：复用家长门禁的纸卡外壳，只补链接与按钮排布 */
@@ -6009,7 +6002,7 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
 }
 .safety-anim[hidden] { display: none; }
 .safety-anim-card {
-  width: min(660px, 100%);
+  width: min(480px, 100%);
   max-height: calc(100dvh - 84px); overflow: auto;
   padding: 14px 16px 12px;
   border: 2px solid #72a2d6; border-radius: 18px;
@@ -6022,69 +6015,27 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
 }
 .safety-anim-head { display: flex; align-items: center; gap: 10px; }
 .safety-anim-head strong { font-family: var(--hand); font-size: 19px; color: #2f5e8f; }
-.safety-anim-badge {
-  flex: none; padding: 2px 9px; border-radius: 999px;
-  background: #ffd5bf; color: #9a4a2c; border: 1.5px solid #e09a78;
-  font-family: var(--hand); font-size: 14px; font-weight: 800;
-}
-.safety-anim-badge[hidden] { display: none; }
-.safety-anim-sub { margin: 4px 0 10px; font-size: 15px; line-height: 1.5; color: #46566b; }
+.safety-anim-head span { color: #4d627b; font-size: 14px; }
 .safety-anim-layers {
-  list-style: none; margin: 0 0 10px; padding: 0;
-  display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+  list-style: none; margin: 10px 0 0; padding: 0;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
 }
 .sa-layer {
-  display: flex; gap: 8px; align-items: flex-start;
+  display: flex; gap: 8px; align-items: center;
   padding: 8px 9px; border: 1.5px solid #cdddf0; border-radius: 12px;
-  background: #f4f8fd; opacity: .55;
+  background: #f4f8fd;
 }
 .sa-layer .sa-layer-no {
-  flex: none; width: 22px; height: 22px; border-radius: 50%;
-  display: grid; place-items: center;
-  background: #72a2d6; color: #fff;
-  font-family: var(--hand); font-size: 14px;
+  flex: none; width: 23px; height: 23px; border-radius: 50%;
+  display: grid; place-items: center; background: #1469ce; color: #fff;
+  font: 650 14px/1 system-ui, sans-serif;
 }
-.sa-layer b { display: block; font-family: var(--hand); font-size: 15px; color: #2f5e8f; }
-.sa-layer small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.35; color: #5b6b80; }
+.sa-layer b { display: block; font-size: 15px; color: #2f5e8f; }
+.sa-layer small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.35; color: #4b637e; }
 .safety-anim.is-playing .sa-layer {
-  animation: sa-layer-on .5s ease both;
-  animation-delay: calc(.15s + var(--li, 0) * .28s);
+  animation: sa-layer-on .4s ease both;
+  animation-delay: calc(.15s + var(--li, 0) * .42s);
 }
-.safety-anim-age { margin: 0 0 8px; font-family: var(--hand); font-size: 15px; color: #2f5e8f; }
-.safety-anim-cats {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
-  gap: 6px; margin-bottom: 10px;
-}
-.sa-cat {
-  display: flex; flex-direction: column; gap: 1px;
-  padding: 6px 8px; border: 1.5px solid #d8e4f2; border-radius: 10px;
-  background: #fff7e1; opacity: 0;
-}
-.safety-anim.is-playing .sa-cat {
-  animation: sa-cat-in .34s ease both;
-  animation-delay: calc(.55s + var(--i, 0) * .045s);
-}
-.sa-cat-name { font-size: 13px; font-weight: 700; line-height: 1.3; color: #33475c; }
-.sa-cat-nums { font-size: 12px; color: #5b6b80; }
-.safety-anim-actions {
-  list-style: none; margin: 0; padding: 0;
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 6px;
-}
-.sa-action {
-  display: flex; gap: 8px; align-items: baseline;
-  padding: 6px 9px; border-radius: 10px;
-  background: #eef6ec; border: 1.5px solid #cfe3cc; opacity: 0;
-}
-.safety-anim.is-playing .sa-action {
-  animation: sa-cat-in .34s ease both;
-  animation-delay: calc(1.35s + var(--ai, 0) * .12s);
-}
-.sa-action b { flex: none; font-family: var(--hand); font-size: 14px; color: #2f5e8f; }
-.sa-action span { font-size: 12.5px; line-height: 1.35; color: #46566b; }
-.sa-action-block { background: #fdeee8; border-color: #f0c6b4; }
-.sa-action-care { background: #fff3d6; border-color: #ecd28a; }
-.sa-action-privacy { background: #eef1fb; border-color: #c6d0ee; }
-.safety-anim-foot { margin: 8px 0 0; font-size: 12.5px; line-height: 1.5; color: #7a8aa0; }
 @keyframes sa-card-in {
   from { opacity: 0; transform: translateY(-10px) scale(.98); }
   to { opacity: 1; transform: none; }
@@ -6093,17 +6044,12 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
   0% { opacity: .55; background: #f4f8fd; }
   100% { opacity: 1; background: #e7f2e4; border-color: #9fc79a; }
 }
-@keyframes sa-cat-in {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: none; }
-}
 @media (max-width: 560px) {
-  .safety-anim-layers { grid-template-columns: 1fr; }
+  .safety-anim-head { flex-wrap: wrap; gap: 4px 10px; }
   .safety-anim-card { padding: 12px 12px 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .solo-gate, .solo-gate-card, .solo-gate-option.is-wrong,
-  .safety-anim-card, .sa-layer, .sa-cat, .sa-action {
+  .solo-gate, .solo-gate-card, .safety-anim-card, .sa-layer {
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;
@@ -7349,6 +7295,38 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
 #vision-float .vision-float-chain::before {
   border-color: #5576ec;
   box-shadow: 0 0 0 3px rgba(85, 118, 236, .11);
+}
+#vision-float #vision-float-chain[hidden] { display: none; }
+#vision-float #vision-float-chain[data-speaker] {
+  position: sticky;
+  left: 0;
+  bottom: 0;
+  z-index: 4;
+  margin-top: auto;
+  gap: 9px;
+  padding: 6px 12px;
+  border: 1px solid #dce6f5;
+  border-radius: 14px;
+  background: #f5f9ff;
+  color: #244369;
+  font: 600 max(14px, .85rem)/1.5 var(--body);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#vision-float #vision-float-chain[data-speaker]::before {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  box-shadow: none;
+  background: #e0edff url("/assets/kanshan-line-front.png") center 12% / 25px auto no-repeat;
+}
+#call[data-vision-float="true"] .pip .whisper { visibility: hidden; }
+#sources .example-proof {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 8px auto 0;
+  border-radius: 10px;
 }
 
 @media (max-width: 899px) {

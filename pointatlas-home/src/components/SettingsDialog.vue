@@ -84,6 +84,13 @@ function switchMode() {
   toggleUserMode()
 }
 
+async function showHome(view) {
+  state.settings = false
+  openPage('explore')
+  await nextTick()
+  window.dispatchEvent(new CustomEvent('pointatlas:show-home', { detail: { view } }))
+}
+
 function watch(variant) {
   state.settings = false
   requestTutorial(variant)
@@ -142,9 +149,10 @@ useEscape(() => {
   <!-- 儿童态不暴露任何功能开关：整张设置弹窗只在家长态渲染（顶栏齿轮与卡片窗的「设置」也已标成家长专属）。 -->
   <template v-if="state.userMode === 'parent'">
   <div class="overlay" @click.self="state.settings = false">
-    <div ref="dialog" class="h-sheet paper-sheet" @keydown.tab="loopTab" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div ref="dialog" class="h-sheet settings-sheet" @keydown.tab="loopTab" role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <div class="h-sheet-head">
         <h2 id="settings-title">设置</h2>
+        <span class="saved" role="status">{{ saved }}</span>
         <button type="button" class="x" aria-label="关闭" @click="state.settings = false">×</button>
       </div>
 
@@ -153,14 +161,24 @@ useEscape(() => {
         <section class="panel">
           <p class="panel-label">家长与模式</p>
           <div class="row">
-            <span>当前：{{ state.userMode === 'parent' ? '家长模式' : '儿童模式' }}</span>
-            <button type="button" class="h-chip" @click="switchMode">
+            <span>当前为家长模式</span>
+            <button type="button" class="h-chip" aria-describedby="settings-mode-help" @click="switchMode">
               {{ state.userMode === 'parent' ? '切回儿童模式' : '切到家长模式' }}
             </button>
           </div>
-          <p class="note-fallback">
-            儿童模式下，知乎外链、发问、分享、周报、埋宝和清空数据都收起来了；切到家长模式要长按三秒再答一道加法。
+          <p id="settings-mode-help" class="note-fallback">
+            儿童模式会隐藏知乎外链、发问、分享、周报、添加目标和清空数据。切回家长模式时，长按 3 秒，再解一道方程。
           </p>
+
+          <div class="row demo-home" role="group" aria-labelledby="demo-home-title" aria-describedby="settings-home-help" data-parent-only>
+            <span id="demo-home-title">演示首页</span>
+            <span class="demo-actions">
+              <button type="button" class="h-chip" @click="showHome('sample')">打开示例首页</button>
+              <button type="button" class="h-chip" @click="showHome('camera')">全屏相机</button>
+              <button type="button" class="h-chip" @click="showHome('offline')">体验完整示例</button>
+            </span>
+          </div>
+          <p id="settings-home-help" class="note-fallback">仅本次生效。刷新后恢复默认首页，浏览器权限不变。</p>
 
           <!-- 护眼与时长提醒：家长可调；儿童态不渲染整张设置弹窗，无入口可改 -->
           <div class="row">
@@ -169,14 +187,16 @@ useEscape(() => {
               type="button"
               class="h-chip"
               :aria-pressed="rest.enabled"
+              aria-describedby="settings-rest-help"
               @click="setRest({ enabled: !rest.enabled })"
             >
               {{ rest.enabled ? '已开启' : '已关闭' }}
             </button>
           </div>
+          <p id="settings-rest-help" class="note-fallback">两项提醒默认均为 20 分钟。孩子点「知道了」就能继续使用。</p>
           <div class="row">
             <span>护眼提醒间隔</span>
-            <span class="rest-opts">
+            <span class="rest-opts" role="group" aria-label="护眼提醒间隔">
               <button
                 v-for="opt in EYE_OPTIONS"
                 :key="opt.v"
@@ -190,7 +210,7 @@ useEscape(() => {
           </div>
           <div class="row">
             <span>每日时长提醒</span>
-            <span class="rest-opts">
+            <span class="rest-opts" role="group" aria-label="每日时长提醒" aria-describedby="settings-usage">
               <button
                 v-for="opt in DAILY_OPTIONS"
                 :key="opt.v"
@@ -202,10 +222,7 @@ useEscape(() => {
               >{{ opt.label }}</button>
             </span>
           </div>
-          <p class="note-fallback">
-            只提醒、不锁定：到点弹一张提醒卡，儿童点「知道了」就能继续用；儿童态没有任何入口能改这些设置。
-            默认每 20 分钟护眼提醒、每日累计 20 分钟提醒。今天已用约 {{ usedMin }} 分钟。
-          </p>
+          <p id="settings-usage" class="note-fallback">今天已用约 {{ usedMin }} 分钟。</p>
         </section>
 
         <!-- 2 新手教程（家长专属） -->
@@ -239,7 +256,6 @@ useEscape(() => {
             <span>讲解风格、提问频次、镜头方向</span>
             <button type="button" class="h-chip" @click="openExploreSettings">去调整</button>
           </div>
-          <p v-if="saved" class="note-fallback" role="status">{{ saved }}</p>
         </section>
 
         <!-- 4 隐私与数据 -->
@@ -248,16 +264,15 @@ useEscape(() => {
           <div class="row">
             <span>本机记忆与印章</span>
             <span v-if="!confirmClear">
-              <button type="button" class="h-chip" data-ask-clear data-parent-only @click="askClear">清空…</button>
+              <button type="button" class="h-chip" aria-describedby="settings-data-help" data-ask-clear data-parent-only @click="askClear">清空…</button>
             </span>
             <span v-else>
               <button type="button" class="h-chip" data-cancel-clear @click="cancelClear">取消</button>
               <button type="button" class="h-chip is-danger" @click="doClear">确认清空</button>
             </span>
           </div>
-          <p class="note-fallback">
-            指间万象不需要登录，也没有服务端账号。图鉴与陪伴记忆只存在这台设备的浏览器里，
-            换设备不会自动同步；照片不会长期保存。清空后无法恢复。
+          <p id="settings-data-help" class="note-fallback">
+            无需登录。图鉴与陪伴记忆保存在本机浏览器里，换设备不会自动同步。清空后无法恢复。
           </p>
         </section>
 
@@ -266,7 +281,7 @@ useEscape(() => {
           <p class="panel-label">关于</p>
           <p class="note-fallback">首页构建 {{ build.commit }}{{ build.dirty ? '（有本地改动）' : '' }} · {{ new Date(build.build_time).toLocaleString('zh-CN') }}</p>
           <p class="note-fallback">
-            讲解里的知乎内容会标明答主与原文出处；第三方 AI 补充会单独标注。发问与分享都要家长确认，不会自动发帖。
+            讲解会标明知乎答主与原文出处，第三方 AI 补充会另作标注。发问与分享都需家长确认，不会自动发帖。
           </p>
         </section>
       </div>
@@ -278,3 +293,164 @@ useEscape(() => {
   </div>
   </template>
 </template>
+
+<style scoped>
+/* 设置只用一层纸面。头、滚动区、页脚各占一行，滚动时不互相覆盖。 */
+.overlay {
+  align-items: center;
+  padding: max(12px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+}
+.h-sheet.settings-sheet {
+  --pad: clamp(16px, 4vw, 30px);
+  --choice: #1163d1;
+  --muted-ink: #52677d;
+  container: settings / inline-size;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: min(100%, 692px);
+  height: min(90dvh, 880px);
+  max-height: 100%;
+  overflow: hidden;
+  border: 0;
+  border-radius: 28px;
+  background: #fffdf8;
+  color: #183659;
+  box-shadow: 0 16px 52px #102d4d33;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.settings-sheet .h-sheet-head, .settings-sheet .h-sheet-foot {
+  margin: 0;
+  padding: 12px var(--pad);
+  border: 0;
+  box-shadow: none;
+}
+.settings-sheet .h-sheet-head { border-bottom: 1px solid #e5e9ec; }
+.settings-sheet .h-sheet-head h2 { font: 400 26px/1.3 var(--hand); }
+.saved { color: var(--choice); font: 600 14px/1.4 var(--body); }
+.settings-sheet .h-sheet-foot {
+  padding-bottom: 16px;
+  border-top: 1px solid #e5e9ec;
+}
+.settings-sheet .h-sheet-body {
+  min-height: 0;
+  padding: 20px var(--pad) 24px;
+  gap: 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 14px;
+  scrollbar-width: thin;
+  scrollbar-color: #c4d2df transparent;
+}
+.settings-sheet .panel {
+  --row-space: 17px;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.settings-sheet .panel + .panel {
+  padding-top: 22px;
+  border-top: 1px solid #bed0df;
+}
+.settings-sheet .panel-label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0 0 5px;
+  color: #173958;
+  font: 400 20px/1.4 var(--hand);
+}
+.settings-sheet .panel-label::before {
+  content: "";
+  width: 5px;
+  height: 18px;
+  border-radius: 4px;
+  background: #ffd365;
+}
+.settings-sheet .row {
+  margin: 0;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  font: 500 16px/1.5 var(--body);
+}
+.settings-sheet .row > span + span {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.settings-sheet .note-fallback {
+  margin: 0;
+  overflow-wrap: anywhere;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 400 14px/1.65 var(--body);
+}
+/* 分隔线属于下一行。上一行有说明时，说明紧跟自己的控件。 */
+.settings-sheet .row + .row,
+.settings-sheet .note-fallback + .row {
+  border-top: 1px solid #d5dfe8;
+  margin-top: calc(var(--row-space) - 7px);
+  padding-top: var(--row-space);
+}
+
+/* 真实触控高度不小于 44px，不需要把伪元素的点击区延伸到相邻行。 */
+.settings-sheet button::after { content: none; }
+.settings-sheet .h-chip, .settings-sheet .h-pill, .settings-sheet .x {
+  min-height: 44px;
+  justify-content: center;
+  border: 0;
+  border-radius: 999px;
+  background: #eaf2fd;
+  color: #18579f;
+  padding: 8px 16px;
+  box-shadow: none;
+  font: 600 15px/1.35 var(--body);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.settings-sheet .x { width: 44px; padding: 0; font-size: 24px; color: #435b74; background: #eff2f4; }
+.settings-sheet .rest-opts .h-chip { padding-inline: 12px; font-size: 14px; background: #eef1f4; color: #354f6b; }
+.settings-sheet .h-chip:hover:enabled, .settings-sheet .x:hover { background: #dceafe; }
+.settings-sheet .h-chip[aria-pressed="true"], .settings-sheet .h-pill.solid {
+  color: white;
+  background: var(--choice);
+}
+.settings-sheet .h-pill.solid { min-width: 122px; font-size: 16px; }
+.settings-sheet .h-chip[aria-pressed="true"]:hover:enabled, .settings-sheet .h-pill.solid:hover { background: #0956b9; }
+.settings-sheet .h-chip.is-danger { color: #a12f27; background: #ffe9e5; }
+.settings-sheet .h-chip.is-danger:hover:enabled { background: #ffd8cf; }
+.settings-sheet .h-chip:disabled { cursor: not-allowed; opacity: .56; }
+.settings-sheet button:focus-visible { outline: 3px solid #206ed1; outline-offset: 3px; }
+
+@container settings (max-width: 590px) {
+  .settings-sheet .panel { --row-space: 14px; }
+  .settings-sheet .row:has(.rest-opts, .demo-actions) { flex-direction: column; align-items: stretch; }
+  .settings-sheet .row .rest-opts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .settings-sheet .row .rest-opts:has(:nth-child(5)) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .settings-sheet .rest-opts .h-chip { padding-inline: 3px; }
+  .demo-actions .h-chip { flex: 1 0 auto; }
+  .settings-sheet .h-pill.solid { width: 100%; }
+}
+@container settings (max-width: 390px) {
+  .settings-sheet .row .rest-opts:has(:nth-child(5)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .settings-sheet .h-chip { padding-inline: 12px; font-size: 14px; }
+  .settings-sheet .row { font-size: 15px; gap: 8px; }
+}
+@media (max-height: 550px) {
+  .h-sheet.settings-sheet { height: 100%; border-radius: 20px; }
+  .settings-sheet .h-sheet-head, .settings-sheet .h-sheet-foot { padding-block: 6px; }
+  .settings-sheet .h-sheet-body { padding-block: 14px; }
+}
+</style>

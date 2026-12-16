@@ -28,6 +28,15 @@ const compact = ref(false)
 let fitFrame = 0
 let barObserver = null
 
+// 只有用户重复点当前的「探索」才刷新。设置、任务等内部跳转仍用 openPage。
+function selectTab(page) {
+  if (page === 'explore' && state.page === 'explore') {
+    window.location.reload()
+    return
+  }
+  openPage(page)
+}
+
 // 顶栏实际高度会随儿童/家长模式与字号变化（儿童态按钮 48px，家长态 40px）。
 // 把实测内容高度写回 --topbar-h，探索页顶部安全距离、手记/藏宝图页起点才能始终对齐。
 function syncTopbarHeight() {
@@ -113,14 +122,15 @@ onBeforeUnmount(() => {
 })
 
 // 儿童态右上角只留「新手教程」和模式开关：齿轮是家长入口，儿童态由样式收掉。
-// 点击可续看儿童版教程，不经过设置弹窗。
+// 每次主动打开都从儿童版第一步开始。
 function replayTutorial() {
-  requestTutorial('child', { resume: true })
+  requestTutorial('child')
 }
 </script>
 
 <template>
   <header ref="barEl" class="topbar" :data-compact="compact ? 'true' : 'false'">
+    <span class="start-brand">指间万象</span>
     <div class="switcher" role="tablist" aria-label="页面切换">
       <button
         v-for="tab in TABS"
@@ -130,8 +140,8 @@ function replayTutorial() {
         class="switcher-tab"
         :aria-selected="active === tab.id"
         :aria-label="tab.name"
-        :title="tab.name"
-        @click="openPage(tab.id)"
+        :title="tab.id === 'explore' && active === tab.id ? '刷新探索页' : tab.name"
+        @click="selectTab(tab.id)"
       >
         <svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true">
           <!-- 探索：聊天气泡（问看山） -->

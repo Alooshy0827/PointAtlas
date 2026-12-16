@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
 from backend.explore_asr import MAX_ASR_BYTES, remote_asr_enabled
+from backend.explore_health import SearchHealth, vision_health
 from backend.explore_http import PublicCompression, RequestBudget, response_policy
 from backend.agents.point_vision import local_model
 from backend.explore_routes import MAX_FILE_BYTES, Sessions, remote_speech_enabled, router
@@ -34,7 +35,8 @@ LOG = logging.getLogger("uvicorn.error.pointatlas.http")
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 ASSETS = frozenset({
     "explore.css", "explore.js",
-    "sample-ticket.png", "sample-cat.png", "sample-coffee.png", "sample-astronaut.png",
+    "sample-ticket.png", "sample-cat.png", "sample-coffee.png", "sample-astronaut.png", "sample-eaves.jpg",
+    "eaves-name.png", "eaves-use.png",
     "kanshan-front.png", "kanshan-side.png", "kanshan-profile.png",
     "kanshan-line-front.png", "kanshan-line-side.png", "kanshan-line-profile.png",
     "ZCOOLKuaiLe-Regular.ttf", "ZCOOLKuaiLe-OFL.txt",
@@ -163,6 +165,7 @@ def create_app(*, model_lifespan=nullcontext):
     app.add_middleware(PublicCompression)
     budget = RequestBudget()
     started = time.monotonic()
+    search_health = SearchHealth()
     app.include_router(router)
     # 抠图描边跑马灯 demo 的运行时与模型（前端 assets/vendor/marquee、assets/models）。
     # 缺少可选文件时不启动 Worker，保留按识别区域圈选的能力。
@@ -180,18 +183,7 @@ def create_app(*, model_lifespan=nullcontext):
 
     @app.get("/api/explore/health")
     async def health():
-        # Liveness and local readiness only. Do not spend API quota or report
-        # a configured remote provider as successfully tested.
-        from backend.agents import point_vision, zhihu_search
-        provider = point_vision.point_name_provider()
-        vision = ("configured" if provider != "local" else
-                  "ready" if point_vision.available() else "degraded")
-        try:
-            cli = zhihu_search.cli_available() and zhihu_search.cli_path().is_file()
-        except zhihu_search.SearchUnavailable:
-            cli = False
-        zhihu = "cli" if cli else "api" if zhihu_search.api_available() else "none"
-        return {"app": "ok", "vision": vision, "provider": provider, "zhihu": zhihu,
+        return {"app": "ok", **vision_health(), **await search_health.check(),
                 "uptime": int(time.monotonic() - started)}
 
     @app.get("/api/version")

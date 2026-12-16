@@ -1,14 +1,18 @@
 <script setup>
 import '../styles/jnl-author-mindmap.css'
-// 知乎答主墙全屏舞台：我 → 星球主题 → 答主 → 发现，四级层级。
-// 默认中心星图总览（6 个星球分支放射），点分支后展开为横向思维导图；
-// 坐标全部由本文件确定性计算，不引第三方布局库；位移/缩放一律走 transform。
+import '../styles/discovery-branch.css'
+import { EXPLORE_ASSET_BASE } from '../config.js'
+import { discoveryIcon, themeInk } from '../lib/discovery-art.js'
+import { discoveryLayout } from '../lib/discovery-layout.js'
+import DiscoveryOverview from './DiscoveryOverview.vue'
+// 手绘总览和答主脉络共享手记与筛选条件。
 // 横向导图是自由画布：指针拖拽平移（鼠标/触屏统一 Pointer Events）、滚轮以光标为锚缩放；
 // 点第三级「发现」不再直接打开手记，而是在右侧弹出单例详情面板 + 跟随连线，
 // 面板里「查看完整手记」才 emit pick。组件只通过 close / pick / filter 与 JournalPage 通信。
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { planetOf } from '../store/home.js'
 import { planetArt } from '../data/planet-art.js'
+import { stampEntry } from '../data/stamp-library.js'
 import { moodLabel } from '../lib/journal.js'
 import StampArt from './StampArt.vue'
 
@@ -25,8 +29,6 @@ const emit = defineEmits(['close', 'pick', 'filter'])
 // ── 确定性布局常量（虚拟坐标系，再整体 transform 缩放适配） ──────────────
 const OV_W = 1200
 const OV_H = 720
-const OV_CX = 600
-const OV_CY = 360
 
 const THEME_W = 172
 const THEME_H = 66
@@ -60,6 +62,7 @@ const stageRef = ref(null)
 const connectorSvgRef = ref(null)
 const panelRef = ref(null)
 const ovFit = ref({ k: 1, tx: 0, ty: 0 })
+const compactOverview = ref(false)
 const branchViewportW = ref(0)
 const branchViewportH = ref(0)
 
@@ -80,7 +83,7 @@ let suppressClick = false
 let suppressResetTimer = 0
 
 // ── 发现详情面板（全局唯一）+ 节点→面板跟随连线 ─────────────────────────
-const panelEntry = ref(null)
+const panelEntry = shallowRef(null)
 const panelThemeId = ref('')
 const panelNonce = ref(0)
 const connectorD = ref('')
@@ -99,8 +102,24 @@ const validEntries = computed(() =>
   Array.isArray(props.entries) ? props.entries.filter(e => e && e.label) : []
 )
 
+// 示例来自本机印章库，使用静态插图，不请求讲解、不保存手记。
+const previewRequested = ref(false)
+const previewing = computed(() => previewRequested.value && !validEntries.value.length)
+const sampleStamps = computed(() => [
+  'animal-bee', 'animal-penguin', 'plant-ginkgo', 'plant-dandelion', 'life-compass', 'life-hourglass'
+].map(stampEntry).filter(Boolean).map(({ id, name, fact }) => ({
+  id, label: name, summary: fact, thumb: discoveryIcon(id)
+})))
+
+function setPreview(enabled) {
+  previewRequested.value = enabled && !validEntries.value.length
+  backToOverview()
+  nextTick(measure)
+}
+
 // 顶部 chips 的全局筛选会先收窄数据；节点点击聚焦只做视觉淡出，不改数据
 const scopedEntries = computed(() => {
+  if (previewing.value) return sampleStamps.value
   const name = String(props.activeAuthor || '').trim()
   if (!name) return validEntries.value
   return validEntries.value.filter(e => String(e.author || '').trim() === name)
@@ -139,7 +158,8 @@ const tree = computed(() => {
     const aname = String(entry.author || '').trim()
     const akey = aname || '__none__'
     if (!theme.authorMap.has(akey)) {
-      theme.authorMap.set(akey, { key: akey, name: aname, displayName: aname || '未关联答主', entries: [] })
+      const displayName = aname || (previewing.value ? '本地印章' : '未关联答主')
+      theme.authorMap.set(akey, { key: akey, name: aname, displayName, entries: [] })
     }
     theme.authorMap.get(akey).entries.push(entry)
   }
@@ -156,7 +176,8 @@ const tree = computed(() => {
         if (b.key === '__none__') return -1
         return b.count - a.count || a.name.localeCompare(b.name, 'zh-CN')
       })
-    return { ...theme, authors, count: theme.entries.length }
+    const authorCount = authors.filter(a => a.key !== '__none__').length
+    return { ...theme, authors, authorCount, count: theme.entries.length }
   }).sort((a, b) => b.count - a.count || a.shortName.localeCompare(b.shortName, 'zh-CN'))
 
   const authorSet = new Set()
@@ -167,6 +188,11 @@ const tree = computed(() => {
   return { themes, totalEntries: scopedEntries.value.length, totalAuthors: authorSet.size }
 })
 
+function themeSummary(theme) {
+  if (previewing.value) return theme.count + ' 枚示例印章'
+  return theme.authorCount + ' 位答主 · ' + theme.count + ' 篇发现'
+}
+
 // ── 星图总览坐标：中心「我」+ 环绕主题分支 ────────────────────────────────
 function curvePath(x0, y0, x1, y1, bend = 0.5) {
   const dx = x1 - x0
@@ -176,32 +202,41 @@ function curvePath(x0, y0, x1, y1, bend = 0.5) {
 }
 
 const ovLayout = computed(() => {
-  const themes = tree.value.themes
-  const n = themes.length
-  const rx = n <= 4 ? 350 : 330 + Math.min(120, n * 10)
-  const ry = n <= 4 ? 225 : 210 + Math.min(70, n * 6)
-  const items = themes.map((t, i) => {
-    const angle = n === 1 ? 0 : -Math.PI / 2 + (i / n) * Math.PI * 2
-    const x = OV_CX + Math.cos(angle) * rx
-    const y = OV_CY + Math.sin(angle) * ry
-    const sats = [0, 1, 2].map(k => {
-      const a = angle + (k - 1) * 0.5
-      return { x: x + Math.cos(a) * 74, y: y + Math.sin(a) * 74, r: 3.2 + (k === 1 ? 1.4 : 0) }
-    })
-    return { ...t, x, y, angle, edge: curvePath(OV_CX, OV_CY, x, y, 0.45), sats }
-  })
-  return { items, rx, ry }
+  const order = ['animal', 'plant', 'life']
+  const themes = previewing.value
+    ? [...tree.value.themes].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
+    : tree.value.themes
+  return discoveryLayout(themes, compactOverview.value)
 })
 
 const ovWorldStyle = computed(() => ({
-  width: `${OV_W}px`,
-  height: `${OV_H}px`,
+  width: `${ovLayout.value.width}px`,
+  height: `${ovLayout.value.height}px`,
   transform: `translate(${ovFit.value.tx}px, ${ovFit.value.ty}px) scale(${ovFit.value.k})`
 }))
 
 // ── 横向导图坐标：主题列 → 答主列 → 发现叶子列，按行排布不重叠 ────────────
 const branchLayout = computed(() => {
-  const themes = tree.value.themes
+  const themes = previewing.value ? ovLayout.value.branches.map(b => b.theme) : tree.value.themes
+  // 手机把「我的手记」留在页眉，给三列内容留足触摸空间。
+  const compact = branchViewportW.value < 610
+  const rootX = branchViewportW.value >= 870 ? 128 : 0
+  const offset = rootX ? 264 : 0
+  const gap = rootX ? 32 : 0
+  const themeX = compact ? 8 : PAD_X + offset
+  const authorX = compact ? 109 : AUTHOR_X + offset + gap
+  const themeW = compact ? 80 : THEME_W
+  const authorW = compact ? 130 : AUTHOR_W
+  const leafW = compact ? 161 : previewing.value ? 187 : LEAF_W
+  const leafX = compact ? 263 : LEAF_X + offset + gap * 2 + (LEAF_W - leafW) / 2
+  const w = compact ? 432 : BRANCH_W + offset + gap * 2
+  const columns = [
+    { x: themeX + themeW / 2, label: '探索主题' },
+    { x: authorX + authorW / 2, label: previewing.value ? '本地示例' : '知乎答主' },
+    { x: leafX + leafW / 2, label: previewing.value ? '示例发现' : '我的发现' }
+  ]
+  if (rootX) columns.unshift({ x: rootX, label: previewing.value ? '示例手记' : '我的手记' })
+  const themeGap = tree.value.totalEntries > 4 ? 24 : THEME_GAP
   let cursorY = PAD_Y
 
   const laidThemes = themes.map(theme => {
@@ -231,27 +266,34 @@ const branchLayout = computed(() => {
     const themeY = top + themeH / 2 - THEME_H / 2
     const laid = {
       ...theme,
+      palette: themeInk(theme.id),
       top,
       height: themeH,
       y: themeY,
       cy: themeY + THEME_H / 2,
       authors: authorRows
     }
-    cursorY = top + themeH + THEME_GAP
+    cursorY = top + themeH + themeGap
     return laid
   })
 
-  const h = cursorY - THEME_GAP + PAD_Y
+  const h = cursorY - themeGap + PAD_Y
 
   const edges = []
   for (const t of laidThemes) {
+    if (rootX) edges.push({
+      id: `root-${t.id}`,
+      level: 0,
+      themeId: t.id,
+      d: curvePath(rootX + 45, h / 2, themeX, t.cy)
+    })
     for (const a of t.authors) {
       edges.push({
         id: `ta-${t.id}-${a.key}`,
         level: 0,
         themeId: t.id,
         authorKey: a.key,
-        d: curvePath(PAD_X + THEME_W, t.cy, AUTHOR_X, a.cy, 0.5)
+        d: curvePath(themeX + themeW, t.cy, authorX, a.cy)
       })
       for (const l of a.leaves) {
         edges.push({
@@ -259,13 +301,14 @@ const branchLayout = computed(() => {
           level: 1,
           themeId: t.id,
           authorKey: a.key,
-          d: curvePath(AUTHOR_X + AUTHOR_W, a.cy, LEAF_X, l.cy, 0.5)
+          d: curvePath(authorX + authorW, a.cy, leafX, l.cy)
         })
       }
     }
   }
 
-  return { themes: laidThemes, edges, w: BRANCH_W, h }
+  return { themes: laidThemes, edges, w, h, columns, rootX, compact,
+    themeX, authorX, leafX, themeW, authorW, leafW }
 })
 
 const activeTheme = computed(() =>
@@ -274,10 +317,11 @@ const activeTheme = computed(() =>
   || null
 )
 
-// 宽度自适应基准（与旧版一致：宽屏最多 100%，窄屏最低 0.42），再乘手动 zoomFactor
+// 少量发现尽量整页展示；手记多时以可读宽度为准，纵向拖动浏览。
 const branchAutoFit = computed(() => {
-  const w = branchLayout.value.w
-  return Math.min(1, Math.max(0.42, (branchViewportW.value - 6) / w))
+  const { w, h, compact } = branchLayout.value
+  const fitH = tree.value.totalEntries <= 6 ? Math.max(.8, branchViewportH.value / h) : 1.16
+  return Math.max(.4, Math.min(compact ? 1.08 : 1.16, fitH, (branchViewportW.value - 4) / w))
 })
 
 const branchScale = computed(() =>
@@ -335,17 +379,24 @@ function findLeafEl(entry) {
 function measure() {
   const ov = ovRef.value
   if (ov && ov.clientWidth > 0 && ov.clientHeight > 0) {
-    const k = Math.min(ov.clientWidth / OV_W, ov.clientHeight / OV_H, 1.08)
+    compactOverview.value = ov.clientWidth < 735 && ov.clientWidth < ov.clientHeight * 1.18
+    const { width, height } = ovLayout.value
+    // 主题较多时允许纵向拖动，避免为塞进一屏而把文字缩得太小。
+    const minScale = compactOverview.value ? .9 : .67
+    const k = Math.min(ov.clientWidth / width, Math.max(minScale, ov.clientHeight / height), 1.19)
     ovFit.value = {
-      k,
-      tx: (ov.clientWidth - OV_W * k) / 2,
-      ty: (ov.clientHeight - OV_H * k) / 2
+      k, tx: (ov.clientWidth - width * k) / 2, ty: Math.max(0, (ov.clientHeight - height * k) / 2)
     }
   }
   const br = branchRef.value
   if (br) {
+    const resized = branchViewportW.value !== br.clientWidth || branchViewportH.value !== br.clientHeight
     branchViewportW.value = br.clientWidth
     branchViewportH.value = br.clientHeight
+    if (resized && mode.value === 'branch' && br.clientWidth && br.clientHeight) {
+      fitBranchView(selectedThemeId.value)
+      if (panelEntry.value) nextTick(() => ensureLeafVisible(panelEntry.value))
+    }
   }
 }
 
@@ -374,6 +425,7 @@ function restoreScroll() {
 
 // ── 开合生命周期 ─────────────────────────────────────────────────────────
 function openStage() {
+  if (previewRequested.value) setPreview(false)
   // 关闭收回动画（480ms）期间又打开：取消待卸载定时器，直接从收回态重新展开
   window.clearTimeout(closeTimer)
   if (mounted.value) {
@@ -518,22 +570,20 @@ function animatePanTo(next) {
   panAnimTimer = window.setTimeout(() => { worldAnim.value = false }, 420)
 }
 
-// 进入某主题分支：水平居中、把该主题带顶部放到视口上方
+// 全图放得下时保持整页居中，切换主题时不要移走其他可见分支。
 function fitBranchView(themeId, animate = false) {
-  const t = branchLayout.value.themes.find(x => x.id === themeId) || branchLayout.value.themes[0]
-  const s = branchScale.value
-  const next = { x: centerPanX(), y: t ? 14 - t.top * s : 14 }
-  if (animate) animatePanTo(next)
-  else pan.value = next
-  nextTick(clampPan)
+  pan.value.x = centerPanX()
+  panToTheme(themeId, animate)
 }
 
 // 切换主题：保持水平位置，纵向平滑滚到该主题带
 function panToTheme(themeId, animate = true) {
-  const t = branchLayout.value.themes.find(x => x.id === themeId)
+  const t = branchLayout.value.themes.find(x => x.id === themeId) || branchLayout.value.themes[0]
   if (!t) return
   const s = branchScale.value
-  const next = { x: pan.value.x, y: 14 - t.top * s }
+  const spare = branchViewportH.value - branchLayout.value.h * s
+  const y = spare >= 0 ? spare / 2 : clamp(branchViewportH.value / 2 - t.cy * s, spare, 0)
+  const next = { x: pan.value.x, y }
   if (animate) animatePanTo(next)
   else pan.value = next
   nextTick(clampPan)
@@ -551,7 +601,7 @@ function zoomAt(clientX, clientY, nextScale) {
   const wx = (mx - pan.value.x) / s0
   const wy = (my - pan.value.y) / s0
   const auto = branchAutoFit.value || 1
-  zoomFactor.value = clamp(s1 / auto, 0.7, 1.7)
+  zoomFactor.value = clamp(s1 / auto, 0.7, 1.7 / auto)
   const s2 = branchScale.value
   pan.value = { x: mx - wx * s2, y: my - wy * s2 }
   nextTick(clampPan)
@@ -560,7 +610,7 @@ function zoomAt(clientX, clientY, nextScale) {
 function zoomBy(delta) {
   const stage = stageRef.value || branchRef.value
   const rect = stage ? stage.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 }
-  zoomAt(rect.left + rect.width / 2, rect.top + rect.height / 2, branchScale.value + delta * 0.1)
+  zoomAt(rect.left + rect.width / 2, rect.top + rect.height / 2, branchScale.value + delta)
 }
 
 function resetZoom() {
@@ -683,8 +733,27 @@ function onOvPointerMove(event) {
   }
   if (d.moved) {
     event.preventDefault()
-    ovFit.value = { ...ovFit.value, tx: d.tx + dx, ty: d.ty + dy }
+    moveOverview(d.tx + dx, d.ty + dy)
   }
+}
+
+function moveOverview(tx, ty) {
+  const { width, height } = ovLayout.value
+  const { k } = ovFit.value
+  const view = ovRef.value
+  if (!view) return
+  const padX = (view.clientWidth - width * k) / 2
+  const padY = view.clientHeight - height * k
+  ovFit.value = {
+    k,
+    tx: clamp(tx, padX - 48, padX + 48),
+    ty: padY > 0 ? clamp(ty, padY / 2 - 48, padY / 2 + 48) : clamp(ty, padY, 0)
+  }
+}
+
+function scrollOverview(event) {
+  const { tx, ty, k } = ovFit.value
+  if (ovLayout.value.height * k > ovRef.value.clientHeight) moveOverview(tx, ty - event.deltaY)
 }
 
 function onOvPointerUp(event) {
@@ -703,8 +772,9 @@ function onOvPointerUp(event) {
 }
 
 // ── 形态切换 / 答主聚焦 / 筛选 ────────────────────────────────────────────
-function openBranch(themeId) {
+function openBranch(themeId, entry = null) {
   closePanel()
+  zoomFactor.value = 1
   mode.value = 'branch'
   selectedThemeId.value = themeId
   drawNonce.value += 1
@@ -715,7 +785,11 @@ function openBranch(themeId) {
     : ''
   nextTick(() => {
     measure()
-    requestAnimationFrame(() => fitBranchView(themeId, false))
+    requestAnimationFrame(() => {
+      if (mode.value !== 'branch' || !mounted.value) return
+      fitBranchView(themeId, false)
+      if (entry && theme?.entries.includes(entry)) onLeafClick(entry, themeId)
+    })
   })
 }
 
@@ -738,8 +812,11 @@ function selectTheme(themeId) {
   })
 }
 
-function onAuthorClick(author) {
-  focusAuthor.value = focusAuthor.value === author.key ? '' : author.key
+function onAuthorClick(author, themeId) {
+  closePanel()
+  const focused = selectedThemeId.value === themeId && focusAuthor.value === author.key
+  selectedThemeId.value = themeId
+  focusAuthor.value = focused ? '' : author.key
 }
 
 function onBlankClick() {
@@ -762,23 +839,30 @@ watch(() => props.activeAuthor, (name) => {
       selectedThemeId.value = hit.id
       focusAuthor.value = name
       drawNonce.value += 1
-      nextTick(() => requestAnimationFrame(() => panToTheme(hit.id, true)))
     } else {
       focusAuthor.value = ''
     }
   } else {
     focusAuthor.value = ''
   }
-  nextTick(() => { if (panelEntry.value && !panelInActiveView()) closePanel() })
+  nextTick(() => {
+    if (panelEntry.value && !panelInActiveView()) closePanel()
+    if (panelEntry.value) ensureLeafVisible(panelEntry.value)
+    else fitBranchView(selectedThemeId.value, true)
+  })
 })
 
 // 数据刷新导致当前面板节点消失时，收掉孤儿面板
 watch(scopedEntries, () => {
+  if (previewRequested.value && validEntries.value.length) setPreview(false)
   if (panelEntry.value && !panelInActiveView()) closePanel()
+  if (mounted.value) nextTick(measure)
 })
 
 // ── 发现详情面板（单例）+ 跟随连线 ────────────────────────────────────────
 function onLeafClick(entry, themeId) {
+  selectedThemeId.value = themeId
+  if (focusAuthor.value !== (String(entry.author || '').trim() || '__none__')) focusAuthor.value = ''
   openPanel(entry, themeId)
 }
 
@@ -797,6 +881,11 @@ function openPanel(entry, themeId) {
 }
 
 function closePanel() {
+  if (panelRef.value && panelEntry.value && mode.value === 'branch') {
+    // 只复原为面板腾过位置且本可放下的轴，长图保留用户正在阅读的位置。
+    const spareY = branchViewportH.value - branchLayout.value.h * branchScale.value
+    animatePanTo({ x: centerPanX() >= 0 ? centerPanX() : pan.value.x, y: spareY >= 0 ? spareY / 2 : pan.value.y })
+  }
   panelEntry.value = null
   connectorVisible.value = false
   connectorD.value = ''
@@ -805,16 +894,15 @@ function closePanel() {
 
 function onPanelPick() {
   const entry = panelEntry.value
-  if (entry) emit('pick', entry)
+  if (entry && !previewing.value && validEntries.value.includes(entry)) emit('pick', entry)
 }
 
 function panelInActiveView() {
   const entry = panelEntry.value
   if (!entry || mode.value !== 'branch') return false
   const key = entryKey(entry)
-  const t = activeTheme.value
-  if (!t) return false
-  return t.authors.some(a => a.entries.some(en => entryKey(en) === key))
+  const t = branchLayout.value.themes.find(theme => theme.id === panelThemeId.value)
+  return !!t && t.entries.some(en => entryKey(en) === key)
 }
 
 // 打开面板后，若被点叶子被面板遮住或跑出视口，平滑把它挪到舒适区
@@ -832,7 +920,7 @@ function ensureLeafVisible(entry) {
   const leafTop = lr.top - sr.top
   const leafBottom = lr.bottom - sr.top
 
-  let rightBound = sr.width - 24
+  let rightBound = sr.width - (narrow ? 6 : 24)
   let bottomBound = sr.height - 24
   if (panel) {
     // 用 offset* 布局值（相对 stage），避免面板入场动画的 translateX 让一次性避让算偏
@@ -841,7 +929,7 @@ function ensureLeafVisible(entry) {
     if (narrow) bottomBound = Math.min(bottomBound, pt - 14)
     else rightBound = Math.min(rightBound, pl - 22)
   }
-  const leftBound = 24
+  const leftBound = narrow ? 6 : 24
   const topBound = 56
 
   let dx = 0
@@ -895,9 +983,9 @@ function updateConnector() {
   const lr = el.getBoundingClientRect()
   const pr = panel.getBoundingClientRect()
 
-  // 起点：叶子中心，钳制在舞台可视区内，避免节点被拖出屏幕后线穿到屏外
+  // 从卡片右缘引出，避免连线穿过发现标题。
   const pad = 12
-  const x1 = clamp(lr.left + lr.width / 2 - sr.left, pad, sr.width - pad)
+  const x1 = clamp(lr.right - sr.left, pad, sr.width - pad)
   const y1 = clamp(lr.top + lr.height / 2 - sr.top, pad, sr.height - pad)
   // 终点：面板左缘，纵向夹在面板范围内
   const x2 = pr.left - sr.left
@@ -907,7 +995,7 @@ function updateConnector() {
     pr.bottom - sr.top - 36
   )
   const dir = x2 >= x1 ? 1 : -1
-  const dx = Math.max(42, Math.abs(x2 - x1) * 0.5)
+  const dx = Math.abs(x2 - x1) * 0.5
   const c1x = x1 + dir * dx
   const c2x = x2 - dir * dx
   connectorD.value = `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${c1x.toFixed(1)} ${y1.toFixed(1)}, ${c2x.toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`
@@ -950,16 +1038,7 @@ function authorInitial(name) {
 }
 
 function themeColor(themeId) {
-  return branchLayout.value.themes.find(t => t.id === themeId)?.art?.color || '#70a0d1'
-}
-
-function overviewThemeClass(t) {
-  const cls = ['jnlam-ov-node']
-  if (props.activeAuthor) {
-    if (t.authors.some(a => a.name === props.activeAuthor)) cls.push('is-filtered')
-    else cls.push('is-dim')
-  }
-  return cls.join(' ')
+  return themeInk(themeId).line
 }
 
 function themeBandClass(t) {
@@ -992,7 +1071,7 @@ function edgeClass(edge) {
     cls.push('is-muted')
   } else {
     cls.push('is-drawn')
-    if (focusAuthor.value && edge.authorKey !== focusAuthor.value) cls.push('is-focus-muted')
+    if (focusAuthor.value && edge.authorKey && edge.authorKey !== focusAuthor.value) cls.push('is-focus-muted')
   }
   return cls.join(' ')
 }
@@ -1018,18 +1097,21 @@ function edgeDelay(edge, index) {
       <header class="jnlam-topbar">
         <div class="jnlam-toprow">
           <div class="jnlam-head-copy">
-            <span class="jnlam-kicker"><i>知</i> 知乎答主墙 · 星图舞台</span>
-            <h2 class="jnlam-title" id="jnlam-stage-title">我与答主的发现星图</h2>
-            <p class="jnlam-sub">
-              {{ tree.totalEntries }} 篇手记 · {{ tree.totalAuthors }} 位答主 · {{ tree.themes.length }} 个星球主题
-              <template v-if="activeAuthor"> · 正在筛选 @{{ activeAuthor }}</template>
+            <h2 class="jnlam-title" id="jnlam-stage-title"><i aria-hidden="true">知</i>我与答主的<em>发现星图</em></h2>
+            <p v-if="previewing" class="jnlam-sub">示例星图 · 不计入手记</p>
+            <p v-else class="jnlam-sub">
+              {{ tree.totalEntries }} 篇手记 · {{ tree.totalAuthors }} 位答主 · {{ tree.themes.length }} 个主题
+              <template v-if="activeAuthor"> · @{{ activeAuthor }}</template>
             </p>
           </div>
+          <button v-if="previewing" type="button" class="jnlam-return" @click="setPreview(false)">
+            返回我的星图
+          </button>
           <button
             type="button"
             class="jnlam-close"
-            aria-label="关闭答主墙舞台"
-            title="关闭答主墙舞台"
+            aria-label="关闭发现星图"
+            title="关闭发现星图"
             @click="emit('close')"
           >
             <span class="jnlam-close-x" aria-hidden="true">×</span>
@@ -1037,7 +1119,7 @@ function edgeDelay(edge, index) {
           </button>
         </div>
 
-        <div class="jnlam-chips" role="group" aria-label="按答主筛选手记">
+        <div v-if="!previewing && (authors.length || activeAuthor)" class="jnlam-chips" role="group" aria-label="按答主筛选手记">
           <button
             type="button"
             class="jnlam-chip"
@@ -1068,72 +1150,15 @@ function edgeDelay(edge, index) {
           v-show="mode === 'overview' && tree.themes.length"
           ref="ovRef"
           class="jnlam-overview"
-          aria-label="星球主题星图总览"
+          aria-label="发现星图总览"
+          @wheel.prevent="scrollOverview"
           @pointerdown="onOvPointerDown"
           @pointermove="onOvPointerMove"
           @pointerup="onOvPointerUp"
           @pointercancel="onOvPointerUp"
         >
           <div class="jnlam-ov-world" :style="ovWorldStyle">
-            <svg
-              class="jnlam-ov-svg"
-              :width="OV_W"
-              :height="OV_H"
-              :viewBox="`0 0 ${OV_W} ${OV_H}`"
-              aria-hidden="true"
-            >
-              <ellipse class="jnlam-orbit jnlam-orbit--spin" :cx="OV_CX" :cy="OV_CY" :rx="ovLayout.rx" :ry="ovLayout.ry" />
-              <ellipse
-                class="jnlam-orbit jnlam-orbit--spin-rev"
-                :cx="OV_CX"
-                :cy="OV_CY"
-                :rx="ovLayout.rx - 46"
-                :ry="ovLayout.ry - 34"
-              />
-              <g v-for="(t, i) in ovLayout.items" :key="`ov-edge-${t.id}`">
-                <path
-                  class="jnlam-ov-edge"
-                  :d="t.edge"
-                  pathLength="1"
-                  :style="{ '--edge-color': t.art.color, '--d': `${(i * 0.09).toFixed(2)}s` }"
-                />
-                <circle
-                  v-for="(s, si) in t.sats"
-                  :key="`sat-${t.id}-${si}`"
-                  class="jnlam-sat"
-                  :cx="s.x"
-                  :cy="s.y"
-                  :r="s.r"
-                  :style="{ '--edge-color': t.art.color }"
-                />
-              </g>
-            </svg>
-
-            <div
-              class="jnlam-ov-center"
-              :style="{ transform: `translate(${OV_CX - 60}px, ${OV_CY - 60}px)` }"
-            >
-              <div class="jnlam-center" role="img" aria-label="我，所有发现的中心">我</div>
-            </div>
-
-            <div
-              v-for="t in ovLayout.items"
-              :key="`ov-node-${t.id}`"
-              :class="overviewThemeClass(t)"
-              :style="{ transform: `translate(${t.x - 70}px, ${t.y - 47}px)` }"
-            >
-              <button
-                type="button"
-                class="jnlam-theme"
-                :style="{ '--theme-color': t.art.color }"
-                :aria-label="`展开${t.shortName}：${t.authors.length} 位答主，${t.count} 篇发现`"
-                @click="openBranch(t.id)"
-              >
-                <span class="jnlam-theme-dot" aria-hidden="true"></span>
-                <strong>{{ t.shortName }}</strong>
-                <small>{{ t.authors.length }} 答主 · {{ t.count }} 发现</small>
-              </button>
-            </div>
+            <DiscoveryOverview :layout="ovLayout" :previewing="previewing" @expand="openBranch" />
           </div>
         </section>
 
@@ -1141,24 +1166,27 @@ function edgeDelay(edge, index) {
         <section
           v-show="mode === 'branch' && tree.themes.length"
           class="jnlam-branch"
-          aria-label="主题答主发现横向思维导图"
+          :class="{ 'is-compact': branchLayout.compact, 'is-sample': previewing }"
+          :aria-label="previewing ? '主题与本地印章示例' : '主题、答主与发现脉络'"
         >
           <div class="jnlam-branch-bar">
-            <button type="button" class="jnlam-back" aria-label="返回星图" title="返回星图" @click="backToOverview">
-              <span class="jnlam-back-arrow" aria-hidden="true">←</span>
-              <span class="jnlam-back-label">返回星图</span>
-            </button>
-            <div class="jnlam-branch-title">
-              {{ activeTheme ? activeTheme.shortName : '全部星球' }}
-              <small v-if="activeTheme">{{ activeTheme.authors.length }} 位答主 · {{ activeTheme.count }} 篇发现</small>
-            </div>
-            <span class="jnlam-branch-hint">拖动画布平移 · 滚轮缩放 · 点发现看详情</span>
             <div class="jnlam-zoom" role="group" aria-label="导图缩放">
               <button type="button" aria-label="缩小" @click="zoomBy(-0.1)">−</button>
               <span>{{ Math.round(branchScale * 100) }}%</span>
               <button type="button" aria-label="放大" @click="zoomBy(0.1)">＋</button>
-              <button type="button" class="jnlam-zoom-reset" aria-label="适应宽度" @click="resetZoom">适宽</button>
+              <button type="button" class="jnlam-zoom-reset" aria-label="恢复导图位置和大小" @click="resetZoom">复位</button>
             </div>
+            <button type="button" class="jnlam-back" @click="backToOverview">
+              <span class="jnlam-back-arrow" aria-hidden="true">←</span>
+              返回总览
+            </button>
+          </div>
+
+          <div class="jnlam-columns" aria-hidden="true">
+            <span
+              v-for="col in branchLayout.columns" :key="col.label"
+              :style="{ left: (pan.x + col.x * branchScale) + 'px' }"
+            >{{ col.label }}</span>
           </div>
 
           <div ref="stageRef" class="jnlam-branch-stage">
@@ -1188,32 +1216,43 @@ function edgeDelay(edge, index) {
                     :d="edge.d"
                     pathLength="1"
                     :style="{
-                      '--edge-color': edge.themeId === selectedThemeId ? themeColor(edge.themeId) : '#93b4d8',
+                      '--edge-color': themeColor(edge.themeId),
                       '--d': edgeDelay(edge, i)
                     }"
                   />
                 </svg>
 
                 <div
+                  v-if="branchLayout.rootX" class="jnlam-notebook"
+                  :style="{ left: branchLayout.rootX + 'px', top: branchLayout.h / 2 + 'px' }"
+                >
+                  <img :src="EXPLORE_ASSET_BASE + 'kanshan-line-front.png'" width="98" height="137" alt="" draggable="false" />
+                  <strong>{{ previewing ? '示例发现' : '我的发现' }}</strong>
+                </div>
+
+                <div
                   v-for="t in branchLayout.themes"
                   :key="`band-${t.id}`"
                   :class="themeBandClass(t)"
-                  :style="{ transform: `translate(0, ${t.top}px)`, height: `${t.height}px` }"
+                  :style="{
+                    transform: `translate(0, ${t.top}px)`, height: `${t.height}px`,
+                    '--theme-color': t.palette.line, '--theme-fill': t.palette.fill, '--theme-ink': t.palette.ink
+                  }"
                 >
                   <!-- 主题节点 -->
                   <div
                     class="jnlam-b-node jnlam-b-theme-pos"
-                    :style="{ transform: `translate(${PAD_X}px, ${t.y - t.top}px)` }"
+                    :style="{ width: branchLayout.themeW + 'px', transform: `translate(${branchLayout.themeX}px, ${t.y - t.top}px)` }"
                   >
                     <button
                       type="button"
                       class="jnlam-b-theme"
-                      :style="{ '--theme-color': t.art.color }"
-                      :aria-label="`切换到${t.shortName}主题`"
+                      :aria-pressed="selectedThemeId === t.id"
+                      :aria-label="`${t.shortName}，${themeSummary(t)}`"
+                      :title="themeSummary(t)"
                       @click.stop="selectTheme(t.id)"
                     >
                       <strong>{{ t.shortName }}</strong>
-                      <small>{{ t.authors.length }} 答主 · {{ t.count }} 发现</small>
                     </button>
                   </div>
 
@@ -1221,22 +1260,25 @@ function edgeDelay(edge, index) {
                   <template v-for="a in t.authors" :key="`author-${t.id}-${a.key}`">
                     <div
                       class="jnlam-b-node jnlam-b-author-pos"
-                      :style="{ transform: `translate(${AUTHOR_X}px, ${a.y - t.top}px)` }"
+                      :style="{ width: branchLayout.authorW + 'px', transform: `translate(${branchLayout.authorX}px, ${a.y - t.top}px)` }"
                     >
                       <button
                         type="button"
                         :class="authorClass(t, a)"
-                        :aria-pressed="focusAuthor === a.key"
-                        :title="a.key === '__none__' ? '没有署名的手记' : `聚焦 @${a.name} 的发现`"
-                        @click.stop="onAuthorClick(a)"
+                        :aria-pressed="selectedThemeId === t.id && focusAuthor === a.key"
+                        :aria-label="`${t.shortName}，${a.displayName}，${a.count} 项发现`"
+                        :title="previewing ? '本地印章' : a.key === '__none__' ? '没有署名的手记' : `聚焦 @${a.name} 的发现`"
+                        @click.stop="onAuthorClick(a, t.id)"
                       >
-                        <span
-                          class="jnlam-author-avatar"
-                          :style="{ '--theme-color': t.art.color }"
-                          aria-hidden="true"
-                        >{{ authorInitial(a.displayName) }}</span>
+                        <span class="jnlam-author-avatar" aria-hidden="true">
+                          <template v-if="a.name">{{ authorInitial(a.name) }}</template>
+                          <svg v-else width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path v-if="previewing" d="M5 17v-2q0-3 5-3L9 6a3 3 0 0 1 6 0l-1 6q5 0 5 3v2zM6 20h12" />
+                            <path v-else d="M4 4h10l5 5v11H4zM14 4v5h5M8 12h7M8 16h5" />
+                          </svg>
+                        </span>
                         <span class="jnlam-author-name">{{ a.displayName }}</span>
-                        <em>{{ a.count }}</em>
+                        <em v-if="!previewing && !branchLayout.compact">{{ a.count }}</em>
                       </button>
                     </div>
 
@@ -1244,21 +1286,22 @@ function edgeDelay(edge, index) {
                       v-for="l in a.leaves"
                       :key="`leaf-${t.id}-${a.key}-${l.entry.id || l.entry.label}`"
                       class="jnlam-b-node jnlam-b-leaf-pos"
-                      :style="{ transform: `translate(${LEAF_X}px, ${l.y - t.top}px)` }"
+                      :style="{ width: branchLayout.leafW + 'px', transform: `translate(${branchLayout.leafX}px, ${l.y - t.top}px)` }"
                     >
                       <button
                         type="button"
-                        class="jnlam-b-leaf"
                         :class="leafClass(t, a, l)"
                         :data-leaf-key="entryKey(l.entry)"
-                        :aria-label="`查看发现详情：${l.entry.label}`"
+                        :title="l.entry.label"
+                        :aria-expanded="!!panelEntry && entryKey(panelEntry) === entryKey(l.entry)"
+                        :aria-label="(previewing ? '查看示例印章：' : '查看发现详情：') + l.entry.label"
                         @click.stop="onLeafClick(l.entry, t.id)"
                       >
                         <span class="jnlam-leaf-thumb">
                           <img
                             v-if="thumbSrc(l.entry)"
                             :src="thumbSrc(l.entry)"
-                            :alt="l.entry.label"
+                            alt="" draggable="false"
                             loading="lazy"
                           />
                           <StampArt
@@ -1270,9 +1313,8 @@ function edgeDelay(edge, index) {
                         </span>
                         <span class="jnlam-leaf-copy">
                           <strong>{{ l.entry.label }}</strong>
-                          <small>{{ l.entry.author ? '@' + l.entry.author : (l.entry.scene || t.shortName + '星球') }}</small>
+                          <small v-if="!previewing && !branchLayout.compact">{{ l.entry.scene || panelDate(l.entry.ts) }}</small>
                         </span>
-                        <span class="jnlam-leaf-go" aria-hidden="true">›</span>
                       </button>
                     </div>
                   </template>
@@ -1305,7 +1347,7 @@ function edgeDelay(edge, index) {
               :key="panelNonce"
               class="jnlam-detail-panel"
               role="region"
-              aria-label="发现详情"
+              :aria-label="previewing ? '本地印章示例' : '发现详情'"
             >
               <div class="jnlam-dp-head">
                 <div class="jnlam-dp-thumb">
@@ -1344,12 +1386,12 @@ function edgeDelay(edge, index) {
                 </div>
 
                 <div v-if="panelEntry.title" class="jnlam-dp-block">
-                  <span class="jnlam-dp-label">知乎原帖</span>
+                  <span class="jnlam-dp-label">知乎参考内容</span>
                   <p class="jnlam-dp-title">{{ panelEntry.title }}</p>
                 </div>
 
                 <div v-if="panelEntry.summary" class="jnlam-dp-block">
-                  <span class="jnlam-dp-label">发现摘要</span>
+                  <span class="jnlam-dp-label">{{ previewing ? '示例印章小知识' : '发现摘要' }}</span>
                   <p class="jnlam-dp-summary">{{ panelEntry.summary }}</p>
                 </div>
 
@@ -1370,7 +1412,7 @@ function edgeDelay(edge, index) {
                 </div>
               </div>
 
-              <div class="jnlam-dp-foot">
+              <div v-if="!previewing" class="jnlam-dp-foot">
                 <button type="button" class="jnlam-dp-open" @click="onPanelPick">
                   查看完整手记
                 </button>
@@ -1386,23 +1428,30 @@ function edgeDelay(edge, index) {
             <h3>{{ activeAuthor ? `@${activeAuthor} 名下还没有手记` : '星图还是空白的' }}</h3>
             <p>
               {{ activeAuthor
-                ? '换一位答主看看，或先去探索页拍下第一件好奇的东西。'
-                : '先去探索页拍下身边好奇的事物，手记会自动汇成星球、答主与发现的星图。' }}
+                ? '换一位答主，看看其他发现吧。'
+                : '记下第一次探索，看山就能帮你把主题、答主和发现连起来。' }}
             </p>
-            <button v-if="activeAuthor" type="button" class="jnlam-empty-btn" @click="onChip('')">
+            <button v-if="!validEntries.length" type="button" class="jnlam-empty-btn" @click="setPreview(true)">
+              看看示例星图
+            </button>
+            <button v-else-if="activeAuthor" type="button" class="jnlam-empty-btn" @click="onChip('')">
               查看全部答主
             </button>
           </div>
         </div>
       </main>
 
-      <footer class="jnlam-foot">
-        <span><b>我</b> → 星球主题 → 答主 → 发现</span>
-        <span>点星球分支展开导图</span>
-        <span>拖动画布平移 · 滚轮缩放</span>
-        <span>点发现卡片看详情，再进完整手记</span>
-        <span class="jnlam-foot-dot">Esc 或右上角「合上」关闭</span>
+      <footer v-if="tree.themes.length" class="jnlam-foot">
+        <strong v-if="mode === 'overview'">点主题展开分支，点{{ previewing ? '印章' : '照片' }}看详情</strong>
+        <strong v-else>{{ previewing ? '点印章读小知识' : '点答主找相关手记，点发现看详情' }}</strong>
+        <span v-if="mode === 'overview'">点看山展开全部主题</span>
+        <span v-else>拖动画布平移 · 滚轮缩放</span>
       </footer>
     </div>
   </Teleport>
 </template>
+
+<style scoped>
+.jnlam-empty { overflow: auto; }
+.jnlam-empty-btn { min-height: 44px; }
+</style>

@@ -1,18 +1,11 @@
-/* ═══════════════════════════════════════════════════════════════════════════
-   藏宝图页 · 多邻国路径风格（tmd-* 契约样式）
-   契约：docs/tmd-ui-contract-20261215.md
-   只服务于 TreasureMapPage.vue / TreasureSidePanel.vue / DuoIcon.vue。
-   配色只用我们自己的体系（知乎蓝 #1772f6 / 暖金 #fcd868 / 纸白 #fffdf8 / 锁灰），
-   不使用多邻国标志性亮绿。不引用任何外部样式文件。
-   布局：≥861px 在 .tmd-shell 上用 grid areas 双栏（侧栏 320px 左、路径区右）；
-        ≤860px 单栏，显示 .tmd-mobile-bar，隐藏 .tmd-side，节点 --f:.55 缩放。
-   ═══════════════════════════════════════════════════════════════════════════ */
+/* 藏宝图及其侧栏专用。单元标题和进度占独立的行，只有下方路线滚动。 */
 
 /* ── 0. 页面底色：近白纸面 + 极淡蓝点纹理，去掉旧的大面积渐变 ─────────────── */
 .home .page[data-page="map"] {
   background: #fffdf8;
-  overflow-x: clip;
-  padding-top: calc(var(--topbar-h, 52px) + env(safe-area-inset-top, 0px));
+  overflow: hidden;
+  --map-top: calc(var(--topbar-h, 54px) + env(safe-area-inset-top, 0px) + clamp(14px, 2.6dvh, 22px));
+  padding-top: var(--map-top);
 }
 .home .page[data-page="map"] .page-art {
   background-image: radial-gradient(rgba(23, 114, 246, .055) 1px, transparent 1.5px);
@@ -31,9 +24,8 @@
   width: 100%;
   max-width: none;
   margin: 0 auto;
-  /* 第二轮一屏压满：shell 固定为「视口高 - 顶栏高」，.page 已用 padding-top 让出顶栏 */
-  height: calc(100vh - var(--topbar-h, 52px) - env(safe-area-inset-top, 0px));
-  height: calc(100dvh - var(--topbar-h, 52px) - env(safe-area-inset-top, 0px));
+
+  height: calc(100dvh - var(--map-top));
   box-sizing: border-box;
   padding: 6px 12px 8px;
   align-items: stretch;
@@ -43,16 +35,13 @@
   --ico-b: rgba(0, 0, 0, .22);
   --ico-hi: rgba(255, 255, 255, .55);
 }
-/* 移动端顶条 + 折叠抽屉共用一个定位容器：抽屉改为绝对定位浮在地图上方，
-   展开时不再下推地图、页面不出现纵向滚动（见 §16）。 */
+
 .tmd-mobile-wrap { grid-area: bar; position: relative; }
 .tmd-mobile-bar  { grid-area: bar; }
-/* 第四轮：.tmd-stats 已移入 .tmd-unit 内部，不再是 shell 网格项 */
 .tmd-layout      { grid-area: layout; min-width: 0; min-height: 0; display: flex; }
 
 .tmd-mobile-wrap { display: none; }
 .tmd-mobile-bar { display: none; }
-.tmd-bury       { display: none; }
 .tmd-side       { display: none; }
 
 .tmd-stats   { margin: 0; }
@@ -76,7 +65,7 @@
       "side layout";
     column-gap: 28px;
     row-gap: 12px;
-    max-width: 1120px;
+    max-width: 1360px;
     padding: 10px 24px 12px;
   }
   .tmd-side {
@@ -94,16 +83,9 @@
     scrollbar-width: thin;
   }
   .tmd-layout  { grid-area: layout; margin: 0; }
-  .tmd-mobile-wrap,
-  .tmd-mobile-bar,
-  .tmd-bury { display: none; }
+  .tmd-mobile-wrap { display: contents; }
+  .tmd-mobile-bar { display: none; }
 
-  .tmd-main { width: 100%; max-width: 640px; }
-}
-
-/* 中屏（861–1099）：侧栏仍在；一屏模式下路径顶部不再额外留白（紧凑由 §15 统一处理） */
-@media (min-width: 861px) and (max-width: 1099px) {
-  .tmd-path { padding-top: 6px; }
 }
 
 /* ── 2. DuoIcon 图标变量（由上下文注入 --ico-a / --ico-b / --ico-hi） ─────── */
@@ -114,70 +96,20 @@
   color: var(--ico-a, currentColor);
 }
 
-/* ── 3. 顶部战绩条：图标 + 粗体数字，无卡片底，横向等距 ───────────────────── */
-.tmd-stats {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  align-items: center;
-  gap: 4px;
-  padding: 2px 2px 0;
-}
-.tmd-stat {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.tmd-stat-ico {
-  flex: none;
-  width: 26px;
-  height: 26px;
-  display: grid;
-  place-items: center;
-}
-.tmd-stat-ico .tmd-ico { width: 25px; height: 25px; }
-.tmd-stat b {
-  min-width: 0;
-  font-size: clamp(.88rem, 2.4vw, 1.18rem);
-  font-weight: 900;
-  line-height: 1;
-  letter-spacing: -.01em;
-  color: var(--ink, #1e2a38);
-  white-space: nowrap;
-}
-/* 战绩条四色：金 / 知乎蓝 / 深翠绿（非多邻国亮绿）/ 克制紫 */
-.tmd-stat[data-tone="gold"] .tmd-stat-ico {
-  --ico-a: #f7b500;
-  --ico-b: #d49626;
-  --ico-hi: rgba(255, 255, 255, .75);
-}
-.tmd-stat[data-tone="gold"] b { color: #b5760a; }
-.tmd-stat[data-tone="blue"] .tmd-stat-ico {
-  --ico-a: #1772f6;
-  --ico-b: #0f5fd6;
-  --ico-hi: rgba(255, 255, 255, .65);
-}
-.tmd-stat[data-tone="blue"] b { color: #0f5fd6; }
-.tmd-stat[data-tone="green"] .tmd-stat-ico {
-  --ico-a: #2f9e6e;
-  --ico-b: #1f7a52;
-  --ico-hi: rgba(255, 255, 255, .65);
-}
-.tmd-stat[data-tone="green"] b { color: #1f7a52; }
-.tmd-stat[data-tone="violet"] .tmd-stat-ico {
-  --ico-a: #7a5af8;
-  --ico-b: #5b3fd6;
-  --ico-hi: rgba(255, 255, 255, .65);
-}
-.tmd-stat[data-tone="violet"] b { color: #5b3fd6; }
-
-/* ── 4. （已下线）单元筛选胶囊：DOM 已删除，本节规则一并清掉 ─────────────── */
-
 /* ── 5. 单元与彩色厚唇横幅 ────────────────────────────────────────────────── */
 .tmd-unit {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 0;
+  container-type: inline-size;
+}
+.tmd-unit-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  flex: none;
   min-width: 0;
 }
 .tmd-banner {
@@ -233,79 +165,82 @@
   line-height: 1.4;
   opacity: .9;
 }
-/* 右侧竖分隔线 + 方形图标按钮（多邻国横幅右块） */
-.tmd-banner-btn {
+.tmd-switch {
   position: relative;
-  z-index: 1;
-  flex: none;
-  align-self: stretch;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-width: 64px;
-  min-height: 44px;
-  padding: 0 18px;
-  margin: -16px -18px -16px 0;
-  border-left: 2px solid rgba(255, 255, 255, .3);
-  background: rgba(255, 255, 255, .1);
-  color: #fff;
-  font: 800 .8rem/1 var(--body);
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color var(--dur-quick, .24s) var(--ease-quick, cubic-bezier(.24,.82,.28,1)),
-              transform var(--dur-quick, .24s) var(--ease-quick, cubic-bezier(.24,.82,.28,1));
+  flex: 0 0 auto;
+  display: block;
 }
-.tmd-banner-btn .tmd-ico {
-  width: 22px;
-  height: 22px;
-  --ico-a: #fff;
-  --ico-b: rgba(0, 0, 0, .2);
-  --ico-hi: rgba(255, 255, 255, .65);
-}
-.tmd-banner-btn:hover { background: rgba(255, 255, 255, .2); }
-.tmd-banner-btn:active { transform: translateY(2px); background: rgba(255, 255, 255, .24); }
-.tmd-banner-btn:focus-visible { outline: 3px solid #fff; outline-offset: -4px; }
+.tmd-switch .tmd-banner { min-width: 0; }
+.tmd-switch .tmd-banner-copy { min-width: 0; }
 
-/* ── 6. 路径舞台与 S 形错落节点 ───────────────────────────────────────────── */
-.tmd-path {
-  position: relative;
-  min-width: 0;
-  padding: 22px 4px 12px;
-}
-.tmd-nodes {
-  list-style: none;
-  margin: 0;
+.tmd-arrow {
+  -webkit-appearance: none;
+  appearance: none;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 9;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
   padding: 0;
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--gap, 60px);
-  --f: 1;
-  --node: 82px;
+  border-radius: 50%;
+  border: 2px solid #1772f6;
+  background: linear-gradient(180deg, #ffffff 0%, #f2f7ff 100%);
+  color: #1772f6;
+  box-shadow: 0 4px 0 #0f5fd6, 0 8px 14px rgba(15, 95, 214, .20);
+  cursor: pointer;
+  --ico-a: #1772f6;
+  --ico-b: #0f5fd6;
+  --ico-hi: rgba(255, 255, 255, .7);
+  transition: transform var(--dur-quick, .18s) var(--ease-quick, cubic-bezier(.24,.82,.28,1)),
+              box-shadow var(--dur-quick, .18s) var(--ease-quick, cubic-bezier(.24,.82,.28,1)),
+              background-color var(--dur-quick, .18s) var(--ease-quick, cubic-bezier(.24,.82,.28,1)),
+              opacity var(--dur-quick, .18s) var(--ease-quick, cubic-bezier(.24,.82,.28,1));
 }
-.tmd-node-row {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  transform: translateX(calc(var(--dx, 0px) * var(--f, 1)));
+.tmd-arrow.is-prev { left: 6px; }
+.tmd-arrow.is-next { right: 6px; }
+.tmd-arrow .tmd-arrow-ico {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  color: var(--ico-a);
 }
-.tmd-node-row.is-chest { transform: none; }
-/* 当前焦点节点（含浮层卡片）整行抬到吉祥物/看山卡之上，避免浮层被压 */
-.tmd-node-row:has(.tmd-node[data-focus="true"]) { z-index: 40; }
-/* 第五轮：浮层改为桌面贴节点右侧（空间不足翻左）、窄屏贴节点下方，不再向上伸出，
-   故删除旧版为首节点预留的 188/168px 顶部留白（见 §15.13）。 */
-.tmd-node {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
+.tmd-arrow .tmd-arrow-ico .tmd-ico { width: 23px; height: 23px; }
+.tmd-arrow:hover:not(:disabled) {
+  background: linear-gradient(180deg, #ffffff 0%, #e6f0ff 100%);
+  transform: translateY(calc(-50% - 1px));
+  box-shadow: 0 5px 0 #0f5fd6, 0 10px 16px rgba(15, 95, 214, .24);
 }
+.tmd-arrow:active:not(:disabled) {
+  transform: translateY(calc(-50% + 3px));
+  box-shadow: 0 1px 0 #0f5fd6, 0 3px 8px rgba(15, 95, 214, .18);
+}
+.tmd-arrow:focus-visible { outline: 3px solid #1772f6; outline-offset: 2px; }
+.tmd-arrow:disabled {
+  opacity: .4;
+  cursor: not-allowed;
+  color: #9aa8bb;
+  background: linear-gradient(180deg, #f6f8fb 0%, #e9edf3 100%);
+  border-color: #c3cede;
+  box-shadow: 0 3px 0 #c9d2de;
+}
+.tmd-arrow:disabled .tmd-arrow-ico {
+  --ico-a: #9aa8bb;
+  --ico-b: rgba(0, 0, 0, .10);
+  --ico-hi: rgba(255, 255, 255, .6);
+}
+.tmd-arrow:disabled:active { transform: translateY(-50%); box-shadow: 0 3px 0 #c9d2de; }
 
+/* 家长态（有箭头）：横幅左右让出箭头区，标题与「路线手账」不被压；
+   右侧手账块改为流内居中胶囊、不做负边距出血，避免与右箭头相撞。
+   儿童态无箭头，:has 不命中，横幅保持原内边距与出血手账块。 */
+.tmd-switch:has(.tmd-arrow) .tmd-banner {
+  padding-left: 56px;
+  padding-right: 56px;
+}
 /* 3D 厚唇圆钮 */
 .tmd-stone {
   position: relative;
@@ -319,9 +254,9 @@
   place-items: center;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  --stone-top: #f4f7fb;
-  --stone-bottom: #e3e9f1;
-  --stone-lip: #c9d2de;
+  --stone-top: #fffdf8;
+  --stone-bottom: #eae4d7;
+  --stone-lip: #c8bfa7;
   background: linear-gradient(180deg, var(--stone-top) 0%, var(--stone-bottom) 100%);
   box-shadow:
     0 8px 0 var(--stone-lip),
@@ -361,11 +296,10 @@
 .tmd-stone[data-state="quest"]::before {
   content: "";
   position: absolute;
-  /* 光环外扩与描边随节点缩放系数 --f 一起缩小，避免手机端光环相对过大 */
-  inset: calc(-11px * var(--f, 1));
+  inset: -7px;
   z-index: -1;
   border-radius: 50%;
-  border: calc(4px * var(--f, 1)) solid rgba(212, 150, 38, .5);
+  border: 3px solid rgba(212, 150, 38, .5);
   pointer-events: none;
   animation: tmd-halo calc(2.2s * var(--motion-scale, 1)) ease-in-out infinite;
 }
@@ -373,11 +307,11 @@
   0%, 100% { transform: scale(1); opacity: .9; }
   50%      { transform: scale(1.07); opacity: .4; }
 }
-/* 状态：未解锁 = 锁灰 */
+/* 未收集的任务也可以随时点开。 */
 .tmd-stone[data-state="ready"] {
   --stone-top: #f4f7fb;
-  --stone-bottom: #e3e9f1;
-  --stone-lip: #c9d2de;
+  --stone-bottom: #eae4d7;
+  --stone-lip: #c8bfa7;
 }
 /* 状态：待发现悬赏 = 浅灰 + 虚线描边 */
 .tmd-stone[data-state="bounty"] {
@@ -400,8 +334,8 @@
     inset 0 -6px 0 rgba(0, 0, 0, .08);
 }
 .tmd-stone-art {
-  width: 64%;
-  height: 64%;
+  width: 86%;
+  height: 86%;
   border-radius: 50%;
   overflow: hidden;
   display: grid;
@@ -412,7 +346,6 @@
 }
 .tmd-stone-art > * { width: 100%; height: 100%; display: block; }
 .tmd-stone-art .stamp-art { width: 100%; height: 100%; border-radius: 50%; }
-.tmd-stone[data-state="ready"] .tmd-stone-art { filter: saturate(.55); opacity: .92; }
 .tmd-stone[data-state="bounty"] .tmd-stone-art { filter: grayscale(.4); }
 
 /* 角标：已点亮对勾 / 悬赏问号 */
@@ -447,48 +380,201 @@
   --ico-hi: rgba(255, 255, 255, .6);
 }
 
-/* 节点下方铭牌 */
-.tmd-node-caption {
+/* 路线的行高也是每段 SVG 的高度。无论数据有几站，曲线终点和下一枚印章共用同一个圆心。 */
+.tmd-path {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scroll-padding-block: 16px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  position: relative;
+  border-radius: 25px;
+  background:
+    radial-gradient(ellipse at 12% 42%, #ffe6a540, transparent 30%),
+    radial-gradient(ellipse at 93% 67%, #d8e9c454, transparent 34%),
+    radial-gradient(#bba57530 .9px, transparent 1.35px) 0 0 / 21px 21px,
+    #fff7e4;
+  box-shadow: inset 0 0 0 1px #ebdcb9, inset 0 0 24px #edc88435;
+}
+.tmd-path:focus-visible { outline: 3px solid #1772f6; outline-offset: -3px; }
+.tmd-nodes {
+  --row-min: clamp(120px, 13.2dvh, 146px);
+  --node: clamp(76px, 9.5dvh, 104px);
+  --axis: calc(50% - 13px);
+  position: relative;
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  list-style: none;
+  margin: 0;
+  padding: 8px 0 10px;
+}
+.tmd-node-row {
+  flex: 1 0 var(--row-min);
+  min-height: var(--row-min);
+  position: relative;
+}
+.tmd-road {
+  position: absolute;
+  top: var(--axis);
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  fill: none;
+  overflow: visible;
+}
+.tmd-road path { vector-effect: non-scaling-stroke; stroke-linecap: round; }
+.tmd-road-bed { stroke: #f8e4b8; stroke-width: 18px; }
+.tmd-road-dash { stroke: #ad783d; stroke-width: 4.5px; stroke-dasharray: 9 11; }
+.tmd-road.is-lit .tmd-road-bed { stroke: #d5e9f7; }
+.tmd-road.is-lit .tmd-road-dash { stroke: #2871b5; }
+.tmd-landmark {
+  position: absolute;
+  top: var(--axis);
+  left: calc(100% - var(--stop));
+  transform: translate(-50%, -50%) rotate(-3deg);
+  width: min(31%, 210px);
+  height: 73%;
+  pointer-events: none;
+}
+.tmd-node-row:nth-child(even) .tmd-landmark { transform: translate(-50%, -50%) rotate(2deg); }
+.tmd-node {
+  position: absolute;
+  z-index: 1;
+  top: var(--axis);
+  left: var(--stop);
+  transform: translate(-50%, -50%);
+  width: clamp(96px, 26%, 142px);
+  height: var(--node);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  max-width: 212px;
-  min-height: 44px;
-  padding: 6px 10px;
-  border: 2px solid transparent;
-  border-radius: 14px;
-  background: transparent;
-  text-align: center;
-  cursor: pointer;
-  transition: background-color var(--dur-quick, .24s) var(--ease-quick, cubic-bezier(.24,.82,.28,1)),
-              border-color var(--dur-quick, .24s) var(--ease-quick, cubic-bezier(.24,.82,.28,1)),
-              box-shadow var(--dur-quick, .24s) var(--ease-quick, cubic-bezier(.24,.82,.28,1));
 }
-.tmd-node-caption:hover { background: rgba(255, 255, 255, .85); }
-.tmd-node-caption:focus-visible { outline: 3px solid var(--zhihu-blue, #1772f6); outline-offset: 2px; }
-.tmd-node[data-focus="true"] .tmd-node-caption {
-  background: #fff;
-  border-color: #cfe0f5;
-  box-shadow: 0 3px 0 #e0eaf6;
+.tmd-node[data-focus="true"] { z-index: 2; }
+.tmd-stone { flex: none; }
+.tmd-stop-number {
+  position: absolute;
+  z-index: 2;
+  top: -2px;
+  left: -6px;
+  display: grid;
+  place-items: center;
+  min-width: 25px;
+  height: 25px;
+  padding: 0 3px;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: #305477;
+  box-shadow: 0 2px 3px #45331826;
+  color: white;
+  font: 800 14px/1 var(--body);
 }
-.tmd-node-q {
-  display: inline-flex;
+.tmd-node[data-focus="true"] .tmd-stop-number { background: #ffce54; color: #67400f; }
+.tmd-node[data-state="done"] .tmd-stop-number { background: var(--zhihu-blue-deep); }
+.tmd-node-caption {
+  z-index: 2;
+  flex: none;
+  display: flex;
   align-items: center;
-  gap: 5px;
+  justify-content: center;
   max-width: 100%;
+  min-height: 28px;
+  margin-top: 4px;
+  padding: 3px 11px;
+  color: #243e5a;
+  background: #fffef9;
+  border: 1.5px solid #d9c8a5;
+  border-radius: 10px 13px 9px 13px;
+  box-shadow: 0 2px 0 #ddcda8;
+  font: 400 clamp(15px, 2.8cqw, 18px)/1.22 var(--hand);
+  white-space: nowrap;
+  cursor: pointer;
 }
-.tmd-node-q strong {
-  min-width: 0;
-  font-size: .82rem;
-  font-weight: 800;
-  line-height: 1.3;
-  color: var(--ink, #1e2a38);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+.tmd-node-caption strong { overflow: hidden; text-overflow: ellipsis; font-weight: inherit; }
+.tmd-node[data-focus="true"] .tmd-node-caption { background: #ffdf83; border-color: #da9c35; }
+.tmd-node[data-state="done"] .tmd-node-caption { background: #e4f2ff; border-color: #8ebbea; }
+.tmd-node-caption:hover { color: #0f5fd6; }
+.tmd-node-caption:focus-visible, .tmd-chest:focus-visible { outline: 3px solid #1772f6; outline-offset: 3px; }
+.tmd-bounty-note { font-size: 12px; margin-left: 4px; color: #955817; }
+
+/* 行动卡只出现在本行地标的空位，留出下方弯道。 */
+.tmd-popover {
+  position: absolute;
+  top: calc(50% + 10px);
+  transform: translateY(-50%);
+  width: var(--pop-w, min(47cqw, 282px));
+  padding: 9px 12px 13px;
+  background: var(--unit-bg);
+  color: #fff;
+  border-radius: 16px;
+  box-shadow: 0 4px 0 var(--unit-lip), 0 8px 15px #2f58772b;
+  animation: tmd-pop-in .2s ease-out;
+}
+@keyframes tmd-pop-in { from { opacity: 0; } to { opacity: 1; } }
+.tmd-popover[data-side="right"] { left: calc(100% + 12px); }
+.tmd-popover[data-side="left"] { right: calc(100% + 12px); }
+.tmd-popover-arrow {
+  position: absolute;
+  top: calc(50% - 17px);
+  width: 15px;
+  height: 15px;
+  background: inherit;
+  border-radius: 3px;
+  transform: rotate(45deg);
+}
+.tmd-popover[data-side="right"] .tmd-popover-arrow { left: -7px; }
+.tmd-popover[data-side="left"] .tmd-popover-arrow { right: -7px; }
+.tmd-popover-title, .tmd-popover-sub {
+  margin: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   overflow: hidden;
 }
+.tmd-popover-title { color: #fff; font: 400 18px/1.2 var(--hand); }
+.tmd-popover-sub { font-size: 13px; line-height: 1.45; margin: 2px 0 7px; color: #f1f7ff; }
+.tmd-popover-actions { display: grid; grid-template-columns: 4fr 5fr; gap: 8px; }
+.tmd-popover-actions .tmd-btn { min-width: 0; padding: 0 4px; min-height: 44px; font-size: 14px; border-radius: 11px; }
+
+/* 最后一站。未点亮时显示解锁条件，已点亮时即时预览自己的手账。 */
+.tmd-chest {
+  position: absolute;
+  top: var(--axis);
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  height: var(--node);
+  background: none;
+  padding: 0;
+  border: 0;
+  border-radius: 20px;
+  cursor: pointer;
+}
+.tmd-finish {
+  flex: none;
+  height: 105%;
+  width: calc(var(--node) * 1.75);
+  filter: drop-shadow(0 4px 2px #bc94412e);
+  transition: transform .18s ease;
+}
+.tmd-chest[data-done="true"] .tmd-finish { filter: drop-shadow(0 0 10px #ffc540); }
+.tmd-chest:hover .tmd-finish { transform: rotate(5deg) scale(1.04); }
+.tmd-chest-label {
+  white-space: nowrap;
+  font: 400 16px/1.3 var(--hand);
+  color: #79501e;
+  padding: 3px 12px;
+  border-radius: 12px;
+  background: #ffebaf;
+}
+.tmd-chest[data-has="true"] .tmd-chest-label { color: white; background: var(--unit-bg); }
+
 .tmd-zh-tag {
   flex: none;
   display: inline-grid;
@@ -503,136 +589,6 @@
   font-weight: 900;
   line-height: 1;
   box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .18);
-}
-.tmd-node-meta {
-  max-width: 100%;
-  font-size: .68rem;
-  line-height: 1.4;
-  color: var(--muted, #5b6b80);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.tmd-node-meta > span {
-  display: inline-block;
-  margin: 1px 2px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--zhihu-blue-wash, #eaf2ff);
-  color: var(--zhihu-blue-deep, #0f5fd6);
-  font-weight: 700;
-}
-/* 铭牌 meta 三枚小胶囊：看山记忆（暖金）/ 作者（中性灰）/ 目标（知乎蓝） */
-.tmd-node-meta .tmd-meta-rec {
-  background: #fdf1cf;
-  color: #8a5a08;
-}
-.tmd-node-meta .tmd-meta-author {
-  background: #eef2f7;
-  color: var(--muted, #5b6b80);
-}
-.tmd-node-meta .tmd-meta-target {
-  background: var(--zhihu-blue-wash, #eaf2ff);
-  color: var(--zhihu-blue-deep, #0f5fd6);
-}
-/* bounty（待发现）节点的问号标签与说明 */
-.tmd-zh-tag.is-bounty {
-  background: var(--yellow, #fcd868);
-  color: #663f06;
-  box-shadow: inset 0 -2px 0 rgba(212, 150, 38, .55);
-}
-.tmd-node-meta.is-bounty {
-  color: #9a7b2e;
-  -webkit-line-clamp: 2;
-}
-
-/* 节点下三颗星 */
-.tmd-stars {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  margin-top: 1px;
-}
-.tmd-stars i {
-  position: relative;
-  display: block;
-  width: 18px;
-  height: 18px;
-}
-.tmd-stars i::before {
-  content: "★";
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  font-size: 17px;
-  line-height: 1;
-  color: #d3dbe6;
-  text-shadow: 0 1px 0 #b9c4d2;
-}
-.tmd-stars[data-filled="3"] i::before,
-.tmd-stars[data-filled="2"] i:nth-child(-n+2)::before,
-.tmd-stars[data-filled="1"] i:first-child::before {
-  color: #ffc800;
-  text-shadow: 0 2px 0 #d49626;
-}
-
-/* ── 7. 当前节点上方的浮层卡片（白按钮 + 金按钮 + 小三角） ─────────────────── */
-.tmd-popover {
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% + 16px);
-  transform: translateX(-50%);
-  width: min(300px, 78vw);
-  z-index: 30;
-  padding: 14px 16px 15px;
-  border-radius: 18px;
-  background: var(--unit-bg, var(--zhihu-blue-deep, #0f5fd6));
-  color: #fff;
-  box-shadow:
-    0 6px 0 var(--unit-lip, var(--zhihu-blue-press, #0b4bb0)),
-    0 18px 34px rgba(15, 95, 214, .28);
-  animation: tmd-pop-bob calc(2.4s * var(--motion-scale, 1)) ease-in-out infinite;
-}
-@keyframes tmd-pop-bob {
-  0%, 100% { transform: translateX(-50%) translateY(0); }
-  50%      { transform: translateX(-50%) translateY(-5px); }
-}
-.tmd-popover-title {
-  margin: 0;
-  font-size: 1.02rem;
-  font-weight: 900;
-  line-height: 1.3;
-  color: #fff;
-}
-.tmd-popover-sub {
-  margin: 4px 0 12px;
-  font-size: .76rem;
-  line-height: 1.45;
-  color: rgba(255, 255, 255, .88);
-}
-.tmd-popover-actions {
-  display: flex;
-  gap: 9px;
-}
-.tmd-popover-actions .tmd-btn {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 44px;
-  padding: 0 10px;
-  font-size: .82rem;
-}
-.tmd-popover-arrow {
-  position: absolute;
-  left: 50%;
-  bottom: -8px;
-  width: 15px;
-  height: 15px;
-  transform: translateX(-50%) rotate(45deg);
-  border-radius: 3px;
-  background: var(--unit-bg, var(--zhihu-blue-deep, #0f5fd6));
-  filter: drop-shadow(0 3px 0 var(--unit-lip, var(--zhihu-blue-press, #0b4bb0)));
 }
 
 /* ── 8. 通用 3D 按钮（白 / 金 / 蓝 / 通栏） ───────────────────────────────── */
@@ -697,99 +653,6 @@
 .tmd-btn:disabled { opacity: .5; cursor: default; transform: none; filter: none; }
 .tmd-btn:focus-visible { outline: 3px solid var(--zhihu-blue, #1772f6); outline-offset: 2px; }
 
-/* ── 9. 单元终点宝箱 ──────────────────────────────────────────────────────── */
-.tmd-chest {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  min-width: 44px;
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-.tmd-chest-face {
-  position: relative;
-  width: 78px;
-  height: 70px;
-  border-radius: 20px;
-  display: grid;
-  place-items: center;
-  background: linear-gradient(180deg, #f1f4f8 0%, #e2e8f0 100%);
-  color: #93a1b3;
-  box-shadow:
-    0 7px 0 #c6cfdb,
-    0 12px 20px rgba(40, 60, 90, .14);
-  transition: transform var(--dur-quick, .24s) var(--ease-quick, cubic-bezier(.24,.82,.28,1)),
-              box-shadow var(--dur-quick, .24s) var(--ease-quick, cubic-bezier(.24,.82,.28,1));
-}
-.tmd-chest-face .tmd-ico {
-  width: 42px;
-  height: 42px;
-  --ico-a: #93a1b3;
-  --ico-b: #c6cfdb;
-  --ico-hi: rgba(255, 255, 255, .6);
-}
-.tmd-chest:hover .tmd-chest-face {
-  transform: translateY(-2px);
-  box-shadow:
-    0 9px 0 #c6cfdb,
-    0 15px 22px rgba(40, 60, 90, .18);
-}
-.tmd-chest:active .tmd-chest-face {
-  transform: translateY(4px);
-  box-shadow: 0 3px 0 #c6cfdb;
-}
-.tmd-chest:focus-visible { outline: 3px solid var(--zhihu-blue, #1772f6); outline-offset: 3px; border-radius: 22px; }
-.tmd-chest[data-has="true"] .tmd-chest-face {
-  background: linear-gradient(180deg, #ffe9a8 0%, #fcd868 100%);
-  color: #663f06;
-  box-shadow:
-    0 7px 0 #d49626,
-    0 12px 20px rgba(150, 100, 0, .18);
-}
-.tmd-chest[data-has="true"] .tmd-chest-face .tmd-ico {
-  --ico-a: #8a5a08;
-  --ico-b: #d49626;
-  --ico-hi: rgba(255, 255, 255, .7);
-}
-.tmd-chest[data-done="true"] .tmd-chest-face {
-  background: linear-gradient(180deg, #ffe27a 0%, #f7c531 100%);
-  box-shadow:
-    0 7px 0 #c98a12,
-    0 0 0 6px rgba(252, 216, 104, .28),
-    0 14px 24px rgba(150, 100, 0, .22);
-  animation: tmd-chest-wiggle calc(2.8s * var(--motion-scale, 1)) ease-in-out infinite;
-}
-@keyframes tmd-chest-wiggle {
-  0%, 82%, 100% { transform: rotate(0deg); }
-  86% { transform: rotate(-6deg) scale(1.05); }
-  90% { transform: rotate(6deg) scale(1.05); }
-  94% { transform: rotate(-3deg); }
-  97% { transform: rotate(2deg); }
-}
-.tmd-chest-label {
-  display: inline-flex;
-  align-items: center;
-  min-height: 26px;
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: #fff;
-  border: 1.5px solid #d8e2ef;
-  box-shadow: 0 2px 0 #e6edf6;
-  font-size: .72rem;
-  font-weight: 800;
-  color: var(--muted, #5b6b80);
-  white-space: nowrap;
-}
-.tmd-chest[data-done="true"] .tmd-chest-label {
-  background: #fff3c4;
-  border-color: #e6b93f;
-  color: #7a5206;
-}
-
 /* ── 10. 看山记忆/推荐卡（第一单元） ─────────────────────────────────────── */
 /* 流式横向陪伴卡：吉祥物在左、气泡在右，展开详情时向下推开节点，绝不与浮层重叠 */
 .tmd-guide {
@@ -848,17 +711,6 @@
   font-weight: 900;
   color: var(--zhihu-blue-deep, #0f5fd6);
 }
-.tmd-persona-pill {
-  flex: none;
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: var(--zhihu-blue-wash, #eaf2ff);
-  border: 1px solid #c9dcf3;
-  color: #3f6396;
-  font-size: .64rem;
-  font-weight: 800;
-  white-space: nowrap;
-}
 .tmd-guide-bubble p {
   margin: 7px 0 9px;
   font-size: .75rem;
@@ -870,52 +722,6 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.tmd-guide-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 44px;
-  padding: 0 14px;
-  border-radius: 999px;
-  border: 1.5px solid #b6cce6;
-  background: #edf4fd;
-  color: var(--zhihu-blue-deep, #0f5fd6);
-  font: 800 .74rem/1 var(--body);
-  cursor: pointer;
-  transition: background-color var(--dur-quick, .24s) var(--ease-quick, cubic-bezier(.24,.82,.28,1));
-}
-.tmd-guide-toggle:hover { background: #e0edfc; }
-.tmd-guide-toggle:focus-visible { outline: 3px solid var(--zhihu-blue, #1772f6); outline-offset: 2px; }
-.tmd-guide-toggle .tmd-ico {
-  width: 15px;
-  height: 15px;
-  --ico-a: var(--zhihu-blue-deep, #0f5fd6);
-  --ico-b: rgba(11, 75, 176, .2);
-  --ico-hi: rgba(255, 255, 255, .6);
-  transition: transform var(--dur-base, .42s) var(--ease-quick, cubic-bezier(.24,.82,.28,1));
-}
-.tmd-guide[data-open="true"] .tmd-guide-toggle .tmd-ico { transform: rotate(180deg); }
-
-.tmd-guide-details {
-  margin-top: 10px;
-  padding: 14px;
-  border-radius: 18px;
-  background: #fff;
-  border: 2px solid #a9c2e2;
-  box-shadow: 0 5px 0 #d3e0ef, 0 18px 38px rgba(42, 70, 110, .18);
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
-}
-.tmd-guide-details-enter-active,
-.tmd-guide-details-leave-active {
-  transition:
-    opacity var(--dur-base, .42s) var(--ease-quick, cubic-bezier(.24,.82,.28,1)),
-    transform var(--dur-base, .42s) var(--ease-quick, cubic-bezier(.24,.82,.28,1));
-  transform-origin: top center;
-}
-.tmd-guide-details-enter-from,
-.tmd-guide-details-leave-to { opacity: 0; transform: translateY(-8px) scale(.97); }
 
 .tmd-meter {
   display: flex;
@@ -1055,12 +861,6 @@
   color: var(--muted, #5b6b80);
 }
 
-/* ── 11. 路径旁看山形象（3D 组件 Mascot3DRunner，样式在 mascot3d-runner.css） ──
-   这里只保留占位尺寸；旧的路径旁吉祥物 DOM 已下线，相关规则一并清掉。 */
-@media (max-width: 1099px) {
-  .tmd-guide-img { width: 74px; height: 74px; }
-}
-
 /* ── 12. 桌面侧栏卡片 ──────────────────────────────────────────────────────── */
 .tmd-card {
   display: flex;
@@ -1077,18 +877,63 @@
   background: linear-gradient(180deg, #fffdf6 0%, #fff7e0 100%);
   box-shadow: 0 4px 0 #efdcae, 0 12px 26px rgba(150, 110, 20, .1);
 }
-.tmd-card-head {
+.tmd-drawer-heading { margin: 0; flex: none; }
+.tmd-drawer-toggle {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 10px;
+  width: 100%;
+  min-height: 62px;
+  padding: 14px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: 400 21px/1.2 var(--hand);
+  color: #233f5c;
+  cursor: pointer;
 }
-.tmd-card-head h2 {
-  margin: 0;
-  font-size: 1.12rem;
-  font-weight: 900;
-  letter-spacing: -.01em;
-  color: var(--ink, #1e2a38);
+.tmd-drawer-toggle small {
+  display: block;
+  margin-top: 4px;
+  font: 500 13px/1.35 var(--body);
+  color: #526b83;
+}
+.tmd-drawer-toggle::after {
+  content: "";
+  width: 9px;
+  height: 9px;
+  flex: none;
+  margin: 0 5px 4px auto;
+  border: solid #4f7197;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.tmd-drawer-toggle[aria-expanded="true"]::after { transform: rotate(225deg); margin-block: 4px 0; }
+.tmd-drawer-toggle:hover { background: #f3f8ff; }
+.tmd-drawer-toggle:focus-visible { outline: 3px solid #1772f6; outline-offset: -5px; border-radius: 18px; }
+.tmd-progress-panel, .tmd-bury {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 2px 14px 16px;
+}
+.tmd-progress-panel > *, .tmd-bury > * { flex: none; }
+.tmd-progress-actions { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.tmd-progress-actions .tmd-btn { min-height: 44px; padding: 0 9px; font-size: 14px; }
+.tmd-persona { color: #4c6883; font-size: 14px; }
+.tmd-side .tmd-card-sub, .tmd-side .tmd-kpi span { font-size: 13px; }
+@media (min-width: 861px) {
+  .tmd-side > .tmd-card {
+    gap: 0;
+    padding: 0;
+    min-height: 70px;
+    overflow: hidden;
+  }
+  .tmd-side > .tmd-card:has(.tmd-drawer-toggle[aria-expanded="false"]) { flex: none; }
 }
 .tmd-card-title {
   margin: 0;
@@ -1161,21 +1006,6 @@
   text-align: center;
   color: var(--muted, #5b6b80);
 }
-.tmd-progress {
-  height: 12px;
-  border-radius: 999px;
-  background: #e7eef8;
-  overflow: hidden;
-  box-shadow: inset 0 1px 2px rgba(30, 50, 80, .08);
-}
-.tmd-progress i {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, var(--zhihu-blue-deep, #0f5fd6), var(--zhihu-blue, #1772f6) 55%, #5aa0f9);
-  transition: width var(--dur-slow, .6s) var(--ease-quick, cubic-bezier(.24,.82,.28,1));
-}
-
 /* 正在寻找任务卡 */
 .tmd-live-dot {
   flex: none;
@@ -1325,13 +1155,9 @@
     border: 2px solid #d3e0f0;
     box-shadow: 0 4px 0 #e0e9f5;
   }
-  .tmd-mobile-title { min-width: 0; }
-  .tmd-mobile-title strong {
-    font-size: 1.05rem;
-    font-weight: 900;
-    letter-spacing: -.01em;
-    color: var(--zhihu-blue-deep, #0f5fd6);
-  }
+  .tmd-side.is-mobile-open, .tmd-side.is-mobile-open > .tmd-card { display: contents; }
+  .tmd-drawer-heading { display: none; }
+  .tmd-mobile-bar .tmd-mini-btn[aria-expanded="true"] { background: #eaf3ff; color: #1254a3; border-color: #98bdea; }
   .tmd-mobile-actions { display: flex; align-items: center; gap: 8px; flex: none; }
   .tmd-mini-btn {
     display: inline-flex;
@@ -1363,11 +1189,7 @@
   .tmd-mini-btn.is-gold:active { box-shadow: 0 1px 0 #d49626; }
   .tmd-mini-btn:disabled { opacity: .5; cursor: default; }
 
-  .tmd-bury {
-    display: flex;
-    flex-direction: column;
-    gap: 11px;
-    margin-bottom: 12px;
+  .tmd-progress-panel, .tmd-bury {
     padding: 16px;
     border-radius: 20px;
     background: var(--paper-card, #fffdf8);
@@ -1375,66 +1197,13 @@
     box-shadow: 0 4px 0 #e2eaf5;
   }
 
-  /* 手机端：节点直径与 --dx 偏移统一按 --f:.55 缩放 */
-  .tmd-nodes {
-    --f: .55;
-    --node: calc(82px * var(--f));
-    --gap: 54px;
-  }
-  .tmd-stone {
-    box-shadow:
-      0 6px 0 var(--stone-lip),
-      0 10px 16px rgba(40, 60, 90, .14);
-  }
-  .tmd-stone:hover {
-    box-shadow:
-      0 8px 0 var(--stone-lip),
-      0 12px 18px rgba(40, 60, 90, .18);
-  }
-  .tmd-stone:active {
-    box-shadow:
-      0 2px 0 var(--stone-lip),
-      0 6px 10px rgba(40, 60, 90, .14);
-  }
-  .tmd-stars i { width: 15px; height: 15px; }
-  .tmd-stars i::before { font-size: 14px; }
-  .tmd-chest-face { width: 68px; height: 62px; }
-  .tmd-chest-face .tmd-ico { width: 36px; height: 36px; }
-  .tmd-popover { width: min(272px, 76vw); padding: 12px 14px 13px; }
-  .tmd-popover-title { font-size: .95rem; }
-  .tmd-popover-actions .tmd-btn { font-size: .78rem; }
-  .tmd-banner { padding: 14px 15px; border-radius: 19px; }
-  .tmd-banner-title { font-size: 1.12rem; }
-  .tmd-banner-sub { font-size: .72rem; }
-  .tmd-banner-kicker { font-size: .66rem; }
-  .tmd-banner-btn { padding: 0 13px; margin: -14px -15px -14px 0; }
-  .tmd-stat { gap: 5px; }
-  .tmd-stat-ico { width: 23px; height: 23px; }
-  .tmd-stat-ico .tmd-ico { width: 22px; height: 22px; }
-  .tmd-stat b { font-size: .9rem; }
 }
 
-/* 窄屏手机（≤560）：横幅按钮收成纯图标方块，进一步压缩横向占用 */
-@media (max-width: 560px) {
-  .tmd-banner-btn { min-width: 48px; padding: 0 12px; }
-  .tmd-banner-btn span { display: none; }
-  .tmd-node-caption { max-width: 172px; padding: 5px 8px; }
-  .tmd-node-q strong { font-size: .78rem; }
-  .tmd-guide-img { width: 66px; height: 66px; }
-  .tmd-chest-label { font-size: .68rem; padding: 4px 10px; }
-}
-
-/* 超窄屏（≤400，覆盖 360×640）：战绩条再收紧，保证不横向溢出 */
 @media (max-width: 400px) {
   .home .page[data-page="map"] .page-body.tmd-shell { padding-left: 10px; padding-right: 10px; }
-  .tmd-stats { gap: 2px; }
-  .tmd-stat { gap: 4px; }
-  .tmd-stat-ico { width: 20px; height: 20px; }
-  .tmd-stat-ico .tmd-ico { width: 20px; height: 20px; }
-  .tmd-stat b { font-size: .84rem; }
+
   .tmd-mobile-bar { padding: 9px 10px; gap: 8px; }
-  .tmd-mobile-title strong { font-size: .98rem; }
-  .tmd-mini-btn { padding: 0 11px; font-size: .76rem; }
+  .tmd-mini-btn { padding: 0 9px; font-size: 13px; }
   .tmd-form { flex-direction: column; }
   .tmd-form .tmd-btn { width: 100%; }
 }
@@ -1443,7 +1212,6 @@
 @media (prefers-reduced-motion: reduce) {
   .home .page[data-page="map"] .tmd-stone::before,
   .home .page[data-page="map"] .tmd-popover,
-  .home .page[data-page="map"] .tmd-chest[data-done="true"] .tmd-chest-face,
   .home .page[data-page="map"] .tmd-live-dot {
     animation: none !important;
   }
@@ -1456,298 +1224,6 @@
   }
 }
 
-/* ═══════════════════════════════════════════════════════════════════════════
-   §15 第二轮 + 第三轮（2026-12-15）
-   左右切单元箭头 / 一屏压满零纵向滚动 / 看山短气泡每单元常驻 / 推荐内容迁入侧栏
-   本节置于文件末尾，同特异性后写覆盖前文；只依赖新 DOM 类与既有 token。
-   ═══════════════════════════════════════════════════════════════════════════ */
-
-/* ── 15.1 页面级：藏宝图页不纵向滚动（极矮视口在 15.9 兜底恢复） ─────────── */
-.home .page[data-page="map"] { overflow-y: hidden; }
-
-/* ── 15.2 一屏高度链：unit / path / nodes 全链 flex + min-height:0 ────────── */
-.tmd-unit {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: clamp(6px, 1.1vh, 12px);
-  overflow: visible;
-}
-.tmd-path {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  padding: 4px 4px 0;
-  gap: clamp(4px, 1vh, 10px);
-  overflow: visible;
-}
-.tmd-nodes {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
-  gap: clamp(2px, .7vh, 8px);
-  --f: 1;
-  --node: clamp(48px, 7.2vh, 66px);
-  padding-top: 0;
-}
-.tmd-node { gap: 3px; }
-
-/* ── 15.3 单元切换箭头（第四轮返工）：左右各一、垂直居中贴横幅外缘。
-      默认（≤1119，含手机）半叠横幅左右内缘并给横幅让出内边距；≥1120 浮到横幅外侧。
-      prev 图标已由 DuoIcon 提供 chevron-left（朝向正确），禁止再 scaleX 翻转。 ─── */
-.tmd-switch {
-  position: relative;
-  flex: 0 0 auto;
-  display: block;
-}
-.tmd-switch .tmd-banner { min-width: 0; }
-.tmd-switch .tmd-banner-copy { min-width: 0; }
-
-.tmd-arrow {
-  -webkit-appearance: none;
-  appearance: none;
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 9;
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border-radius: 50%;
-  border: 2px solid #1772f6;
-  background: linear-gradient(180deg, #ffffff 0%, #f2f7ff 100%);
-  color: #1772f6;
-  box-shadow: 0 4px 0 #0f5fd6, 0 8px 14px rgba(15, 95, 214, .20);
-  cursor: pointer;
-  --ico-a: #1772f6;
-  --ico-b: #0f5fd6;
-  --ico-hi: rgba(255, 255, 255, .7);
-  transition: transform var(--dur-quick, .18s) var(--ease-quick, cubic-bezier(.24,.82,.28,1)),
-              box-shadow var(--dur-quick, .18s) var(--ease-quick, cubic-bezier(.24,.82,.28,1)),
-              background-color var(--dur-quick, .18s) var(--ease-quick, cubic-bezier(.24,.82,.28,1)),
-              opacity var(--dur-quick, .18s) var(--ease-quick, cubic-bezier(.24,.82,.28,1));
-}
-.tmd-arrow.is-prev { left: 6px; }
-.tmd-arrow.is-next { right: 6px; }
-.tmd-arrow .tmd-arrow-ico {
-  display: grid;
-  place-items: center;
-  width: 100%;
-  height: 100%;
-  color: var(--ico-a);
-}
-.tmd-arrow .tmd-arrow-ico .tmd-ico { width: 23px; height: 23px; }
-.tmd-arrow:hover:not(:disabled) {
-  background: linear-gradient(180deg, #ffffff 0%, #e6f0ff 100%);
-  transform: translateY(calc(-50% - 1px));
-  box-shadow: 0 5px 0 #0f5fd6, 0 10px 16px rgba(15, 95, 214, .24);
-}
-.tmd-arrow:active:not(:disabled) {
-  transform: translateY(calc(-50% + 3px));
-  box-shadow: 0 1px 0 #0f5fd6, 0 3px 8px rgba(15, 95, 214, .18);
-}
-.tmd-arrow:focus-visible { outline: 3px solid #1772f6; outline-offset: 2px; }
-.tmd-arrow:disabled {
-  opacity: .4;
-  cursor: not-allowed;
-  color: #9aa8bb;
-  background: linear-gradient(180deg, #f6f8fb 0%, #e9edf3 100%);
-  border-color: #c3cede;
-  box-shadow: 0 3px 0 #c9d2de;
-}
-.tmd-arrow:disabled .tmd-arrow-ico {
-  --ico-a: #9aa8bb;
-  --ico-b: rgba(0, 0, 0, .10);
-  --ico-hi: rgba(255, 255, 255, .6);
-}
-.tmd-arrow:disabled:active { transform: translateY(-50%); box-shadow: 0 3px 0 #c9d2de; }
-
-/* 家长态（有箭头）：横幅左右让出箭头区，标题与「路线手账」不被压；
-   右侧手账块改为流内居中胶囊、不做负边距出血，避免与右箭头相撞。
-   儿童态无箭头，:has 不命中，横幅保持原内边距与出血手账块。 */
-.tmd-switch:has(.tmd-arrow) .tmd-banner {
-  padding-left: 56px;
-  padding-right: 56px;
-}
-.tmd-switch:has(.tmd-arrow) .tmd-banner-btn {
-  align-self: center;
-  margin: 0;
-}
-
-/* 宽屏（≥1120，覆盖验收 1280/1440；861–1119 侧栏占宽、外侧无 gutter，走上面的半叠）：
-   箭头浮到横幅左右外侧、垂直居中；横幅恢复常规内边距与右侧出血手账块。 */
-@media (min-width: 1120px) {
-  .tmd-switch .tmd-arrow { width: 52px; height: 52px; }
-  .tmd-switch .tmd-arrow .tmd-arrow-ico .tmd-ico { width: 26px; height: 26px; }
-  .tmd-switch .tmd-arrow.is-prev { left: calc(-1 * (52px + 14px)); right: auto; }
-  .tmd-switch .tmd-arrow.is-next { right: calc(-1 * (52px + 14px)); left: auto; }
-  .tmd-switch:has(.tmd-arrow) .tmd-banner { padding-left: 18px; padding-right: 18px; }
-  .tmd-switch:has(.tmd-arrow) .tmd-banner-btn {
-    align-self: stretch;
-    margin: -12px -18px -12px 0;
-  }
-}
-
-/* ── 15.4 看山短气泡：每单元常驻、单行到两行，紧凑不占高 ──────────────────── */
-.tmd-guide { flex: 0 0 auto; margin-bottom: 0; }
-.tmd-guide-row { gap: 8px; align-items: center; }
-.tmd-guide-img { width: 46px; height: 46px; }
-.tmd-guide-bubble {
-  padding: 7px 11px 8px;
-  border-radius: 14px;
-  box-shadow: 0 3px 0 #d9e6f6, 0 8px 18px rgba(45, 75, 116, .10);
-}
-.tmd-guide-bubble::before {
-  width: 11px;
-  height: 11px;
-  left: -6px;
-  margin-top: -5.5px;
-  border-width: 1.5px;
-}
-.tmd-guide-kicker { gap: 6px; }
-.tmd-guide-kicker b { font-size: .7rem; }
-.tmd-persona-pill { padding: 2px 7px; font-size: .6rem; }
-.tmd-guide-bubble p {
-  margin: 3px 0 0;
-  font-size: .72rem;
-  line-height: 1.35;
-  -webkit-line-clamp: 2;
-}
-
-/* ── 15.5 横幅 / 铭牌 / 星星 / 宝箱 / 浮层：按视口高度收缩 ────────────────── */
-.tmd-banner { padding: 12px 16px; border-radius: 19px; }
-.tmd-banner-title { font-size: clamp(1.06rem, 2.1vw, 1.32rem); }
-.tmd-banner-btn { min-height: 44px; }
-
-.tmd-node-caption {
-  max-width: 196px;
-  min-height: 0;
-  padding: 2px 8px;
-  border-radius: 11px;
-  gap: 1px;
-}
-.tmd-node-q { gap: 4px; }
-.tmd-node-q strong { font-size: .78rem; line-height: 1.25; -webkit-line-clamp: 1; }
-.tmd-zh-tag { width: 16px; height: 16px; font-size: .66rem; border-radius: 4px; }
-/* 铭牌 meta：覆盖基类的 -webkit-box(vertical)，改为单行 flex 横排，超出裁切不换行 */
-.tmd-node-meta {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: nowrap;
-  align-items: center;
-  max-width: 100%;
-  overflow: hidden;
-  white-space: nowrap;
-  font-size: .64rem;
-  line-height: 1.3;
-}
-.tmd-node-meta > span { flex: none; margin: 1px 2px; padding: 0 6px; white-space: nowrap; }
-.tmd-stars { gap: 2px; margin-top: 0; }
-.tmd-stars i { width: 14px; height: 14px; }
-.tmd-stars i::before { font-size: 13px; }
-
-.tmd-chest { gap: 4px; }
-.tmd-chest-face {
-  width: 52px;
-  height: 48px;
-  border-radius: 15px;
-  box-shadow: 0 5px 0 #c6cfdb, 0 9px 16px rgba(40, 60, 90, .14);
-}
-.tmd-chest-face .tmd-ico { width: 27px; height: 27px; }
-.tmd-chest-label { min-height: 0; padding: 3px 10px; font-size: .66rem; line-height: 1.25; }
-
-/* 当前节点浮层：仍绝对定位在节点正上方（覆盖上一行），压缩高度但不撑布局 */
-.tmd-popover {
-  width: min(286px, 82vw);
-  padding: 11px 14px 12px;
-  border-radius: 16px;
-  bottom: calc(100% + 12px);
-}
-.tmd-popover-title {
-  font-size: .92rem;
-  line-height: 1.28;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.tmd-popover-sub { margin: 3px 0 9px; font-size: .72rem; line-height: 1.4; }
-.tmd-popover-actions { gap: 8px; }
-.tmd-popover-actions .tmd-btn { min-height: 44px; padding: 0 8px; font-size: .78rem; }
-.tmd-popover-arrow { width: 13px; height: 13px; bottom: -7px; }
-
-/* 桌面（≥861）：略放大铭牌/宝箱/看山图，仍受高度媒体查询约束 */
-@media (min-width: 861px) {
-  .tmd-guide-img { width: 54px; height: 54px; }
-  .tmd-guide-bubble p { font-size: .74rem; }
-  .tmd-node-caption { max-width: 224px; padding: 3px 10px; }
-  .tmd-node-q strong { font-size: .84rem; }
-  .tmd-node-meta { font-size: .68rem; }
-  .tmd-stars i { width: 16px; height: 16px; }
-  .tmd-stars i::before { font-size: 15px; }
-  .tmd-chest-face { width: 64px; height: 58px; border-radius: 17px; }
-  .tmd-chest-face .tmd-ico { width: 33px; height: 33px; }
-  .tmd-chest-label { font-size: .72rem; padding: 4px 12px; }
-}
-
-/* 手机（≤860）：箭头占网格自身列，节点按视口高度收缩，S 曲线偏移同步缩放 */
-@media (max-width: 860px) {
-  .tmd-switch { column-gap: 8px; }
-  .tmd-arrow { width: 44px; height: 44px; }
-  .tmd-arrow .tmd-arrow-ico .tmd-ico { width: 22px; height: 22px; }
-  .tmd-nodes { --f: .6; --node: clamp(44px, 7.7vh, 52px); }
-  .tmd-node-row { transform: translateX(calc(var(--dx, 0px) * var(--f, 1))); }
-  .tmd-stone { box-shadow: 0 5px 0 var(--stone-lip), 0 9px 14px rgba(40, 60, 90, .14); }
-  .tmd-stone:active { box-shadow: 0 2px 0 var(--stone-lip), 0 5px 9px rgba(40, 60, 90, .14); }
-  .tmd-chest-face { width: 48px; height: 44px; }
-  .tmd-chest-face .tmd-ico { width: 25px; height: 25px; }
-  .tmd-popover { width: min(264px, 80vw); }
-  .tmd-mobile-bar { margin-bottom: 8px; padding: 8px 10px; }
-  .tmd-bury { margin-bottom: 8px; }
-}
-
-/* 矮视口（≤900，覆盖验收 1440×900 与 390×844）：隐藏副标与 meta 胶囊、铭牌单行、
-   压缩横幅/看山气泡/节点，保证 4 站 + 宝箱 + 横幅 + 战绩条 + 气泡同屏 */
-@media (max-height: 900px) {
-  .tmd-banner { padding: 10px 16px; border-radius: 18px; }
-  .tmd-banner-kicker { font-size: .66rem; }
-  .tmd-banner-title { font-size: clamp(1.02rem, 2vw, 1.22rem); line-height: 1.18; }
-  .tmd-banner-sub { display: none; }
-  .tmd-guide-img { width: 46px; height: 46px; }
-  .tmd-guide-bubble { padding: 6px 11px 7px; }
-  .tmd-guide-bubble p { -webkit-line-clamp: 1; }
-  .tmd-guide-kicker b { font-size: .68rem; }
-  .tmd-node-meta { display: none; }
-  .tmd-node-q strong { -webkit-line-clamp: 1; }
-  .tmd-node-caption { padding: 1px 8px; }
-}
-
-/* 更矮视口（≤760，覆盖 1280×720 与 360×640）：再藏星星、缩节点/宝箱/浮层 */
-@media (max-height: 760px) {
-  .tmd-banner { padding: 9px 14px; border-radius: 17px; }
-  .tmd-banner-title { font-size: 1.02rem; }
-  .tmd-nodes { --node: clamp(44px, 7.2vh, 58px); }
-  .tmd-guide-img { width: 42px; height: 42px; }
-  .tmd-stars { display: none; }
-  .tmd-chest-face { width: 46px; height: 42px; }
-  .tmd-chest-label { font-size: .64rem; }
-  .tmd-popover { padding: 9px 12px 10px; }
-  .tmd-popover-sub { margin-bottom: 7px; }
-  /* 桌面宽屏箭头态为出血手账块，矮屏横幅 padding-block 变小，同步负边距避免凸出 */
-  .tmd-switch:has(.tmd-arrow) .tmd-banner-btn { margin-top: -9px; margin-bottom: -9px; }
-}
-
-/* ── 15.6 第三轮：看山推荐迁入侧栏卡 / 移动抽屉块 ─────────────────────────────
-   meter / interest / rec / mem-quests 均为顶层选择器（非 .tmd-guide-details 后代），
-   搬到 .tmd-card.is-memory 与 .tmd-memory-block 后直接生效；这里只补容器与防溢出。 */
-.tmd-card.is-memory { gap: 10px; }
 .tmd-card.is-memory .tmd-card-title {
   display: flex;
   align-items: center;
@@ -1777,233 +1253,19 @@
   border: 1.5px solid #d3e2f4;
 }
 
-/* ── 15.9 极矮视口兜底（≤620，低于验收最矮 640）：恢复页面纵向滚动 ─────────── */
-@media (max-height: 620px) {
-  .home .page[data-page="map"] { overflow-y: auto; }
-  .home .page[data-page="map"] .page-body.tmd-shell {
-    height: auto;
-    min-height: calc(100dvh - var(--topbar-h, 52px));
-  }
-  .tmd-layout,
-  .tmd-main,
-  .tmd-unit,
-  .tmd-path,
-  .tmd-nodes { flex: 0 0 auto; min-height: 0; }
-  .tmd-nodes { justify-content: flex-start; }
-  @media (max-width: 860px) {
-    .home .page[data-page="map"] .page-body.tmd-shell { grid-template-rows: auto auto auto; }
-  }
-}
-
-/* ── 15.10 第四轮：战绩条移入 .tmd-unit（横幅/箭头之后、路径之前），作为单元 flex 子项 ─
-   保持多邻国式「图标 + 粗体数字、无底色卡片、四列等距」；宽度与横幅对齐，手机一行不换行。 */
-.tmd-unit > .tmd-stats {
-  flex: 0 0 auto;
-  width: 100%;
-  margin: 10px 2px 8px;
-  padding: 0;
-  gap: 4px;
-}
-@media (max-width: 860px) {
-  .tmd-unit > .tmd-stats { margin: 8px 2px 6px; }
-}
-@media (max-height: 760px) {
-  .tmd-unit > .tmd-stats { margin: 7px 2px 6px; }
-}
-
-/* ── 15.11 极矮手机（≤860 宽 且 ≤700 高，覆盖验收 360×640）：
-   在不把节点石头/按钮压到 44px 触控下限以下的前提下，压缩纵向间距、铭牌、宝箱与看山卡，
-   让 4 站 + 宝箱 + 横幅 + 战绩条 + 气泡同屏不滚动。390×844（高 844）与 1280×720（宽≥861）不受影响。 */
-@media (max-width: 860px) and (max-height: 700px) {
-  .home .page[data-page="map"] .page-body.tmd-shell { padding-top: 5px; padding-bottom: 6px; }
-  /* 移动顶条：按钮保持 44，仅收内边距/描边/外边距 */
-  .tmd-mobile-bar { padding: 6px 10px; margin-bottom: 6px; border-width: 1.5px; }
-  /* 战绩条收纵向 margin，图标略缩（非交互展示） */
-  .tmd-unit > .tmd-stats { margin: 5px 2px 4px; }
-  .tmd-unit > .tmd-stats .tmd-stat-ico { width: 20px; height: 20px; }
-  .tmd-unit > .tmd-stats .tmd-stat-ico .tmd-ico { width: 19px; height: 19px; }
-  /* 单元 / 路径 / 节点纵向间隙 */
-  .tmd-unit { gap: 5px; }
-  .tmd-path { gap: 4px; padding-top: 2px; }
-  .tmd-nodes { gap: 3px; --node: clamp(44px, 6.8vh, 52px); }
-  .tmd-node { gap: 2px; }
-  /* 看山短气泡：吉祥物与 kicker 胶囊更紧 */
-  .tmd-guide-img { width: 40px; height: 40px; }
-  .tmd-guide-row { gap: 7px; }
-  .tmd-guide-bubble { padding: 5px 10px 6px; border-radius: 13px; }
-  .tmd-guide-kicker { gap: 5px; }
-  .tmd-guide-kicker b { font-size: .66rem; line-height: 1.1; }
-  .tmd-persona-pill { padding: 1px 6px; font-size: .58rem; line-height: 1.25; }
-  .tmd-guide-bubble p { margin-top: 2px; font-size: .7rem; line-height: 1.3; }
-  /* 铭牌单行、更矮 */
-  .tmd-node-caption { padding: 0 8px; }
-  .tmd-node-q { gap: 3px; }
-  .tmd-node-q strong { font-size: .76rem; line-height: 1.15; }
-  .tmd-zh-tag { width: 15px; height: 15px; font-size: .62rem; }
-  /* 宝箱更矮（整钮含标签仍 ≥44） */
-  .tmd-chest { gap: 3px; }
-  .tmd-chest-face { width: 42px; height: 38px; border-radius: 13px; }
-  .tmd-chest-face .tmd-ico { width: 23px; height: 23px; }
-  .tmd-chest-label { padding: 2px 10px; font-size: .62rem; line-height: 1.2; }
-}
-
-/* ── 15.12 横幅右侧「路线手账」按钮稳健化：
-   手机/平板（含儿童态无箭头）统一为流内居中圆角胶囊，避免负边距出血在矮屏被 overflow:hidden 裁切；
-   桌面 ≥1120 保留多邻国式全高出血块，并让负边距与横幅 padding 严格一致（放在高度媒体之后，确保胜出）。 */
-@media (max-width: 1119px) {
-  .tmd-switch .tmd-banner-btn,
-  .tmd-switch:not(:has(.tmd-arrow)) .tmd-banner-btn {
-    align-self: center;
-    margin: 0;
-    border-left: 0;
-    border-radius: 14px;
-    background: rgba(255, 255, 255, .16);
-  }
-}
-@media (min-width: 1120px) {
-  .tmd-switch .tmd-banner { padding-block: 12px; padding-inline: 18px; }
-  .tmd-switch .tmd-banner-btn {
-    align-self: stretch;
-    margin-block: -12px;
-    margin-inline: 0 -18px;
-    border-left: 2px solid rgba(255, 255, 255, .3);
-    border-radius: 0;
-    background: rgba(255, 255, 255, .1);
-  }
-}
-
-/* ── 15.13 第五轮：当前节点浮层改到节点右侧（空间不足由 JS 翻 left），窄屏贴节点下方。
-   尖角随侧别切换；首行卡片顶边钳制在 .tmd-nodes 顶边，任何视口都不压 .tmd-guide / .tmd-stats。
-   定位包含块是 .tmd-node（relative），其中心即石头中心，--node 为石头直径。 ── */
-
-/* 桌面宽屏（≥1120，与箭头外侧断点一致；861–1119 侧栏占 320px，300px 侧贴放不下，走下方兜底）
-   第六轮：卡片改为贴「节点盒」外缘（节点盒 = 石头 + 铭牌，宽度取两者较大者），
-   因此 left = max(node.right, caption.right) + 12，**绝不压焦点节点铭牌**；
-   宽度由 JS 量好可用空间后写入 --pop-w（保证 right ≤ 视口 - 16），放不下时 JS 翻到左侧。 */
-@media (min-width: 1120px) {
-  .tmd-popover[data-side="right"],
-  .tmd-popover[data-side="left"] {
-    bottom: auto;
-    top: calc(var(--node, 52px) / 2);
-    width: var(--pop-w, min(300px, calc(100vw - 24px)));
-    animation-name: tmd-pop-bob-side;
-  }
-  .tmd-popover[data-side="right"] {
-    left: calc(100% + 12px);
-    right: auto;
-    transform: translateY(-50%);
-  }
-  .tmd-popover[data-side="left"] {
-    right: calc(100% + 12px);
-    left: auto;
-    transform: translateY(-50%);
-  }
-  /* 尖角：右贴时在卡片左缘、指向左侧节点（左向同色三角）；左贴时在卡片右缘、指向右侧节点（右向三角） */
-  .tmd-popover[data-side="right"] .tmd-popover-arrow {
-    left: -10px;
-    right: auto;
-    top: 50%;
-    bottom: auto;
-    width: 0;
-    height: 0;
-    background: transparent;
-    border-radius: 0;
-    filter: none;
-    border-top: 8px solid transparent;
-    border-bottom: 8px solid transparent;
-    border-right: 10px solid var(--unit-bg, var(--zhihu-blue-deep, #0f5fd6));
-    transform: translateY(-50%);
-  }
-  .tmd-popover[data-side="left"] .tmd-popover-arrow {
-    right: -10px;
-    left: auto;
-    top: 50%;
-    bottom: auto;
-    width: 0;
-    height: 0;
-    background: transparent;
-    border-radius: 0;
-    filter: none;
-    border-top: 8px solid transparent;
-    border-bottom: 8px solid transparent;
-    border-left: 10px solid var(--unit-bg, var(--zhihu-blue-deep, #0f5fd6));
-    transform: translateY(-50%);
-  }
-  /* 首行焦点：垂直居中会向上伸进看山气泡/战绩条，改为卡片顶边对齐 nodes 顶边（top:0），
-     卡片向下展开；尖角对齐石头中心（--node/2），不再用卡片几何中心。 */
-  .tmd-nodes > .tmd-node-row:first-child .tmd-popover[data-side] {
-    top: 0;
-    transform: none;
-    animation-name: tmd-pop-bob-top;
-  }
-  .tmd-nodes > .tmd-node-row:first-child .tmd-popover[data-side="right"] .tmd-popover-arrow,
-  .tmd-nodes > .tmd-node-row:first-child .tmd-popover[data-side="left"] .tmd-popover-arrow {
-    top: calc(var(--node, 52px) / 2);
-  }
-}
-@keyframes tmd-pop-bob-side {
-  0%, 100% { transform: translateY(-50%); }
-  50%      { transform: translateY(calc(-50% - 4px)); }
-}
-@keyframes tmd-pop-bob-top {
-  0%, 100% { transform: translateY(0); }
-  50%      { transform: translateY(-4px); }
-}
-
-/* 窄屏 / 窄桌面（≤1119，含验收手机 390×844、360×640）：统一贴节点下方，尖角在上缘指向节点。
-   绝对定位不撑高布局；卡片可盖住该节点铭牌及后续节点（浮层语义），但不会碰到上方 guide/stats。 */
-@media (max-width: 1119px) {
-  .tmd-popover {
-    left: 50%;
-    right: auto;
-    top: calc(100% + 12px);
-    bottom: auto;
-    transform: translateX(-50%);
-    width: min(280px, calc(100vw - 24px));
-  }
-  .tmd-popover .tmd-popover-arrow {
-    left: 50%;
-    right: auto;
-    top: -10px;
-    bottom: auto;
-    width: 0;
-    height: 0;
-    background: transparent;
-    border-radius: 0;
-    filter: none;
-    border-left: 8px solid transparent;
-    border-right: 8px solid transparent;
-    border-bottom: 10px solid var(--unit-bg, var(--zhihu-blue-deep, #0f5fd6));
-    transform: translateX(-50%);
-  }
-}
-/* 极窄手机（≤375，覆盖验收 360×640）：最偏节点（dx=±74 经 --f=.6 缩放后约 ±44px）居中的 280 卡
-   会贴/超视口边，略收至 264 保证不横向溢出；390×844 仍用上面的 280（实测最偏节点卡右缘约 379<390）。
-   不改动 --f 与连接线。 */
-@media (max-width: 375px) {
-  .tmd-popover { width: min(264px, calc(100vw - 20px)); }
-}
-
-/* ═══════════════════════════════════════════════════════════════════════════
-   §16 第六轮（2026-12-15 整合 debug）
-   16.1 手机「＋添加目标」抽屉展开态改为浮层：不再下推地图，路径仍是一屏、不纵向滚动
-   16.2 弹出卡循环动画：鼠标悬停 / 按下 / 聚焦时暂停；触屏（无 hover）设备直接停掉，
-        保证「看线索 / 领任务出发」点按目标稳定
-   ═══════════════════════════════════════════════════════════════════════════ */
-
 /* 16.1 抽屉浮层：挂在移动端顶条容器（.tmd-mobile-wrap，position:relative）下方，
    绝对定位不占流内高度；自身内部滚动，高度上限保证不超出 shell，页面不产生纵向滚动。 */
 @media (max-width: 860px) {
   .home .page[data-page="map"] .tmd-mobile-wrap { display: block; }
+  .home .page[data-page="map"] .tmd-progress-panel,
   .home .page[data-page="map"] .tmd-bury {
     position: absolute;
     z-index: 60;
-    top: calc(100% + 8px);
+    top: 100%;
     left: 0;
     right: 0;
     margin: 0;
-    max-height: calc(100vh - var(--topbar-h, 52px) - 140px);
-    max-height: calc(100dvh - var(--topbar-h, 52px) - 140px);
+    max-height: calc(100dvh - var(--map-top) - 100% - 20px - env(safe-area-inset-bottom, 0px));
     overflow-y: auto;
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
@@ -2021,82 +1283,101 @@
   .home .page[data-page="map"] .tmd-popover { animation-name: none; }
 }
 
-@media (max-width: 860px) {
-  /* §17 20:9 手机端专项适配：当前节点弹出卡改回流内展开，自动下推后续节点不再遮挡 Node 2；
-     放开路径纵向滚动、放宽气泡与铭牌行数，并让 3D 看山在 HUD 下层行走不挡战绩与气泡。 */
-  .home .page[data-page="map"] {
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-  }
+/* 提示和进度都在独立行内，长文字不会改变各站的圆心。 */
+.home .tmd-unit-head > .tmd-stats {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 8px 10px;
+  font-size: 15px;
+  color: #345571;
+}
+.tmd-stats strong { color: #0f5fd6; font-size: 17px; white-space: nowrap; }
+.tmd-all-count { color: #63778a; padding-left: 12px; border-left: 1px solid #ddd6c5; }
+.tmd-steps { flex: 1; min-width: 0; display: flex; gap: min(4px, .6cqw); overflow: hidden; }
+.tmd-steps i { flex: 1; background: #ede7d8; height: 11px; border-radius: 8px; }
+.tmd-steps .is-lit { background: #ffcd4a; box-shadow: inset 0 -2px 0 #e2a32d; }
+.tmd-guide { flex: none; margin: 0; padding: 10px 18px 4px 14px; }
+.tmd-guide-img { width: 64px; height: 60px; }
+.tmd-guide-bubble {
+  padding: 6px 12px 7px;
+  border: 1.5px solid #b9cfee;
+  box-shadow: 0 2px 0 #d9e6f6;
+  border-radius: 15px;
+}
+.tmd-guide-bubble::before { width: 12px; height: 12px; margin-top: -6px; left: -7px; }
+.tmd-guide-bubble p { margin: 2px 0 0; font-size: 14px; line-height: 1.38; -webkit-line-clamp: 2; }
+.tmd-guide-kicker b { font-size: 14px; }
+.tmd-switch .tmd-banner {
+  padding: 10px 18px;
+  border-radius: 18px;
+  box-shadow: 0 4px 0 var(--unit-lip), 0 8px 16px #38659814;
+}
+.tmd-banner-title { font: 400 clamp(21px, 4.1cqw, 27px)/1.14 var(--hand); }
+.tmd-banner-kicker, .tmd-banner-sub { font-size: 13px; }
+
+.tmd-rec-art svg, .tmd-quest-art svg { display: block; width: 100%; height: 100%; }
+@media (min-width: 861px) {
+  .tmd-all-count { display: none; }
+  .tmd-main { max-width: 960px; margin: 0 auto; }
+}
+@media (min-width: 861px) and (max-width: 1100px) {
   .home .page[data-page="map"] .page-body.tmd-shell {
-    height: auto;
-    min-height: calc(100dvh - var(--topbar-h, 62px));
-    padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+    grid-template-columns: clamp(280px, 30vw, 310px) minmax(0, 1fr);
+    padding-inline: 16px;
+    column-gap: 14px;
   }
-  .tmd-layout,
-  .tmd-main,
-  .tmd-unit,
-  .tmd-path,
-  .tmd-nodes {
-    flex: 0 0 auto;
-    min-height: 0;
+  .tmd-side .tmd-form { flex-direction: column; }
+  .tmd-side .tmd-progress-panel, .tmd-side .tmd-bury { padding-inline: 10px; }
+}
+@media (max-width: 860px) {
+  .home .page[data-page="map"] .page-body.tmd-shell {
+    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
   }
-  .tmd-nodes {
-    gap: 14px;
-    justify-content: flex-start;
+  .tmd-mobile-wrap { z-index: 6; }
+  .tmd-mobile-bar { padding: 6px 10px; }
+  .tmd-mobile-actions { gap: 6px; }
+  .tmd-main { max-width: 760px; }
+  .tmd-guide-bubble p { -webkit-line-clamp: 3; }
+}
+@media (max-height: 830px) {
+  .tmd-banner-sub { display: none; }
+}
+@media (max-height: 520px) {
+  .home .page[data-page="map"] {
+    --map-top: calc(var(--topbar-h, 54px) + env(safe-area-inset-top, 0px) + 6px);
   }
-  .tmd-node-row {
-    transform: translateX(calc(var(--dx, 0px) * .36));
-  }
-  .tmd-node-row:has(.tmd-popover) {
-    transform: none;
-  }
-  .tmd-popover {
-    position: relative;
-    left: auto;
-    right: auto;
-    top: auto;
-    bottom: auto;
-    transform: none;
-    margin: 12px auto 4px;
-    width: min(304px, calc(100vw - 28px));
-    animation: none;
-  }
-  .tmd-popover .tmd-popover-arrow {
-    left: 50%;
-    top: -10px;
-    transform: translateX(-50%);
-  }
-  .tmd-guide-bubble {
-    padding: 8px 12px 9px;
-  }
-  .tmd-guide-bubble p {
-    -webkit-line-clamp: 3;
-    font-size: .78rem;
-    line-height: 1.42;
-  }
-  .tmd-node-caption {
-    width: auto;
-    max-width: min(268px, calc(100vw - 44px));
-    padding: 3px 10px;
-  }
-  .tmd-node-q strong {
-    -webkit-line-clamp: 2;
-    white-space: normal;
-  }
-  .tmd-unit > .tmd-stats,
-  .tmd-guide,
-  .tmd-switch {
-    position: relative;
-    z-index: 10;
-  }
-  .m3d-actor {
-    z-index: 2;
-    pointer-events: none;
-  }
-  .home .page[data-page="map"] .tmd-bury {
-    max-height: calc(100dvh - var(--topbar-h, 62px) - 110px);
-    padding-bottom: 18px;
-    background: #fffdf8;
-  }
+  .home .tmd-mobile-wrap .tmd-mobile-bar { padding-block: 1px; margin-bottom: 7px; }
+  .tmd-switch .tmd-banner { min-height: 52px; padding-block: 5px; }
+  .tmd-banner-copy { flex-flow: row wrap; align-items: center; column-gap: 10px; }
+  .home .tmd-main .tmd-unit-head > .tmd-stats { margin-block: 7px 4px; }
+}
+@container (max-width: 480px) {
+  .tmd-nodes { --row-min: 122px; --node: 74px; }
+  .tmd-node-caption { padding-inline: 6px; }
+  .tmd-popover { padding: 8px 8px 12px; border-radius: 14px; }
+  .tmd-popover-title { font-size: 16px; }
+  .tmd-popover-sub { font-size: 12px; }
+  .tmd-popover-actions { gap: 5px; }
+  .tmd-popover-actions .tmd-btn { font-size: 13px; padding: 0; }
+  .tmd-road-bed { stroke-width: 14px; }
+  .tmd-road-dash { stroke-width: 3.5px; stroke-dasharray: 7 9; }
+  .tmd-guide { padding-inline: 8px 10px; }
+  .tmd-guide-row { gap: 8px; }
+  .tmd-guide-img { width: 50px; height: 54px; }
+  .tmd-guide-bubble { padding: 6px 9px; }
+  .tmd-guide-bubble p { font-size: 13px; }
+  .tmd-guide-kicker { gap: 4px; }
+  .tmd-banner-kicker { font-size: 12px; }
+  .tmd-banner-sub { display: none; }
+  .home .tmd-unit-head > .tmd-stats { gap: 7px; font-size: 13px; margin-inline: 4px; }
+  .tmd-all-count { padding-left: 7px; }
+}
+@container (max-width: 350px) {
+  .tmd-node { width: 92px; }
+  .tmd-popover-actions .tmd-btn { font-size: 12px; letter-spacing: 0; }
+  .tmd-switch .tmd-banner { gap: 4px; }
+  .tmd-banner-title { font-size: 18px; }
+  .tmd-guide-img { width: 42px; }
+  .tmd-bounty-note { display: none; }
 }

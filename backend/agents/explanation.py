@@ -257,7 +257,10 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
             with timed("search"):
                 async with asyncio.timeout_at(deadline):
                     items = await search_posts(query)
-        except (SearchUnavailable, TimeoutError):
+        except (SearchUnavailable, TimeoutError) as exc:
+            if isinstance(exc, SearchUnavailable) and exc.auth:
+                return {**_observation("unavailable", "知乎搜索暂时无法使用。", query),
+                        "search_access_unavailable": True}
             return _observation("unavailable", "我暂时连不上知乎。过一会儿可以再试一次。", query)
         if not items:
             continue

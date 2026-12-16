@@ -1107,6 +1107,8 @@
 }
 /* 探索页自己的看山气泡收进栈里，不让它单独飘在头顶 */
 .home .explore-root .pip .whisper { visibility: hidden; opacity: 0; }
+/* 过程窗口自己在图下显示看山的话，头顶不再重复。 */
+.home:has(#call[data-vision-float="true"]) .msg-whisper { display: none; }
 
 /* 看山的投影：脚下一块贴地的椭圆影 + 身上一层跟着轮廓走的淡影。
    椭圆挂在 .pip 上而不是 .kanshan-body 上：他上下浮动时影子留在地上。
@@ -1146,24 +1148,6 @@
 .home .explore-root .dock::before { box-shadow: 0 -1px 2px rgba(24, 44, 84, .10), 0 -8px 22px rgba(24, 44, 84, .12); }
 
 /* 去重与防重叠（用 .home .explore-root 抬高优先级，确保压过 ExploreStage 后注入的 scoped explore.css） */
-/* 1. 「找宝藏点」由跑马灯里的交互项代点，旧版右上角按钮整颗去掉（btn.hidden 状态照旧可读） */
-.home .explore-root .radar-btn { display: none; }
-/* 1b. 交互项：不在看山旁边的对话框里，也不在右上角；并进「刘看山」卡下面那条跑马灯，
-      和知乎同款好奇、考考我一起滚着播，鼠标移上去停住就能点 */
-.home .explore-root .nudge-set > .bar-options {
-  display: flex; align-items: center; gap: 6px;
-  margin: 0; flex: none;
-}
-.home .explore-root .nudge-set > .bar-options[hidden] { display: none; }
-.home .explore-root .bar-options .h-chip {
-  height: 26px; min-width: 68px; padding: 0 11px; font-size: 0.8125rem; justify-content: center;
-}
-/* 1c. 主页这枚「找宝藏点」和探索页那颗按钮同一拍呼吸（@keyframes 名字是全局的，主页直接复用），
-      让这条一直滚的跑马灯有个能一眼看到的重点 */
-.home .explore-root .nudge-track .bar-options .h-chip:last-child {
-  animation: nudge-spark 2.4s var(--ease-quick) infinite;
-}
-.home .explore-root .nudge-track .bar-options .h-chip:last-child:hover { animation-play-state: paused; }
 /* 2. 新主页已有 TopBar + 品牌字样 + 消息栈，不再弹出旧版首屏大字卡片压住看山 */
 .home .explore-root .island[data-state="intro"] .hero { display: none; }
 /* 3. 可选知乎 OAuth 登录胶囊放在白顶栏下方右侧，避开顶栏设置齿轮并与左侧「找宝藏点」对称 */
@@ -1897,7 +1881,9 @@
 
 /* ── 知乎探索手记（博物手账时间线 × 拍立得纸卡 × 知乎启蒙答主墙） ──── */
 .page[data-page="journal"] {
-  padding-top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px));
+  /* 胶带比封面高出约 10px，顶栏下方给它留出间距。 */
+  --journal-top: calc(var(--topbar-h, 54px) + env(safe-area-inset-top, 0px) + clamp(14px, 2.6dvh, 22px));
+  padding-top: var(--journal-top);
   background: #f5f1e6;
 }
 .page[data-page="journal"] .page-art {
@@ -5486,9 +5472,9 @@
    仅在 ≥960px 的双栏布局生效；窄屏仍是自然高度的单列流。
    ═══════════════════════════════════════════════════════════════ */
 @media (min-width: 960px) {
-  /* ① 整页刚好一屏：高度 = 视口 − 顶栏（− .page 顶部 14px 留白），不再多出滚动 */
+  /* 预留胶囊顶栏和胶带的间距后，剩余高度给双栏。 */
   .jnl-shell {
-    height: calc(100vh - var(--topbar-h, 52px) - 14px - env(safe-area-inset-top, 0px));
+    height: calc(100dvh - var(--journal-top));
     min-height: 680px;
     padding: 18px 18px 18px 8px !important;
     grid-template-columns: minmax(360px, 420px) minmax(0, 1fr);

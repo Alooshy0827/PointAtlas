@@ -1,0 +1,260 @@
+/* B · 答主脉络。列名只随画布横移，纵向浏览时留在纸页上方。 */
+.jnlam-root .jnlam-branch {
+  background: #fcfdfc;
+  color: #1c3d5a;
+}
+.jnlam-branch .jnlam-branch-bar {
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding: 7px clamp(10px, 3.5vw, 56px);
+  background: transparent;
+  border: none;
+}
+.jnlam-branch .jnlam-zoom {
+  margin: 0;
+  gap: 1px;
+  background: #ebf2f9;
+  border-radius: 12px;
+}
+.jnlam-branch .jnlam-zoom span { font-size: 13px; color: #395572; }
+.jnlam-branch .jnlam-zoom button,
+.jnlam-branch .jnlam-back {
+  height: 38px;
+  width: 38px;
+  padding: 0;
+  color: #1759a6;
+  border: 0;
+  border-radius: 11px;
+  box-shadow: none;
+  background: transparent;
+  font: 600 19px/1 var(--body);
+}
+.jnlam-branch .jnlam-zoom .jnlam-zoom-reset {
+  font-size: 14px !important;
+  padding: 0 10px;
+}
+.jnlam-branch .jnlam-back {
+  width: auto;
+  gap: 6px;
+  padding: 0 14px;
+  background: #e7f1ff;
+  font: 400 18px/1 var(--hand);
+  white-space: nowrap;
+}
+.jnlam-branch .jnlam-zoom button:hover,
+.jnlam-branch .jnlam-back:hover { background: #d5e8ff; }
+.jnlam-columns {
+  position: relative;
+  height: 36px;
+  flex: none;
+  overflow: hidden;
+  color: #5c7489;
+  font: 600 15px/36px var(--body);
+  letter-spacing: .07em;
+}
+.jnlam-columns span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.jnlam-branch .jnlam-branch-stage {
+  overflow: hidden;
+  background: linear-gradient(#b4c9de40 1px, transparent 1px) 0 0 / 100% 34px;
+}
+
+/* 看山和纸签放在线条上方，与原型共用本地插画。 */
+.jnlam-notebook {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 185px;
+  height: 174px;
+  border-radius: 50%;
+  border: 6px solid white;
+  outline: 2px solid #80b2ec;
+  outline-offset: 5px;
+  background: #c8e5ff;
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+}
+.jnlam-notebook img { width: 98px; height: 137px; margin-top: -2px; object-fit: contain; }
+.jnlam-notebook strong {
+  position: absolute;
+  bottom: -3px;
+  padding: 9px 26px;
+  border-radius: 22px;
+  border: 4px solid white;
+  background: #1469d6;
+  color: white;
+  font: 400 23px/1 var(--hand);
+}
+.jnlam-notebook::before, .jnlam-notebook::after {
+  content: "";
+  position: absolute;
+  width: 24px;
+  height: 26px;
+  top: 14px;
+  right: 0;
+  background: #ffb832;
+  clip-path: polygon(50% 0, 63% 36%, 100% 50%, 63% 63%, 50% 100%, 37% 63%, 0 50%, 37% 36%);
+}
+.jnlam-notebook::after { top: 36px; left: -8px; transform: scale(.7); }
+
+/* 分支皆可点。只有主动聚焦答主时才弱化同主题的其他手记。 */
+.jnlam-branch .jnlam-b-band.is-dim,
+.jnlam-branch .jnlam-b-edge.is-muted { opacity: 1; }
+.jnlam-branch .jnlam-b-band.is-dim :is(.jnlam-b-author, .jnlam-b-leaf) { pointer-events: auto; }
+.jnlam-branch .jnlam-b-band.is-focusing .jnlam-b-author:not(.is-focused),
+.jnlam-branch .jnlam-b-band.is-focusing .jnlam-b-leaf:not(.is-focused-leaf) { opacity: .54; }
+.jnlam-branch .jnlam-b-edge {
+  stroke: var(--edge-color);
+  stroke-width: 3;
+  stroke-dashoffset: 0;
+}
+.jnlam-branch .jnlam-b-edge.is-theme { stroke-width: 3.6; }
+.jnlam-branch .jnlam-b-edge.is-drawn { animation: none; }
+.jnlam-branch .jnlam-b-node button {
+  box-sizing: border-box;
+  border: 2px solid #cad8e5;
+  background: #fffdf6;
+  box-shadow: 0 4px 0 #3d5f7515;
+  color: #1c3d5a;
+}
+.jnlam-branch .jnlam-b-node .jnlam-b-theme {
+  align-items: center;
+  height: 66px;
+  padding: 4px 8px;
+  border-radius: 18px;
+  border-color: var(--theme-color);
+  background: var(--theme-fill);
+  box-shadow: none;
+}
+.jnlam-branch .jnlam-b-theme strong {
+  font: 400 29px/1.1 var(--hand);
+  color: var(--theme-ink);
+  overflow-wrap: anywhere;
+}
+.jnlam-branch .jnlam-b-theme strong::before { content: none; }
+.jnlam-branch .jnlam-b-band.is-active .jnlam-b-theme {
+  box-shadow: 0 3px 0 var(--theme-color);
+}
+.jnlam-branch .jnlam-b-node .jnlam-b-author {
+  padding: 4px 12px 4px 5px;
+  height: 60px;
+  margin-top: -3px;
+  border-radius: 32px;
+  gap: 8px;
+}
+.jnlam-branch .jnlam-author-avatar {
+  width: 45px;
+  height: 45px;
+  border: none;
+  box-shadow: none;
+  font: 400 25px/1 var(--hand);
+}
+.jnlam-branch .jnlam-author-name,
+.jnlam-branch .jnlam-b-author.is-focused .jnlam-author-name {
+  font: 400 21px/1.12 var(--hand);
+  color: #1c3d5a;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.jnlam-branch .jnlam-b-node .jnlam-b-author em {
+  padding: 0;
+  background: transparent;
+  color: var(--theme-ink);
+  font-size: 14px;
+}
+.jnlam-branch .jnlam-b-node .jnlam-b-leaf {
+  height: 76px;
+  padding: 7px 13px;
+  gap: 13px;
+  border-radius: 26px;
+  border-color: #cad9dc;
+}
+.jnlam-branch .jnlam-leaf-thumb {
+  width: 56px;
+  height: 56px;
+  border-radius: 15px;
+  border: 0;
+}
+.jnlam-branch.is-sample :is(.jnlam-leaf-thumb, .jnlam-dp-thumb) {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+.jnlam-branch.is-sample :is(.jnlam-leaf-thumb, .jnlam-dp-thumb) img { object-fit: contain; }
+.jnlam-branch .jnlam-leaf-copy strong {
+  font: 400 22px/1.1 var(--hand);
+  color: #1c3d5a;
+  overflow-wrap: anywhere;
+}
+.jnlam-branch .jnlam-leaf-copy small { font-size: 13px; color: #566d83; }
+.jnlam-branch .jnlam-b-node :is(.is-focused, .is-focused-leaf, .is-panel-leaf, button:hover) {
+  border-color: var(--theme-color);
+  box-shadow: 0 4px 0 var(--theme-fill);
+}
+.jnlam-branch .jnlam-b-node :is(.is-focused, .is-panel-leaf) { background: var(--theme-fill); }
+.jnlam-branch .jnlam-b-node button:focus-visible { outline: 3px solid #1778f5; outline-offset: 3px; }
+.jnlam-branch .jnlam-detail-panel {
+  border: 1px solid #c0d2e4;
+  background: #fffdf6;
+  border-radius: 22px;
+  box-shadow: 0 12px 40px #16375422;
+  overflow-wrap: anywhere;
+}
+.jnlam-branch :is(.jnlam-dp-head, .jnlam-dp-foot) { background: transparent; }
+.jnlam-branch .jnlam-dp-head-copy h3 { font: 400 24px/1.15 var(--hand); }
+.jnlam-branch .jnlam-dp-summary { font-size: 16px; color: #203d57; }
+.jnlam-branch .jnlam-dp-close { width: 38px; height: 38px; box-shadow: none; border-radius: 12px; }
+.jnlam-branch .jnlam-dp-open { height: 44px; background: #146bd8; border: 0; box-shadow: none; border-radius: 12px; }
+
+/* 桌面示例只有一条小知识。沿用右侧的连线锚点，让卡片随正文增高。 */
+@media (min-width: 861px) {
+  .jnlam-branch.is-sample .jnlam-detail-panel {
+    width: clamp(264px, 22vw, 306px);
+    height: fit-content;
+    max-height: calc(100% - 24px);
+    margin-block: auto;
+    background: #fffdf5;
+    border-color: #e0d6b9;
+    box-shadow: 0 6px 20px #54452116;
+  }
+  .jnlam-branch.is-sample .jnlam-dp-head {
+    align-items: center;
+    padding: 14px 14px 10px;
+    border-color: #ded5bb;
+  }
+  .jnlam-branch.is-sample .jnlam-dp-thumb { width: 80px; height: 80px; }
+  .jnlam-branch.is-sample .jnlam-dp-head-copy h3 { color: #403d30; }
+  .jnlam-branch.is-sample .jnlam-dp-close {
+    align-self: flex-start;
+    background: #f5f0de;
+    border: 0;
+    border-radius: 50%;
+    color: #645d46;
+  }
+  .jnlam-branch.is-sample .jnlam-dp-close:hover { background: #eee3be; }
+  .jnlam-branch.is-sample .jnlam-dp-body { padding: 14px 19px 18px; }
+  .jnlam-branch.is-sample .jnlam-dp-label { color: #836220; font-size: 13px; }
+  .jnlam-branch.is-sample .jnlam-dp-summary { color: #474438; }
+}
+
+.jnlam-branch.is-compact .jnlam-columns { font-size: 13px; letter-spacing: 0; }
+.jnlam-branch.is-compact .jnlam-b-theme strong { font-size: 22px; }
+.jnlam-branch.is-compact .jnlam-b-node .jnlam-b-author { padding: 4px; gap: 5px; }
+.jnlam-branch.is-compact .jnlam-author-avatar { width: 34px; height: 34px; font-size: 20px; }
+.jnlam-branch.is-compact .jnlam-b-author .jnlam-author-name { font-size: 18px; }
+.jnlam-branch.is-compact .jnlam-b-author.is-none .jnlam-author-name { font-size: 16px; }
+.jnlam-branch.is-compact .jnlam-b-node .jnlam-b-leaf { padding: 5px 8px; gap: 7px; border-radius: 21px; }
+.jnlam-branch.is-compact .jnlam-leaf-thumb { width: 45px; height: 45px; }
+.jnlam-branch.is-compact .jnlam-leaf-copy strong { font-size: 20px; }
+@media (max-width: 610px) {
+  .jnlam-branch .jnlam-back, .jnlam-branch .jnlam-zoom button { height: 44px; }
+  .jnlam-branch .jnlam-back { font-size: 16px; padding: 0 10px; }
+  .jnlam-branch .jnlam-detail-panel { max-height: min(55dvh, 77%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jnlam-branch .jnlam-branch-world { transition: none !important; }
+  .jnlam-branch .jnlam-detail-panel { animation: none; }
+}

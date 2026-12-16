@@ -275,6 +275,27 @@ class ObjectDetailTests(unittest.TestCase):
             result = asyncio.run(obj.inspect_detail("image.jpg", .3, .4))
         self.assertEqual(result["status"], "unclear")
 
+    def test_local_unavailable_flag_requires_failed_vision_and_no_label(self):
+        from backend.agents import point_vision
+
+        for native, failed_start, prediction, expected in (
+            (False, False, "", True), (True, True, "", True),
+            (True, False, "", False), (False, False, "杯子", False)
+        ):
+            detail = obj._detail("unclear", "", "", [0, 0, .25, .25], "pixels")
+            detail["native_available"] = native
+            model = AsyncMock()
+            model.recognize_touch_region.return_value = {"name": prediction}
+            with self.subTest(native=native, failed=failed_start, label=prediction), patch.object(
+                    obj, "_inspect", return_value=detail), patch.object(
+                    point_vision, "point_name_available", return_value=False), patch.object(
+                    point_vision, "available", return_value=False), patch.object(
+                    point_vision, "failed_to_start", return_value=failed_start), patch.dict(
+                    sys.modules, {"backend.agents.vlm_story": model}):
+                result = asyncio.run(obj.inspect_detail("image.jpg", .3, .4, direct=True))
+                self.assertEqual(result.get("vision_unavailable", False), expected)
+                self.assertEqual(result["status"], "recognized" if prediction else "unclear")
+
     def test_whole_image_scene_context_grounds_compatible_items_without_cross_category_leak(self):
         from unittest.mock import AsyncMock
         from backend.agents.native_cache import FrameVisionCache

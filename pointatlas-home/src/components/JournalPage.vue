@@ -1,7 +1,7 @@
 <script setup>
 // 知乎探索手记页：按时间线沉淀拍立得实拍、刘看山讲稿、孩子提问与感言，
 // 突出「知乎启蒙答主墙」与「探索周报长图」双向社区联动（不再保留印章墙）。
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, nextTick } from 'vue'
 import {
   state,
   openPage,
@@ -11,7 +11,7 @@ import {
   planetOf,
   toast
 } from '../store/home.js'
-import { STAGE_LABEL } from '../config.js'
+import { EXPLORE_ASSET_BASE, STAGE_LABEL } from '../config.js'
 import {
   groupJournalByDay,
   moodLabel,
@@ -26,6 +26,8 @@ import StampArt from './StampArt.vue'
 import PostalStamp from './PostalStamp.vue'
 import AuthorMindmapStage from './AuthorMindmapStage.vue'
 import StampAtlasStage from './StampAtlasStage.vue'
+import JournalKanshan from './JournalKanshan.vue'
+import JournalSample from './JournalSample.vue'
 import { STAMP_ENTRIES } from '../data/stamp-library.js'
 
 const FILTERS = [
@@ -33,7 +35,7 @@ const FILTERS = [
   { id: 'due', label: '待回访' },
   { id: 'zhihu', label: '有知乎原帖' },
   { id: 'noted', label: '写过感言' },
-  { id: 'treasure', label: '藏宝图打卡' }
+  { id: 'treasure', label: '藏宝图点亮' }
 ]
 
 const weeklyOpen = ref(false)
@@ -48,6 +50,15 @@ useEscape(() => { weeklyOpen.value = false }, { enabled: () => weeklyOpen.value 
 
 const summary = computed(() => journalStats())
 const authors = computed(() => journalAuthorList())
+
+const sampleOpen = ref(false)
+const samplePhoto = EXPLORE_ASSET_BASE + 'sample-eaves.jpg'
+async function exploreFromJournal(view) {
+  sampleOpen.value = false
+  openPage('explore')
+  await nextTick()
+  window.dispatchEvent(new CustomEvent('pointatlas:show-home', { detail: { view } }))
+}
 
 // 答主筛选卡：默认只露「全部答主 + 最常出现的 6 位 + 已选中的那位」，
 // 其余收进「更多 N 位」；展开后限高可滚动，避免 22 个 chip 把左栏撑得又长又乱。
@@ -83,9 +94,21 @@ function openAuthorStage() {
   }
   authorStageOpen.value = true
 }
-function onAuthorStagePick(entry) {
+onMounted(() => {
+  const params = new URLSearchParams(window.location.search)
+  if (params.get('page') === 'journal' && params.get('view') === 'stars') openAuthorStage()
+})
+function closeAuthorStage() {
   authorStageOpen.value = false
-  if (entry) openJournalEntry(entry, state.journal)
+  const url = new URL(window.location.href)
+  if (url.searchParams.get('view') !== 'stars') return
+  url.searchParams.delete('view', 'stars')
+  window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
+}
+function onAuthorStagePick(entry) {
+  if (!state.journal.includes(entry)) return
+  closeAuthorStage()
+  openJournalEntry(entry, state.journal)
 }
 function onAuthorStageFilter(name) {
   state.journalAuthorFilter = name || ''
@@ -360,6 +383,7 @@ function downloadWeekly() {
   <section class="page" data-page="journal" aria-labelledby="journal-page-title">
     <div class="page-art" aria-hidden="true"></div>
 
+    <div class="jnl-scroll">
     <div class="page-body jnl-shell">
       <!-- 手账封面抬头 -->
       <header class="jnl-cover">
@@ -370,8 +394,9 @@ function downloadWeekly() {
             {{ summary.total }} 篇手记 · 认识 {{ summary.authors }} 位知乎答主
             <template v-if="summary.due"> · {{ summary.due }} 篇待回访</template>
           </p>
-          <p v-else class="jnl-sub">拍一件身边的东西，听完讲述就能收下第一篇手记。</p>
+          <p v-else class="jnl-sub">照片、提问和小发现，都可以留在这里。</p>
         </div>
+        <JournalKanshan :entry="featuredCalendarEntry || state.journal[0]" />
         <div v-if="summary.total && state.userMode === 'parent'" class="jnl-downloads">
           <button
             v-if="featuredCalendarEntry" type="button" class="duo-3d-btn jnl-export-btn"
@@ -395,20 +420,24 @@ function downloadWeekly() {
       <!-- 左栏：收集类内容（邮票收集册 + 答主致谢墙）。宽屏钉在左侧，窄屏回到抬头下面 -->
       <aside class="jnl-side">
       <!-- 知乎启蒙答主致谢墙（按答主筛选 TA 带孩子认识了什么）：放在邮票册上面，默认只露前 6 位 -->
-      <section v-if="authors.length" ref="authorCardRef" class="jnl-authors-bar" aria-label="带我认识世界的知乎答主">
+      <section ref="authorCardRef" class="jnl-authors-bar" aria-label="我与答主的发现星图">
         <div class="jnl-authors-head">
-          <span><i>知</i> 带我认识世界的知乎答主</span>
+          <h3><i aria-hidden="true">知</i>我和知乎答主</h3>
           <button
             type="button"
             class="jnl-authors-stage-btn"
-            aria-label="打开答主全屏导图"
+            aria-haspopup="dialog"
+            :aria-expanded="authorStageOpen"
             @click="openAuthorStage"
           >
-            全屏导图 ⤢
+            <b aria-hidden="true">✦</b> 发现星图
           </button>
         </div>
-        <small class="jnl-authors-tip">点一位答主，看看 TA 带你发现了什么</small>
-        <div class="jnl-authors-list" :data-expanded="authorListExpanded ? 'true' : 'false'">
+        <small v-if="authors.length" class="jnl-authors-tip">点一位答主，看看 TA 带你发现了什么</small>
+        <small v-else class="jnl-authors-tip">
+          {{ summary.total ? '按主题看看你的发现，遇到知乎答主时也会在这里相连。' : '先看看示例星图。写下第一篇手记，就会长出自己的分支。' }}
+        </small>
+        <div v-if="authors.length" class="jnl-authors-list" :data-expanded="authorListExpanded ? 'true' : 'false'">
           <button
             type="button"
             class="jnl-author-chip"
@@ -444,24 +473,16 @@ function downloadWeekly() {
         <div class="jnl-stampbook-head">
           <div class="jnl-stampbook-copy">
             <span class="jnl-stampbook-kicker"><i>邮</i> 邮票收集册</span>
-            <h3 id="jnl-stampbook-title">{{ collectedCount ? `已收集 ${collectedCount} / ${stamps.length} 枚` : '探索身边的事物，收集第一枚邮票' }}</h3>
+            <h3 id="jnl-stampbook-title">{{ collectedCount ? `已收集 ${collectedCount} / ${stamps.length} 枚` : '收集第一枚邮票' }}</h3>
           </div>
-          <button
-            type="button"
-            class="duo-3d-btn is-ghost jnl-stampbook-toggle"
-            aria-label="全屏展开邮票收集册"
-            @click="openStampStage"
-          >
-            全屏展开
-          </button>
         </div>
-        <p class="jnl-stampbook-tip">
-          邮票按叠放收纳——点开全屏，看全部 {{ stamps.length }} 枚，可以拖着看。
-        </p>
         <button
           type="button"
           class="jnl-stamp-stack"
           aria-label="全屏展开邮票收集册"
+          aria-haspopup="dialog"
+          :aria-expanded="stampStageOpen"
+          aria-describedby="jnl-stamp-help"
           @click="openStampStage"
         >
           <span class="jnl-stamp-deck" aria-hidden="true">
@@ -479,7 +500,7 @@ function downloadWeekly() {
             全屏展开邮票册
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 9.5 12 15l5.5-5.5"/></svg>
           </span>
-          <span class="jnl-stamp-stack-hint">{{ collectedCount ? `已收集 ${collectedCount} / ${stamps.length} 枚` : '探索身边的事物，收集第一枚邮票' }}</span>
+          <span id="jnl-stamp-help" class="jnl-stamp-stack-hint">展开后拖动画面，浏览全部 {{ stamps.length }} 枚邮票。</span>
         </button>
       </section>
       </aside>
@@ -659,35 +680,34 @@ function downloadWeekly() {
         </button>
       </div>
       <div v-else class="jnl-empty jnl-empty-first">
-        <div class="jnl-empty-art" aria-hidden="true">
+        <div class="jnl-empty-art">
           <div class="jnl-empty-polaroid">
-            <svg viewBox="0 0 176 126" focusable="false">
-              <ellipse cx="88" cy="108" rx="63" ry="9" fill="rgba(65,111,150,.10)" />
-              <path d="M20 42 Q47 31 84 45 L84 99 Q50 86 20 95 Z" fill="#fffaf0" stroke="#4d7fbe" stroke-width="3" stroke-linejoin="round" />
-              <path d="M92 45 Q126 31 156 41 L156 94 Q126 85 92 99 Z" fill="#fffaf0" stroke="#4d7fbe" stroke-width="3" stroke-linejoin="round" />
-              <path d="M84 45 Q88 43 92 45 L92 99 Q88 101 84 99 Z" fill="#e0f1dd" stroke="#4d7fbe" stroke-width="2" />
-              <path d="M32 57q19-5 39 2M32 68q19-5 39 2M32 79q19-5 39 2M105 57q19-5 39-1M105 68q19-5 39-1M105 79q19-5 39-1" fill="none" stroke="#78a3c8" stroke-width="2" stroke-linecap="round" opacity=".58" />
-              <path d="M129 43v27l7-5 7 5V39" fill="#ef9279" stroke="#b76250" stroke-width="2" stroke-linejoin="round" />
-              <circle cx="152" cy="25" r="13" fill="#ffe075" stroke="#d8a64e" stroke-width="2" />
-              <path d="M152 14v-5M163 25h5M159 17l4-4" fill="none" stroke="#d8a64e" stroke-width="2" stroke-linecap="round" />
-              <path d="M27 24c0-8 7-14 15-14M29 26c5-2 8-6 9-12" fill="none" stroke="#6fa885" stroke-width="3" stroke-linecap="round" />
-              <path d="M56 20l2.5 6 6 2.5-6 2.5L56 37l-2.5-6-6-2.5 6-2.5L56 20Z" fill="#ffd5bf" stroke="#b76250" stroke-width="1.5" stroke-linejoin="round" />
-            </svg>
-            <span class="jnl-empty-polaroid-caption">第一页 · 等你来画</span>
+            <img :src="samplePhoto" alt="故宫屋檐上两只朝向不同的小兽" />
+            <span class="jnl-empty-polaroid-caption">屋檐上的小兽</span>
           </div>
-          <span class="jnl-empty-sticker">好奇<br />待续</span>
+          <span class="jnl-empty-sticker" aria-hidden="true">好奇<br />待续</span>
+          <small class="jnl-photo-credit">© Jan Bockaert · CC BY-SA 2.0<br />已裁切调色</small>
         </div>
         <div class="jnl-empty-copy">
           <span class="jnl-empty-kicker">空白手账页</span>
           <p class="jnl-empty-title">手记本还空着第一页</p>
-          <p class="muted">拍下身边让你好奇的东西，刘看山会自动把实拍图、知乎科普和你的问题记进这里。</p>
-          <button type="button" class="duo-3d-btn is-blue" @click="openPage('explore')">
-            去拍第一件好奇的东西
-          </button>
+          <p class="muted">点一点照片里的细节，或选一个好奇的问题。刘看山会把讲解和你的问题记进这里。</p>
+          <div class="jnl-first-actions">
+            <button type="button" class="duo-3d-btn is-blue" @click="exploreFromJournal('camera')">
+              去拍第一件好奇的东西
+            </button>
+            <button type="button" class="duo-3d-btn jnl-example-btn" aria-haspopup="dialog" @click="sampleOpen = true">
+              看看示例手记
+            </button>
+          </div>
         </div>
       </div>
       </div>
     </div>
+    </div>
+
+    <JournalSample v-if="sampleOpen" :photo="samplePhoto"
+      @close="sampleOpen = false" @explore="exploreFromJournal" />
 
     <!-- 知乎探索周报长图弹窗（家长专属：儿童态入口已收起，这里再兜一层） -->
     <Transition name="sheet">
@@ -739,7 +759,7 @@ function downloadWeekly() {
       :authors="authors"
       :entries="state.journal"
       :active-author="state.journalAuthorFilter || ''"
-      @close="authorStageOpen = false"
+      @close="closeAuthorStage"
       @pick="onAuthorStagePick"
       @filter="onAuthorStageFilter"
     />
@@ -754,3 +774,115 @@ function downloadWeekly() {
     />
   </section>
 </template>
+
+<style scoped>
+/* 纸页从导航下方开始滚动，顶栏与全屏舞台均留在滚动区域之外。 */
+.jnl-scroll {
+  position: absolute;
+  inset: var(--journal-top) 0 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 18px;
+}
+.jnl-scroll > .jnl-shell {
+  height: auto;
+  min-height: 100%;
+}
+.jnl-side > .jnl-authors-bar, .jnl-side > .jnl-stampbook {
+  flex: none;
+  min-height: auto;
+}
+.jnl-stampbook .jnl-stamp-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  flex: none;
+  height: auto;
+  min-height: 0;
+  gap: 12px;
+  padding: 18px 12px 20px;
+  overflow: visible;
+}
+.jnl-stampbook .jnl-stamp-stack::before { inset: 0; }
+/* 为三张邮票旋转、悬停展开后的外沿留空，按钮与说明各自占一行。 */
+.jnl-stamp-stack .jnl-stamp-deck {
+  width: min(328px, 100%);
+  height: auto;
+  aspect-ratio: 3 / 2;
+  margin: 0 0 6px;
+}
+.jnl-stamp-deck .jnl-stamp-deck-card { top: 48%; width: 40%; }
+.jnl-stamp-stack .jnl-stamp-stack-action {
+  height: auto;
+  min-height: 44px;
+  padding: 8px 18px;
+  line-height: 1.35;
+  background: #2663a7;
+}
+.jnl-stamp-stack .jnl-stamp-stack-hint {
+  margin: 0;
+  color: #435f68;
+  font: 500 .875rem/1.55 var(--body);
+  text-wrap: balance;
+}
+.jnl-cover {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(275px, 43%);
+  gap: 8px 18px;
+}
+.jnl-cover .jnl-downloads { grid-column: 1; justify-content: flex-start; }
+.jnl-cover:has(.jnl-downloads) .journal-friend { grid-area: 1 / 2 / 3 / 3; }
+.jnl-authors-head { flex-wrap: wrap; gap: 10px 6px; }
+.jnl-authors-head h3 {
+  display: flex; gap: 7px; align-items: center; margin: 0;
+  color: #183d65; font: 700 1rem/1.35 var(--body);
+}
+.jnl-authors-head h3 i {
+  width: 25px; height: 25px; color: white; background: #0066ff;
+  font: 600 1rem/1 var(--body); border: 0; border-radius: 6px;
+}
+.jnl-authors-tip { font: 400 .86rem/1.6 var(--body); color: #4f6475; }
+.jnl-authors-stage-btn {
+  min-height: 44px;
+  font-size: .9rem;
+  color: #fff;
+  background: #225999;
+  border-color: #16457b;
+  box-shadow: 0 3px 0 #153d69;
+}
+.jnl-authors-stage-btn:hover { background: #174b86; }
+.jnl-authors-stage-btn b { color: #ffdf73; }
+.jnl-empty-first { grid-template-columns: minmax(172px, 28%) minmax(0, 1fr); }
+.jnl-empty-art { width: min(100%, 280px); }
+.jnl-empty-polaroid img {
+  display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover;
+  border-radius: 2px; border: 1px solid #435a7530;
+}
+.jnl-empty-polaroid-caption { font: 600 .88rem/1.5 var(--body); }
+.jnl-empty-sticker { bottom: 62px; }
+.jnl-photo-credit { display: block; margin-top: 13px; color: #536977; font-size: .75rem; text-align: center; }
+.jnl-first-actions { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.jnl-first-actions .duo-3d-btn { font: 600 .875rem/1.35 var(--body); }
+.jnl-first-actions .jnl-example-btn {
+  background: #fffdf5; color: #21578d; border-color: #78a8d2;
+  box-shadow: 0 4px 0 #9fbdd3; transform: rotate(.6deg);
+}
+@media (min-width: 1410px) {
+  .jnl-cover:has(.jnl-downloads) { grid-template-columns: 1fr auto minmax(315px, 36%); }
+  .jnl-cover:has(.jnl-downloads) .journal-friend { grid-area: 1 / 3; }
+  .jnl-cover .jnl-downloads { grid-area: 1 / 2; }
+}
+@media (max-width: 959px) {
+  /* 窄屏把星图入口放在封面和月历之间，邮票册仍留在月历下方。 */
+  .jnl-side { display: contents; }
+  .jnl-stampbook { order: 2; }
+}
+@media (max-width: 620px) {
+  .jnl-cover { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .jnl-cover:has(.jnl-downloads) .journal-friend { grid-area: auto; }
+  .jnl-empty-first { grid-template-columns: minmax(0, 1fr); }
+  .jnl-empty-art { width: min(85%, 230px); justify-self: center; }
+  .jnl-first-actions { justify-content: center; }
+  .jnl-first-actions .duo-3d-btn { padding: 0 10px; font-size: .8125rem; }
+}
+</style>

@@ -107,6 +107,7 @@
          并排站在摄像头画面下方的空白处、贴画面左边；位置由 explore.js 按相框实际位置写进
          --pa-tools-left / --pa-tools-top（窄屏画面铺满时停在底栏上沿）。 -->
     <div class="stage-tools" id="stage-tools">
+      <button type="button" id="exit-example" class="pill small" hidden>退出示例</button>
       <button type="button" class="icon-btn" id="btn-album" aria-label="上传照片" title="从相册选一张图">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="8.6" cy="10" r="1.4"/><path d="M4.5 17.5l4.6-4.6 3.4 3.4 2.8-2.8 4.2 4.2"/></svg>
         <span class="album-label">选照片</span>
@@ -176,19 +177,19 @@
     <path class="vision-float-link-line" id="vision-float-link-line"></path>
     <circle class="vision-float-link-dot" id="vision-float-link-dot" r="6"></circle>
   </svg>
-  <!-- 来源鉴权工作台：把收集 → 识别 → 知乎检索 → 原文核验画成流线卡片，
+  <!-- 出处追踪面板：把收集 → 识别 → 知乎检索 → 出处标注画成流线卡片，
        桌面端放大显示，手机端直接作为窗口展示。原 reply-meta 节点由脚本搬进 #vf-meta-slot。 -->
-  <div class="vision-float" id="vision-float" hidden role="region" aria-label="来源鉴权与识别流程">
+  <div class="vision-float" id="vision-float" hidden role="region" aria-label="识别与查找出处的过程">
     <header class="vf-head">
       <div class="vf-head-copy">
-        <span class="vf-kicker"><i>鉴</i> 来源鉴权</span>
-        <strong class="vf-title" id="vf-title">收集画面线索，逐层核验知乎来源</strong>
+        <span class="vf-kicker"><i>知</i> 查找出处</span>
+        <strong class="vf-title" id="vf-title">根据画面线索查找知乎原文</strong>
       </div>
-      <span class="vf-status" id="vf-status" data-state="running">核验中</span>
-      <code class="vf-md5" id="vf-md5" hidden title="来源 MD5 校验码"></code>
+      <span class="vf-status" id="vf-status" data-state="running">查找中</span>
+      <code class="vf-md5" id="vf-md5" hidden title="MD5 根据作者、标题和链接生成，仅用于区分来源记录"></code>
     </header>
     <div class="vf-meta-slot" id="vf-meta-slot"></div>
-    <div class="vf-flow" id="vf-flow" aria-label="内容收集、识别、检索与来源核验流向">
+    <div class="vf-flow" id="vf-flow" aria-label="内容收集、识别、检索与标注出处的过程">
       <!-- 参考原图：浅色轨道 + 多组蓝紫半透明流线。每条线独立 pathLength=1，
            由脚本按真实进程逐组激活；组内再按 --vf-delay 一条条慢慢画出来。 -->
       <svg class="vf-flow-lines" viewBox="0 0 1000 360" preserveAspectRatio="none" aria-hidden="true">
@@ -257,12 +258,12 @@
         <h4><i>3</i><span><small>Step 3</small>知乎检索</span></h4>
         <div class="vf-col-cards" id="vf-col-search"></div>
       </section>
-      <section class="vf-col" data-vf-stage="verify" aria-label="来源核验">
-        <h4><i>4</i><span><small>Step 4</small>来源核验</span></h4>
+      <section class="vf-col" data-vf-stage="verify" aria-label="标注出处">
+        <h4><i>4</i><span><small>Step 4</small>标注出处</span></h4>
         <div class="vf-col-cards" id="vf-col-verify"></div>
       </section>
     </div>
-    <p class="vision-float-chain" id="vision-float-chain" aria-hidden="true" hidden></p>
+    <p class="vision-float-chain" id="vision-float-chain" role="status" hidden></p>
   </div>
 
   <!-- 灵动岛：透明外层容器，里面是「讲稿岛」+ 可选的「附属岛」+「操作岛」三张纸卡 -->
@@ -277,6 +278,40 @@
           <p class="hero-sub">把镜头对准好奇的东西，点一下，我讲给你听。</p>
           <!-- vision-provider-notice -->
           <!-- speech-provider-notice -->
+        </section>
+
+        <!-- 嵌入主页在新照片尚未点选时显示。独立页仍用上面的标题。 -->
+        <section class="pu-guide" hidden aria-label="怎样点选照片">
+          <svg class="pu-art" width="216" height="170" viewBox="0 0 216 170" fill="none"
+               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M34 89C18 53 56 10 99 14c43 4 88 37 85 75-3 36-33 62-78 59-37-2-60-26-72-59Z" fill="#eaf3ff"/>
+            <circle cx="80" cy="46" r="36" fill="#fff4be" stroke="#edb133" stroke-width="2.5" stroke-dasharray="8 7"/>
+            <circle cx="80" cy="46" r="22" fill="#ffda66" stroke="#c8851c" stroke-width="3"/>
+            <circle cx="80" cy="46" r="10" fill="#fffdf7"/>
+            <path d="m37 44-13-1m19-16-10-8m25 92-18 6m114-79 9-14m-1 26 17-3" stroke="#176ce0" stroke-width="4"/>
+            <path d="m187 80 4 10 10 4-10 4-4 10-4-10-10-4 10-4ZM35 76l3 7 7 3-7 3-3 7-3-7-7-3 7-3Z" fill="#ffcf4b"/>
+            <g transform="rotate(-32 111 95)" stroke="#1c416b" stroke-width="3.5">
+              <path d="M99 144c0-10-9-16-15-24L68 95c-4-7 4-15 11-11l21 16 1-53c0-14 20-14 20 0v28c1-11 18-11 19 0v6c2-10 17-8 18 1l1 9c2-8 14-6 15 3l-1 15c-1 16-11 22-13 35Z" fill="#c2d9f3" stroke="none" transform="translate(3 4)"/>
+              <path d="M94 137c0-9-9-15-15-23L65 94c-5-9 4-17 12-11l23 17 1-53c0-14 20-14 20 0v28c1-11 18-11 19 0v6c2-10 17-8 18 1l1 9c2-8 14-6 15 3l-1 15c-1 15-12 21-13 31Z" fill="#fffefa"/>
+              <path d="m121 75 .3 12m19-6 .4 9m18 1 .2 7M100 100q7 4 9 12" />
+              <path d="M105 128q16 4 35 2 16-1 27-12l-11 19-58-1Z" fill="#dbeaf7" stroke="none"/>
+              <path d="M94 132q29 5 66 1 6-1 6 5l-1 14q-35 6-76-1l-1-14q0-6 6-5Z" fill="#1772ec"/>
+              <path d="M98 138q14 2 32 1" stroke="#95caff" stroke-width="3"/>
+              <circle cx="153" cy="143" r="4" stroke="none" fill="#ffdb68"/>
+            </g>
+          </svg>
+          <div class="pu-copy" role="status">
+            <div class="pu-ready" id="photo-ready">
+              <strong>指一指照片里你好奇的地方</strong>
+              <p>不知道它叫什么，也能点。</p>
+            </div>
+            <div class="pu-ready" id="example-ready" hidden>
+              <strong>点一点屋檐上的小兽</strong>
+              <p>用留存的知乎资料，跟看山一起找答案。</p>
+              <small>© Jan Bockaert · CC BY-SA 2.0 · 已裁切调色</small>
+            </div>
+            <strong class="pu-pending">照片准备中…</strong>
+          </div>
         </section>
 
         <!-- 讲述（讲稿纸）：先小气泡，再展开 -->
@@ -342,6 +377,7 @@
               </p>
               <h2 class="reply-heading" id="reply-heading">你发现了什么？</h2>
               <p class="reply" id="reply"></p>
+              <canvas id="point-detail" hidden width="672" height="304" role="img" aria-label="你刚才指到的照片细节"></canvas>
               <button type="button" class="pill small" id="speech-retry" hidden>再听一次</button>
               <section id="source-receipt" hidden aria-label="讲述来源">
                 <div class="receipt-line">
@@ -374,8 +410,11 @@
             </div>
             <ol class="qa-thread" id="qa-thread" hidden></ol>
             <div class="guide-actions" id="guide-actions" hidden>
+              <button type="button" class="pill small" id="offline-discovery" hidden>体验完整示例</button>
+              <button type="button" class="pill small" id="example-journal" hidden>查看示例手记</button>
               <button type="button" class="pill small" id="zoom-detail" hidden>放大这里再指</button>
               <button type="button" class="pill small solid" id="retry" hidden>再试一次</button>
+              <span id="offline-hint" hidden>换张示例照片，用留存的知乎资料试试追问、看依据和手记。</span>
             </div>
 
           </div>

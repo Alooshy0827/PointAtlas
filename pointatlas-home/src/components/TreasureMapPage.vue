@@ -2,18 +2,13 @@
 import '../styles/treasure-duo.css'
 import DuoIcon from './DuoIcon.vue'
 import TreasureSidePanel from './TreasureSidePanel.vue'
-// 知乎藏宝图（多邻国路径交互风格 × 指间万象手绘纸感）：
-// - 每个户外主题是一个彩色 3D 单元横幅 + 纵向 S 形蜿蜒圆钮踏脚石路径
-// - 刘看山直接站在路径内侧弯道旁陪伴加油，当前任务上方浮出跳动提示气泡
-// - 每 4 站末端挂一枚里程碑「手账宝箱」，支持随时预览或通关合成知乎寻宝手账长图
-// - 桌面端双栏（最左固定探险侧栏、右侧路径居中），移动端自动折叠为紧凑顶栏 + 抽屉
+import TreasureTrailArt from './TreasureTrailArt.vue'
+import TreasureStamp from './TreasureStamp.vue'
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import {
   state,
-  loadTreasureMap,
   openTreasure,
   startQuest,
-  discoverCustomQuest,
   treasureList,
   routeTreasures,
   treasureStats,
@@ -22,7 +17,6 @@ import {
   isChildMode,
   toast
 } from '../store/home.js'
-import { SCENE_SHORTCUTS } from '../data/treasure-fallback.js'
 import {
   buildJournalText,
   renderJournalCanvas,
@@ -34,11 +28,11 @@ import {
   recommendTreasure,
   personaMascotVoice
 } from '../lib/memory-treasure.js'
-import StampArt from './StampArt.vue'
 import Mascot3DRunner from './Mascot3DRunner.vue'
 
-const queryInput = ref('')
 const mobileBuryOpen = ref(false)
+const trailScrolled = ref(false)
+useEscape(() => { mobileBuryOpen.value = false }, { enabled: () => mobileBuryOpen.value && !state.overlayShown && !state.settings })
 const journalOpen = ref(false)
 useEscape(() => { journalOpen.value = false }, { enabled: () => journalOpen.value })
 const journalBusy = ref(false)
@@ -46,8 +40,31 @@ const journalTitle = ref('')
 const journalDraft = ref('')
 const journalImg = ref('')
 
-// 多邻国经典 S 形水平偏移序列（单位 px，4 站 + 终点宝箱柔和摆动）
-const NODE_OFFSETS = [0, -54, -74, -26, 42, 70, 34, -28]
+// 每个坐标都是当前路线宽度的百分比。图章与下一个弯道共用这个坐标，末段落在宝箱上。
+const STOPS = [22, 73, 28, 78]
+const SCENES = {
+  'city-engineering': ['town', 'bus', 'bridge', 'park'],
+  'old-eaves': ['pavilion', 'bridge', 'lantern', 'pavilion'],
+  'plant-mechanisms': ['pond', 'park', 'grove', 'pond'],
+  'micro-nature': ['grove', 'pond', 'park', 'grove'],
+  custom: ['park', 'town', 'pond', 'bridge']
+}
+
+function stopX(index, unit) {
+  if (index === unit.items.length) return 50
+  const x = STOPS[index % STOPS.length]
+  return unit.uIdx % 2 ? 100 - x : x
+}
+
+function roadPath(index, unit) {
+  const start = stopX(index, unit)
+  const end = stopX(index + 1, unit)
+  const bend = (end > start ? 1 : -1) * (end === 50 ? 11 : 4)
+  // 绕开当前卡片下缘或下一张卡片上缘，避免横向的虚线被按钮盖住。
+  const [a, b] = isSpotlight(unit.items[index]) ? [94, 45]
+    : unit.items[index + 1]?.id === unitFocusId.value ? [60, 8] : [81, 19]
+  return `M ${start} 0 C ${start - bend} ${a}, ${end + bend} ${b}, ${end} 100`
+}
 
 // 每个单元配一套温润耐看的 3D 顶色 + 深色厚底边（不刺眼、契合纸墨色调）
 const UNIT_THEMES = {
@@ -59,44 +76,16 @@ const UNIT_THEMES = {
 }
 
 const stats = computed(() => treasureStats())
-const routeTotal = computed(() => state.treasureRoutes.length + (state.treasureCustom.length ? 1 : 0))
-const progressPct = computed(() => (stats.value.total ? Math.round((stats.value.found / stats.value.total) * 100) : 0))
-
 const memoryRec = computed(() =>
   recommendTreasure(treasureList(), state.treasureProgress, state.memory, state.atlas)
 )
-const personaSummary = computed(() => {
-  const mem = state.memory || {}
-  const p = mem.persona || {}
-  const profile = mem.interest_profile || p || {}
-  return {
-    title: p.title || '成长中的看山',
-    note: p.trait_note || '理性知识与温暖故事均衡搭配，会用轻松适中的节奏引导你观察。',
-    scienceRatio: typeof p.science_ratio === 'number' ? p.science_ratio : 50,
-    totalTurns: Number(p.total_turns) || 0,
-    treasuresFound: Math.max(Number(p.treasures_found) || 0, stats.value.found),
-    topInterest: profile.top_interest || '',
-    hasMemory: Boolean(
-      (mem.long_term && mem.long_term.length)
-      || (mem.treasure_history && mem.treasure_history.length)
-      || Number(p.total_turns) > 0
-    )
-  }
-})
-
 function isRecommended(item) {
   return !!item?.id && memoryRec.value?.item?.id === item.id
 }
 
-// 顶部单元筛选条已下线（改成横幅左右箭头切换单元），routeTabs 不再需要
-
 const units = computed(() => {
-  // 顶部筛选条已下线，改成横幅左右箭头切换单元；这里固定取全部单元，
-  // state.treasureFilter 仍可能被侧栏写入，但不再影响路径渲染。
-  const filter = 'all'
   const list = []
   state.treasureRoutes.forEach((route, idx) => {
-    if (filter !== 'all' && filter !== route.id) return
     const items = routeTreasures(route.id)
     if (!items.length) return
     const found = items.filter(isTreasureFound).length
@@ -112,16 +101,15 @@ const units = computed(() => {
       found,
       total: items.length,
       done: items.length > 0 && found === items.length,
-      mascotSide: idx % 2 === 0 ? 'right' : 'left'
     })
   })
-  if ((filter === 'all' || filter === 'custom') && state.treasureCustom.length) {
+  if (state.treasureCustom.length) {
     const items = state.treasureCustom
     const found = items.filter(isTreasureFound).length
     list.push({
       id: 'custom',
       unitNo: state.treasureRoutes.length + 1,
-      name: '我从知乎新挖的宝藏',
+      name: '我的自选路线',
       scene: '自定义户外任务 · 含待发现点',
       hint: '把知乎好帖或身边好奇变成专属寻宝关卡',
       theme: UNIT_THEMES.custom,
@@ -129,7 +117,6 @@ const units = computed(() => {
       found,
       total: items.length,
       done: items.length > 0 && found === items.length,
-      mascotSide: 'right'
     })
   }
   return list
@@ -183,6 +170,7 @@ const visibleUnits = computed(() => {
   return u ? [{ ...u, uIdx: unitIdx.value }] : []
 })
 
+watch(() => visibleUnits.value[0]?.id, () => { trailScrolled.value = false })
 const canPrevUnit = computed(() => !childMode.value && unitIdx.value > 0)
 const canNextUnit = computed(() => !childMode.value && unitIdx.value >= 0 && unitIdx.value < units.value.length - 1)
 
@@ -209,27 +197,6 @@ const unitFocusId = computed(() => {
   return pending ? pending.id : ''
 })
 
-function nodeOffset(idx, unitIdx) {
-  const base = NODE_OFFSETS[idx % NODE_OFFSETS.length]
-  return unitIdx % 2 === 0 ? base : -base
-}
-
-// 两个节点之间的弯路：从上一个节点底边中点弯到当前节点顶边中点。
-// delta = 上一个节点相对当前节点的水平偏移（px）；宽度与左偏移交给 CSS 按 --f 缩放（手机端 0.55），
-// SVG 里只画归一化的 S 形，描边用 non-scaling-stroke 保持粗细。
-function connectorStyleFor(delta) {
-  return {
-    '--w': Math.abs(delta) + 24 + 'px',
-    '--x0': Math.min(0, delta) - 12 + 'px'
-  }
-}
-
-function connectorPathFor(delta) {
-  const prev = delta > 0 ? 100 : delta < 0 ? 0 : 50
-  const cur = delta > 0 ? 0 : delta < 0 ? 100 : 50
-  return `M ${prev} 0 C ${prev} 50, ${cur} 50, ${cur} 100`
-}
-
 function nodeState(item) {
   if (isTreasureFound(item)) return 'done'
   if (state.activeQuest?.id === item.id) return 'quest'
@@ -242,112 +209,51 @@ function isSpotlight(item) {
   return unitFocusId.value === item.id
 }
 
-// 浮层卡片落位（第六轮）：桌面 ≥1120 按实测可用空间决定贴节点右侧还是左侧，
-// 并把宽度收进「视口 - 16」以内；卡片左/右缘贴的是节点盒外缘（节点盒 = 石头 + 铭牌），
-// 所以永远不会压住焦点节点铭牌。窄屏由 CSS 统一改成贴节点下方，不需要测量。
+// 行动卡只用本行另一侧的空间，按路径宽度测量，不能越过左侧面板或右侧边界。
 const popEl = ref(null)
 const popSide = ref('right')
 const popWidth = ref('')
-let popTimer = 0
-
-// 用函数 ref 接元素：浮层在 v-for 里渲染，字符串 ref 在 v-for 中会被收成数组
-function setPopEl(el) {
-  popEl.value = el || null
-  if (el) nextTick(measurePopover)
-}
+let observer
 
 function measurePopover() {
-  const el = popEl.value
-  if (!el || typeof window === 'undefined') return
-  const vw = document.documentElement.clientWidth || window.innerWidth || 0
-  if (vw < 1120) { popSide.value = 'right'; popWidth.value = ''; return }
-  const node = el.parentElement
-  if (!node) return
-  const nr = node.getBoundingClientRect()
-  const cap = node.querySelector('.tmd-node-caption')
-  const cr = cap ? cap.getBoundingClientRect() : nr
-  const GAP = 12      // 卡片与节点盒外缘的间距
-  const EDGE = 16     // 卡片与视口边的最小留白
-  const MAXW = 300
-  const MINW = 220    // 再窄就换到另一侧
-  const roomRight = vw - EDGE - (Math.max(nr.right, cr.right) + GAP)
-  const roomLeft = Math.min(nr.left, cr.left) - GAP - EDGE
-  if (roomRight >= MINW) {
-    popSide.value = 'right'
-    popWidth.value = Math.min(MAXW, Math.floor(roomRight)) + 'px'
-  } else if (roomLeft >= MINW) {
-    popSide.value = 'left'
-    popWidth.value = Math.min(MAXW, Math.floor(roomLeft)) + 'px'
-  } else {
-    // 两侧都不够宽：取更宽的一侧，宽度夹在 160–300 之间（≥1120 且左侧有侧栏时实际走不到这里）
-    popSide.value = roomRight >= roomLeft ? 'right' : 'left'
-    popWidth.value = Math.max(160, Math.min(MAXW, Math.floor(Math.max(roomRight, roomLeft)))) + 'px'
+  const node = popEl.value?.closest('.tmd-node')
+  const row = node?.closest('.tmd-node-row')
+  if (!row) return
+  const box = node.getBoundingClientRect()
+  const track = row.getBoundingClientRect()
+  const left = box.left - track.left
+  const right = track.right - box.right
+  popSide.value = right >= left ? 'right' : 'left'
+  popWidth.value = Math.max(0, Math.min(282, Math.floor(Math.max(left, right) - 18))) + 'px'
+}
+
+function setPopEl(el) {
+  if (el === popEl.value) return
+  observer?.disconnect()
+  popEl.value = el
+  if (!el) return
+  const row = el.closest('.tmd-node-row')
+  if (row && typeof ResizeObserver === 'function') {
+    observer = new ResizeObserver(measurePopover)
+    observer.observe(row)
   }
-}
-
-function scheduleMeasure() {
   nextTick(measurePopover)
-  clearTimeout(popTimer)
-  popTimer = setTimeout(measurePopover, 350)   // 字体/图片落位后再量一次
 }
 
-function onPopoverResize() { measurePopover() }
-
-onMounted(() => {
-  scheduleMeasure()
-  window.addEventListener('resize', onPopoverResize)
-})
+onMounted(() => window.addEventListener('resize', measurePopover))
 onBeforeUnmount(() => {
-  clearTimeout(popTimer)
-  window.removeEventListener('resize', onPopoverResize)
+  observer?.disconnect()
+  window.removeEventListener('resize', measurePopover)
 })
-watch(
-  [unitFocusId, pickedUnitId, childMode, () => visibleUnits.value.length],
-  () => { scheduleMeasure() }
-)
 
 function thumbOf(item) {
   return treasureFoundInfo(item)?.thumb || ''
 }
 
 function mascotQuoteFor(unit) {
-  const lead = unit.items.find(i => isSpotlight(i) && i.zhihu_ready)
-    || unit.items.find(i => !isTreasureFound(i) && i.zhihu_ready)
-    || unit.items.find(i => i.zhihu_ready)
-    || unit.items[0]
-  return personaMascotVoice(unit, state.memory?.persona || {}, lead, memoryRec.value)
-}
-
-const hotTopics = computed(() => (Array.isArray(state.topics) ? state.topics.slice(0, 3) : []))
-
-async function pickHotTopic(topic) {
-  if (!topic?.title || state.treasureDiscoverBusy) return
-  const isPostUrl = /^https:\/\/([a-z0-9-]+\.)*zhihu\.com\/(?:question\/\d+|answer\/\d+|p\/\d+)/i.test(topic.url || '')
-  const input = isPostUrl ? `${topic.title} ${topic.url}` : topic.title
-  const res = await discoverCustomQuest(input, '')
-  if (res?.item) {
-    mobileBuryOpen.value = false
-    if (state.treasureFilter !== 'all' && state.treasureFilter !== 'custom') {
-      state.treasureFilter = 'custom'
-    }
-  }
-}
-
-async function submitDiscover(scene = '') {
-  const q = scene ? '' : queryInput.value.trim()
-  const chosenScene = scene || ''
-  if (!q && !chosenScene) {
-    toast('输入一个户外事物、粘贴知乎链接，或点快捷场景试试～')
-    return
-  }
-  const res = await discoverCustomQuest(q || chosenScene, chosenScene)
-  if (res?.item) {
-    queryInput.value = ''
-    mobileBuryOpen.value = false
-    if (state.treasureFilter !== 'all' && state.treasureFilter !== 'custom') {
-      state.treasureFilter = 'custom'
-    }
-  }
+  const lead = unit.items.find(isSpotlight) || unit.items[0]
+  if (!unit.done && lead?.spot_tip) return lead.spot_tip
+  return personaMascotVoice(unit, state.memory?.persona || {}, lead)
 }
 
 async function openJournal(title, rawItems) {
@@ -355,7 +261,7 @@ async function openJournal(title, rawItems) {
     .filter(isTreasureFound)
     .map(item => ({ item, progress: treasureFoundInfo(item) }))
   if (!lit.length) {
-    toast('先出门点亮至少 1 处宝藏，就能打开寻宝手账宝箱啦～')
+    toast('先在照片里点亮一处宝藏，就能打开寻宝手账啦～')
     return
   }
   journalTitle.value = title
@@ -373,7 +279,7 @@ async function openJournal(title, rawItems) {
 }
 
 function openAllJournal() {
-  openJournal('知乎藏宝图 · 户外探索手账', treasureList())
+  openJournal('知乎藏宝图 · 照片探索手账', treasureList())
 }
 
 async function copyJournalDraft() {
@@ -389,24 +295,19 @@ function downloadJournal() {
 </script>
 
 <template>
-  <section class="page" data-page="map" aria-labelledby="tmap-title">
+  <section class="page" data-page="map" aria-label="知乎藏宝图">
     <div class="page-art" aria-hidden="true"></div>
 
     <div class="page-body tmd-shell">
-      <!-- A. 战绩条已移到单元横幅下方（顺序：单元横幅 → 战绩条 → 看山气泡与路径） -->
-
-      <!-- B. 移动端顶条 + 折叠「添加目标」抽屉 + 桌面端侧栏：全部由 TreasureSidePanel 渲染 -->
       <TreasureSidePanel
         :mobile-open="mobileBuryOpen"
+        :focus-id="unitFocusId"
         @toggle="mobileBuryOpen = !mobileBuryOpen"
         @close="mobileBuryOpen = false"
         @journal="openAllJournal"
       />
 
-      <!-- C. 单元筛选条已下线：改成横幅左右箭头切换单元 -->
-
-      <!-- D. 主体：一次只显示一个单元，路径居中；桌面端侧栏由 TreasureSidePanel 内部渲染 -->
-      <div class="tmd-layout">
+      <div class="tmd-layout" @pointerdown="mobileBuryOpen = false" @focusin="mobileBuryOpen = false">
         <main class="tmd-main">
           <section
             v-for="unit in visibleUnits"
@@ -418,74 +319,60 @@ function downloadJournal() {
               '--unit-soft': unit.theme.soft
             }"
           >
-            <!-- 横幅 + 左右切换箭头（箭头放在横幅左右两侧；儿童态不渲染） -->
-            <div class="tmd-switch">
-              <button
-                v-if="!childMode"
-                type="button"
-                class="tmd-arrow is-prev"
-                :disabled="!canPrevUnit"
-                aria-label="上一个单元"
-                @click="goUnit(-1)"
-              >
-                <span class="tmd-arrow-ico"><DuoIcon name="chevron-left" /></span>
-              </button>
-
-              <!-- 多邻国式彩色单元横幅：大圆角色块 + 白色小标签 + 大标题 + 右侧图标按钮（带竖分隔线） -->
-              <header class="tmd-banner">
-                <div class="tmd-banner-copy">
-                  <span class="tmd-banner-kicker">第 {{ unit.unitNo }} 单元 · {{ unit.found ? `${unit.found}/${unit.total} 已点亮` : '等你点亮第一站' }}</span>
-                  <h3 class="tmd-banner-title">{{ unit.name }}</h3>
-                  <p class="tmd-banner-sub">{{ unit.scene }}</p>
-                </div>
-                <button type="button" class="tmd-banner-btn" aria-label="路线手账" title="路线手账" @click="openJournal(unit.name, unit.items)">
-                  <DuoIcon name="list" />
-                  <span>路线手账</span>
+            <div class="tmd-unit-head">
+              <!-- 横幅 + 左右切换箭头（箭头放在横幅左右两侧；儿童态不渲染） -->
+              <div class="tmd-switch">
+                <button
+                  v-if="!childMode"
+                  type="button"
+                  class="tmd-arrow is-prev"
+                  :disabled="!canPrevUnit"
+                  aria-label="上一个单元"
+                  @click="goUnit(-1)"
+                >
+                  <span class="tmd-arrow-ico"><DuoIcon name="chevron-left" /></span>
                 </button>
-              </header>
 
-              <button
-                v-if="!childMode"
-                type="button"
-                class="tmd-arrow is-next"
-                :disabled="!canNextUnit"
-                aria-label="下一个单元"
-                @click="goUnit(1)"
-              >
-                <span class="tmd-arrow-ico"><DuoIcon name="chevron-right" /></span>
-              </button>
+                <header class="tmd-banner">
+                  <div class="tmd-banner-copy">
+                    <span class="tmd-banner-kicker">第 {{ unit.unitNo }} 单元 · {{ unit.done ? '已集齐' : '照片探索' }}</span>
+                    <h3 class="tmd-banner-title">{{ unit.name }}</h3>
+                    <p class="tmd-banner-sub">{{ unit.scene }}</p>
+                  </div>
+                </header>
+
+                <button
+                  v-if="!childMode"
+                  type="button"
+                  class="tmd-arrow is-next"
+                  :disabled="!canNextUnit"
+                  aria-label="下一个单元"
+                  @click="goUnit(1)"
+                >
+                  <span class="tmd-arrow-ico"><DuoIcon name="chevron-right" /></span>
+                </button>
+              </div>
+
+              <header class="tmd-stats" aria-label="本单元收集进度">
+                <b>本单元收集</b>
+                <span class="tmd-steps" aria-hidden="true">
+                  <i v-for="item in unit.items" :key="item.id" :class="{ 'is-lit': isTreasureFound(item) }"></i>
+                </span>
+                <strong aria-live="polite">{{ unit.found }} / {{ unit.total }}</strong>
+                <span class="tmd-all-count">全部 {{ stats.found }} / {{ stats.total }}</span>
+              </header>
             </div>
 
-            <!-- 战绩条：放在单元横幅下面、看山气泡与路径上面（多邻国式图标 + 粗体数字，无底色卡片） -->
-            <header v-if="stats.found" class="tmd-stats" aria-label="探索进度">
-              <div class="tmd-stat" data-tone="gold">
-                <span class="tmd-stat-ico"><DuoIcon name="star" /></span>
-                <b>{{ stats.found }}/{{ stats.total }}</b>
-              </div>
-              <div class="tmd-stat" data-tone="blue">
-                <span class="tmd-stat-ico"><DuoIcon name="gem" /></span>
-                <b>{{ stats.zhihuCount }}</b>
-              </div>
-              <div class="tmd-stat" data-tone="green">
-                <span class="tmd-stat-ico"><DuoIcon name="trophy" /></span>
-                <b>{{ stats.routesDone }}/{{ routeTotal }}</b>
-              </div>
-              <div class="tmd-stat" data-tone="violet">
-                <span class="tmd-stat-ico"><DuoIcon name="book" /></span>
-                <b>{{ progressPct }}%</b>
-              </div>
-            </header>
-            <p v-else class="tmd-start-tip">点一下亮着的关卡，领任务去拍照。</p>
-
-            <div class="tmd-path">
-              <!-- 路径上只保留看山短气泡；展开的推荐内容已整块移到左侧侧栏（TreasureSidePanel） -->
-              <aside class="tmd-guide" aria-label="看山记得你">
+            <div class="tmd-path" tabindex="0" role="region" :aria-label="unit.name + '任务路线'"
+              @scroll.passive="trailScrolled = $event.currentTarget.scrollTop > 4">
+              <aside class="tmd-guide" :data-scrolled="trailScrolled" aria-label="看山提示">
                 <div class="tmd-guide-row">
-                  <Mascot3DRunner class="tmd-guide-img" />
+                  <!-- 看山在 body 的独立图层上，滚动路线时避免它越过吸顶栏。 -->
+                  <Mascot3DRunner class="tmd-guide-img"
+                    :hide-selectors="['.tmd-mobile-bar [aria-expanded=true]', '.tmd-guide[data-scrolled=true]']" />
                   <div class="tmd-guide-bubble">
                     <div class="tmd-guide-kicker">
-                      <b>看山记得你</b>
-                      <span class="tmd-persona-pill">{{ personaSummary.title }}</span>
+                      <b>{{ unit.done ? '看山说' : '看山提示' }}</b>
                     </div>
                     <p>{{ mascotQuoteFor(unit) }}</p>
                   </div>
@@ -497,11 +384,20 @@ function downloadJournal() {
                   v-for="(item, idx) in unit.items"
                   :key="item.id"
                   class="tmd-node-row"
-                  :style="{ '--dx': nodeOffset(idx, unit.uIdx) + 'px' }"
+                  :style="{ '--stop': stopX(idx, unit) + '%' }"
                 >
+                  <svg class="tmd-road" aria-hidden="true" width="100%" height="120" fill="none"
+                    viewBox="0 0 100 100" preserveAspectRatio="none"
+                    :class="{ 'is-lit': isTreasureFound(item) }">
+                    <path :d="roadPath(idx, unit)" class="tmd-road-bed" fill="none" stroke="#f8e4b8"
+                      stroke-width="18" vector-effect="non-scaling-stroke" />
+                    <path :d="roadPath(idx, unit)" class="tmd-road-dash" fill="none" stroke="#ad783d"
+                      stroke-width="4" stroke-dasharray="9 11" vector-effect="non-scaling-stroke" />
+                  </svg>
+                  <TreasureTrailArt v-if="!isSpotlight(item)" class="tmd-landmark"
+                    :kind="(SCENES[unit.id] || SCENES.custom)[idx % 4]" />
+
                   <div class="tmd-node" :data-state="nodeState(item)" :data-focus="isSpotlight(item)">
-                    <!-- 当前焦点节点的浮层卡片：桌面贴节点盒外缘（右侧放不下翻左侧，宽度由 JS 收进视口内），
-                         窄屏由 CSS 统一改成贴节点下方；任何情况下都不压看山气泡、战绩条与本节点铭牌 -->
                     <div
                       v-if="isSpotlight(item)"
                       :ref="setPopEl"
@@ -509,14 +405,12 @@ function downloadJournal() {
                       :data-side="popSide"
                       :style="popWidth ? { '--pop-w': popWidth } : undefined"
                     >
-                      <h4 class="tmd-popover-title">{{ item.zhihu_ready ? item.zhihu_title : item.target }}</h4>
-                      <p class="tmd-popover-sub">
-                        找「{{ item.target }}」<template v-if="item.zhihu_author"> · @{{ item.zhihu_author }}</template>
-                      </p>
+                      <h4 class="tmd-popover-title">{{ state.activeQuest?.id === item.id ? '正在找' : isRecommended(item) ? '看山推荐' : '下一站' }} · {{ item.target }}</h4>
+                      <p class="tmd-popover-sub">{{ item.zhihu_ready ? item.zhihu_title : item.where_to_find || '拍照或选图，点中目标' }}</p>
                       <div class="tmd-popover-actions">
                         <button type="button" class="tmd-btn is-white" @click="openTreasure(item)">看线索</button>
                         <button type="button" class="tmd-btn is-gold" @click="startQuest(item)">
-                          {{ state.activeQuest?.id === item.id ? '去拍照' : '领任务出发' }}
+                          {{ state.activeQuest?.id === item.id ? '去找找' : '领任务出发' }}
                         </button>
                       </div>
                       <span class="tmd-popover-arrow" aria-hidden="true"></span>
@@ -531,8 +425,9 @@ function downloadJournal() {
                       @click="openTreasure(item)"
                     >
                       <span class="tmd-stone-face">
+                        <span class="tmd-stop-number" aria-hidden="true">{{ idx + 1 }}</span>
                         <span class="tmd-stone-art">
-                          <StampArt :label="item.target" :planet="item.planet || ''" :thumb="thumbOf(item)" />
+                          <TreasureStamp :item="item" :thumb="thumbOf(item)" />
                         </span>
                         <span v-if="isTreasureFound(item)" class="tmd-stone-badge" data-kind="check">
                           <DuoIcon name="check" />
@@ -543,43 +438,11 @@ function downloadJournal() {
                       </span>
                     </button>
 
-                    <!-- 节点下方铭牌：知乎问题做主角 -->
-                    <button
-                      type="button"
-                      class="tmd-node-caption"
-                      :data-zhihu="!!item.zhihu_ready"
-                      @click="openTreasure(item)"
-                    >
-                      <template v-if="item.zhihu_ready">
-                        <span class="tmd-node-q">
-                          <i class="tmd-zh-tag">知</i>
-                          <strong>{{ item.zhihu_title }}</strong>
-                        </span>
-                        <small class="tmd-node-meta">
-                          <span v-if="isRecommended(item)" class="tmd-meta-rec">★ 看山记得你</span>
-                          <span v-if="item.zhihu_author" class="tmd-meta-author">@{{ item.zhihu_author }}</span>
-                          <span class="tmd-meta-target">找「{{ item.target }}」</span>
-                        </small>
-                      </template>
-                      <template v-else-if="item.bounty">
-                        <span class="tmd-node-q">
-                          <i class="tmd-zh-tag is-bounty">?</i>
-                          <strong>{{ item.target }} · 待发现</strong>
-                        </span>
-                        <small class="tmd-node-meta is-bounty">知乎还没有适合小朋友的科普 · 等答主来答</small>
-                      </template>
-                      <template v-else>
-                        <span class="tmd-node-q">
-                          <strong>{{ item.target }}</strong>
-                        </span>
-                        <small class="tmd-node-meta">{{ item.where_to_find }}</small>
-                      </template>
+                    <button type="button" class="tmd-node-caption" @click="openTreasure(item)"
+                      :title="item.zhihu_ready ? item.zhihu_title : item.where_to_find || item.target">
+                      <strong>{{ item.target }}</strong>
+                      <span v-if="item.bounty && !isTreasureFound(item)" class="tmd-bounty-note">待发现</span>
                     </button>
-
-                    <!-- 三颗星（仅已点亮节点渲染） -->
-                    <div v-if="isTreasureFound(item)" class="tmd-stars" data-filled="3" aria-hidden="true">
-                      <i></i><i></i><i></i>
-                    </div>
                   </div>
                 </li>
 
@@ -592,11 +455,11 @@ function downloadJournal() {
                     :data-has="unit.found > 0"
                     @click="openJournal(unit.name, unit.items)"
                   >
-                    <span class="tmd-chest-face"><DuoIcon name="chest" /></span>
+                    <TreasureTrailArt kind="chest" class="tmd-finish" />
                     <span class="tmd-chest-label">
-                      <template v-if="unit.done">通关宝箱 · 领寻宝手账！</template>
-                      <template v-else-if="unit.found > 0">手账宝箱（{{ unit.found }}/{{ unit.total }} · 可预览）</template>
-                      <template v-else>集齐 {{ unit.total }} 处解锁手账宝箱</template>
+                      <template v-if="unit.done">集齐啦，领取寻宝手账</template>
+                      <template v-else-if="unit.found > 0">预览手账 · 已收集 {{ unit.found }}/{{ unit.total }}</template>
+                      <template v-else>点亮一站，打开手账宝箱</template>
                     </span>
                   </button>
                 </li>
@@ -616,7 +479,7 @@ function downloadJournal() {
             <button type="button" class="x" aria-label="关闭" @click="journalOpen = false">×</button>
           </div>
           <div class="h-sheet-body">
-            <p class="muted">本地合成无隐私手绘战报，致谢真实知乎答主，家长确认后再分享回知乎社区。</p>
+            <p class="muted">手账在本机生成，可能含照片局部。请家长检查图片和文字后再决定是否分享。</p>
             <div class="tmap-poster-box">
               <p v-if="journalBusy" class="muted">正在绘制手账长图…</p>
               <img v-else-if="journalImg" :src="journalImg" alt="知乎寻宝手账长图预览" class="tmap-poster-img" />

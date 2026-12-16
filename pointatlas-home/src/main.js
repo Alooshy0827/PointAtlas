@@ -6,5 +6,6 @@ import './styles/paper-sheets.css'   // 二级弹层纸质儿童风：必须排�
 import './styles/kid-mode.css'      // 儿童态基线（拍板版）：排在最后，覆盖前两份
 import './styles/rest-reminder.css' // 护眼 / 时长提醒卡
 import './styles/mode-switch.css'   // 模式切换时的内容过滤可视化
+import './styles/point-start.css'
 
 createApp(App).mount('#app')

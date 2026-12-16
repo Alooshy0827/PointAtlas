@@ -58,6 +58,8 @@ class DeployTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.enterContext(patch.object(check_deploy, "ROOT", self.root))
+        # The fixture binary handles --version only. Keep ASGI's auth check offline and separate.
+        self.enterContext(patch("backend.explore_health._cli_status", return_value="unknown"))
         self.enterContext(patch.dict(os.environ, {"POINTATLAS_ZHIHU_CLI": sys.executable,
                                                  "POINTATLAS_VISION_PROVIDER": "deepseek",
                                                  "DEEPSEEK_API_KEY": "fixture-only-key"}, clear=True))
@@ -126,6 +128,17 @@ class DeployTests(unittest.TestCase):
         self.assertEqual(check_deploy.check_vision()[0], "ok")
         with patch.object(check_deploy.os, "access", return_value=False):
             self.assertEqual(check_deploy.check_vision()[0], "fail")
+
+    def test_windows_cli_overrides_need_no_user_profile(self):
+        from backend.agents.zhihu_search import cli_path
+        with (patch.object(sys, "platform", "win32"),
+              patch.object(Path, "home", side_effect=RuntimeError("no profile")),
+              patch.dict(os.environ, {"LOCALAPPDATA": str(self.root)}, clear=True)):
+            self.assertEqual(cli_path(), self.root / "ZhihuCLI/current/zhihu-cli.exe")
+            os.environ["ZHIHU_CLI_HOME"] = str(self.root / "custom")
+            self.assertEqual(cli_path(), self.root / "custom/current/zhihu-cli.exe")
+            os.environ["POINTATLAS_ZHIHU_CLI"] = str(self.root / "special.exe")
+            self.assertEqual(cli_path(), self.root / "special.exe")
 
     def test_clean_checkout_can_start_degraded_but_cannot_claim_deep_success(self):
         with (

@@ -131,13 +131,15 @@ def cli_path() -> Path:
         if not candidate.is_absolute():
             raise SearchUnavailable("invalid_cli_path", auth=True)
         return candidate
-    if sys.platform == "darwin":
+    # Service accounts and isolated checks may have no user profile at all.
+    if cli_home := os.getenv("ZHIHU_CLI_HOME"):
+        home = Path(cli_home)
+    elif sys.platform == "darwin":
         home = Path.home() / "Library/Application Support/zhihu-cli"
     elif sys.platform == "win32":
-        home = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "ZhihuCLI"
+        home = Path(os.getenv("LOCALAPPDATA") or Path.home() / "AppData/Local") / "ZhihuCLI"
     else:
-        home = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "zhihu-cli"
-    home = Path(os.getenv("ZHIHU_CLI_HOME", str(home)))
+        home = Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share") / "zhihu-cli"
     return home / "current" / ("zhihu-cli.exe" if sys.platform == "win32" else "zhihu-cli")
 
 
@@ -153,6 +155,20 @@ def _extract_hot_items(payload: object) -> list[dict]:
             if isinstance(val, list):
                 return [i for i in val if isinstance(i, dict)]
     return []
+
+
+def _check_cli_auth(payload: object) -> None:
+    """The CLI reports local failures in error.code even when it exits nonzero."""
+    if not isinstance(payload, dict):
+        return
+    error = payload.get("error")
+    code = error.get("code") if isinstance(error, dict) else None
+    if code == "AUTH_REQUIRED":
+        raise SearchUnavailable("cli_unconfigured", auth=True)
+    if code == "KEYCHAIN_UNAVAILABLE":
+        raise SearchUnavailable("cli_keychain_unavailable", auth=True)
+    if code == "AUTH_INVALID" or payload.get("Code") == 20001:
+        raise SearchUnavailable("cli_unauthorized", auth=True)
 
 
 async def _search_via_cli(query: str) -> list[dict]:
@@ -178,10 +194,8 @@ async def _search_via_cli(query: str) -> list[dict]:
         raise SearchUnavailable("timeout") from exc
     try:
         result = json.loads(stdout)
-        code = result.get("Code")
-        if code == 20001:
-            raise SearchUnavailable("cli_unauthorized", auth=True)
-        if proc.returncode or code != 0:
+        _check_cli_auth(result)
+        if proc.returncode or result.get("Code") != 0:
             raise SearchUnavailable("search_unavailable")
         items = result["Data"]["Items"]
         if not isinstance(items, list):
@@ -219,8 +233,8 @@ async def _fetch_posts(query: str) -> list[dict]:
         except SearchUnavailable as exc:
             if has_api:
                 mark_cli_down(auth=exc.auth)
-                if exc.auth:
-                    # CLI 凭证库里可能是过期凭证：用当前可用的凭证修好它
+                if str(exc) == "cli_unauthorized":
+                    # 仅处理失效的既有凭证。未配置或凭证库不可用时直接走 HTTP。
                     await repair_cli()
             else:
                 raise
@@ -253,14 +267,13 @@ async def _hot_via_cli(limit: int) -> list[dict]:
         if isinstance(exc, asyncio.CancelledError):
             raise
         raise SearchUnavailable("timeout") from exc
-    if proc.returncode != 0:
-        raise SearchUnavailable("hot_unavailable")
     try:
         raw = json.loads(stdout)
     except ValueError as exc:
         raise SearchUnavailable("invalid_response") from exc
-    if isinstance(raw, dict) and raw.get("Code") == 20001:
-        raise SearchUnavailable("cli_unauthorized", auth=True)
+    _check_cli_auth(raw)
+    if proc.returncode != 0:
+        raise SearchUnavailable("hot_unavailable")
     return _extract_hot_items(raw)
 
 
@@ -285,7 +298,7 @@ async def _fetch_hot_inspirations(limit: int) -> list[dict]:
         except SearchUnavailable as exc:
             if has_api:
                 mark_cli_down(auth=exc.auth)
-                if exc.auth:
+                if str(exc) == "cli_unauthorized":
                     await repair_cli()
             items = []
     if not items and has_api:

@@ -1,72 +1,51 @@
 <script setup>
 import { computed } from 'vue'
-import { state, closeOverlay, ask, snap } from '../store/home.js'
+import { state, closeOverlay, openTopic, snap } from '../store/home.js'
 import { useEscape } from '../lib/useEscape.js'
 
 useEscape(closeOverlay)
 
-const asks = computed(() => {
-  const list = state.explain?.asks
-  if (Array.isArray(list) && list.length) return list.slice(0, 3)
-  return ['能再讲得简单一点吗？', '这个在生活里哪里能看到？']
-})
-
-// 只有带署名或摘录的条目才当作原文展示；没有就明确说明来源边界
-const sources = computed(() => (state.explain?.sources || []).filter(s => s.author || s.excerpt))
-const originalUrl = computed(() => state.activeTopic?.url || '')
+const sources = computed(() => state.explain?.sources || [])
 </script>
 
 <template>
   <div class="overlay" @click.self="closeOverlay">
     <div class="h-sheet paper-sheet" role="dialog" aria-modal="true" aria-labelledby="topic-title">
       <div class="h-sheet-head">
-        <span class="tag">知乎</span>
+        <span class="tag">{{ state.activeTopic?.originLabel || '精选灵感' }}</span>
         <h2 id="topic-title">{{ state.activeTopic?.title }}</h2>
         <button type="button" class="x" aria-label="关闭" @click="closeOverlay">×</button>
       </div>
 
       <div class="h-sheet-body">
-        <section class="panel">
-          <p class="panel-label">看山讲解 · 可以追问</p>
-          <p v-if="state.explainBusy" class="talk">看山正在想怎么讲…</p>
-          <template v-else-if="state.explain">
+        <section class="panel" aria-live="polite" :aria-busy="state.explainBusy">
+          <p v-if="state.explainBusy" class="talk">看山正在知乎找能解答这个问题的原文…</p>
+          <template v-else-if="state.explainError">
+            <p class="talk">{{ state.explainError }}</p>
+            <button type="button" class="h-chip" @click="openTopic({ topic: state.activeTopic })">再试一次</button>
+          </template>
+          <p v-else-if="state.explain?.status === 'expired'" class="talk">灵感卡更新了，刷新页面后再选一个问题吧。</p>
+          <p v-else-if="state.explain?.status === 'no_match'" class="talk">还没找到能回答这个问题的知乎原文。可以换个问题，或拍件实物给看山瞧瞧。</p>
+          <template v-else-if="state.explain?.status === 'ok'">
+            <p v-if="state.explain.mode === 'companion'" class="panel-label">看山小百科 · 第三方 AI 补充</p>
+            <p v-else class="panel-label">{{ state.explain.narration === 'excerpt' ? '知乎原文节选' : '看山根据知乎原文转述' }}</p>
             <p class="talk">{{ state.explain.text }}</p>
             <p v-if="state.explain.guide" class="talk">{{ state.explain.guide }}</p>
-            <div class="asks">
-              <button v-for="q in asks" :key="q" type="button" class="h-chip" @click="ask(q)">
-                追问：{{ q }}
-              </button>
-            </div>
+            <p v-if="state.explain.mode === 'companion'" class="note-fallback">这次没有找到可引用的知乎原文。</p>
           </template>
         </section>
 
-        <section class="panel">
-          <p class="panel-label">知乎原文摘录</p>
-          <div v-for="(s, i) in sources" :key="i" class="source">
-            <span class="byline">
-              {{ s.author || '知乎答主' }} · {{ s.title }}<span class="h-cite">[{{ i + 1 }}]</span>
-            </span>
-            <p class="excerpt">{{ s.excerpt }}</p>
+        <section v-if="sources.length" class="panel">
+          <p class="panel-label">讲解出处</p>
+          <div v-for="s in sources" :key="s.url" class="source">
+            <span class="byline">{{ s.author }} · {{ s.title }}</span>
+            <p v-if="s.excerpt" class="excerpt">{{ s.excerpt }}</p>
+            <a class="h-pill" data-parent-only :href="s.url" target="_blank" rel="noopener noreferrer">看知乎原文 ↗</a>
           </div>
-          <p v-if="!sources.length && !state.explainBusy" class="note-fallback">
-            这道题的答主与原文要等讲解接口接上才会显示。主页不会编造答主署名。
-          </p>
         </section>
-
-        <p v-if="state.explain?.fallback" class="note-fallback">
-          讲解接口尚未接入：上面是看山的本地示例文案，问题与链接来自实时知乎热榜。
-        </p>
       </div>
 
       <div class="h-sheet-foot">
-        <a
-          v-if="originalUrl"
-          class="h-pill"
-          data-parent-only
-          :href="originalUrl"
-          target="_blank"
-          rel="noopener noreferrer"
-        >看知乎原文</a>
         <button type="button" class="cta" @click="snap">去拍实物</button>
       </div>
     </div>

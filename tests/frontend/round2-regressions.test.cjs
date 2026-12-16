@@ -54,12 +54,12 @@ test("教程从顶栏主动打开，且无摄像头行动步指向可点击示�
   const steps = read("pointatlas-home/src/data/onboarding.js");
   assert.match(overlay, /mascot\.setState\(\{ mood: 'ready'/);
   const bar = read("pointatlas-home/src/components/TopBar.vue");
-  assert.match(bar, /requestTutorial\('child', \{ resume: true \}\)/);
+  assert.match(bar, /requestTutorial\('child'\)/);
   assert.match(overlay, /addEventListener\('pointatlas:tutorial-start', onRequest\)/);
   assert.doesNotMatch(overlay, /autoStartChecked/);
   assert.match(overlay, /if \(!document\.hidden\)/);
   assert.match(overlay, /const reduceMotion = \(\) =>/);
-  assert.match(steps, /selectors: \['#surface', '#try-coffee', '#empty'\]/);
+  assert.match(steps, /selectors: \['\.ps-photo', '#surface', '#try-coffee', '#empty'\]/);
 });
 
 test("首次教程细化到图标按钮、刷新键、观点切换和家长搜索", () => {

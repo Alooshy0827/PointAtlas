@@ -7,7 +7,7 @@ export const EXPLORE_URL = import.meta.env?.VITE_EXPLORE_URL || '/'
 
 // 探索流程已经装进主页：这两项用来把探索页的 DOM、样式与脚本取回来。
 // 开发期由 vite 代理到本机探索服务，生产期与主页同源。
-export const EXPLORE_HTML_URL = import.meta.env?.VITE_EXPLORE_HTML || '/'
+export const EXPLORE_HTML_URL = import.meta.env?.VITE_EXPLORE_HTML || (import.meta.env?.DEV ? '/explore-page' : '/')
 export const EXPLORE_ASSET_BASE = import.meta.env?.VITE_EXPLORE_ASSETS || '/assets/'
 
 // 本机存储键。探索页写入 v1 键，主页只读不改；成长字段写 v2 键。

@@ -60,6 +60,16 @@ class ExplanationTests(unittest.TestCase):
                 self.assertEqual(result["status"], expected)
                 self.assertIsNone(result["source"])
 
+    def test_unconfigured_search_is_not_an_empty_result_or_a_network_diagnosis(self):
+        search = AsyncMock(side_effect=exp.SearchUnavailable("cli_unconfigured", auth=True))
+        with patch.object(exp, "search_posts", search):
+            result = asyncio.run(exp.explain_detail({"status": "recognized", "label": "茶杯"}))
+        self.assertEqual(result["status"], "unavailable")
+        self.assertTrue(result["search_access_unavailable"])
+        self.assertIsNone(result["source"])
+        self.assertNotIn("网络", result["text"])
+        self.assertNotIn("cli_unconfigured", str(result))
+
     def test_one_refined_query_after_no_evidence(self):
         d = {"label":"杯柄", "object":"咖啡杯", "status":"recognized"}
         hit = {"Title":"咖啡杯的设计", "AuthorName":"小禾", "Url":"https://zhuanlan.zhihu.com/p/92",

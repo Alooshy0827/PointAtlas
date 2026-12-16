@@ -1,6 +1,6 @@
 // 主页文案与示例数据。
 // 红线：答主必须来自真实检索，不得由 AI 虚构。因此本文件不包含任何知乎答主姓名或链接，
-// 知乎卡片一律来自实时接口 /api/explore/inspirations。
+// /api/explore/inspirations 同时包含适龄热榜问题和精选灵感。选题与讲解出处分开标记。
 
 import sampleCat from '../assets/sample-cat.png'
 import sampleTicket from '../assets/sample-ticket.png'
@@ -45,12 +45,16 @@ export function childScore(text) {
   return ALLOW_TERMS.reduce((n, term) => n + (s.includes(term) ? 1 : 0), 0)
 }
 
-// 从实时热榜里挑出真正适合儿童的好奇话题：必须通过黑名单且至少命中 1 个正向科普/博物主题词
+// 选题仍需通过本地适龄过滤。只有服务端明确标为热榜的问题才显示该来源。
 export function pickChildTopics(items, limit = 2) {
   const list = Array.isArray(items) ? items : []
   return list
     .filter(item => item && isChildSafe(item.title))
-    .map(item => ({ ...item, score: childScore(item.title) }))
+    .map(item => ({
+      ...item,
+      originLabel: item.tag === '知乎热榜灵感' ? '知乎热榜' : '精选灵感',
+      score: childScore(item.title)
+    }))
     .filter(item => item.score > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, limit)
@@ -84,10 +88,10 @@ export function openingFor(mode, ctx = {}) {
   const q = ctx.openQuestion
   const items = ctx.items || []
   if (q && ctx.hasRelated) {
-    return `你上次问我，${q}。知乎上有朋友写过这件事，我们一起看看？`
+    return `你上次问我，${q}。我找到一个相关的问题，我们一起看看？`
   }
   if (q) {
-    return `你上次问我，${q}。我还没找到写过这件事的朋友，先看看今天知乎上有什么热闹的问题？`
+    return `你上次问我，${q}。今天要不要换个问题看看？`
   }
   if (items.length) {
     return `上次我们一起看了${items.slice(0, 2).join('、')}，真有意思。今天想接着看看什么？`
@@ -107,23 +111,5 @@ export function taskFor(ctx = {}) {
   return {
     title: '拍下一件你今天觉得好奇的东西',
     meta: '预计 3 分钟 · 拍一张就能开始'
-  }
-}
-
-// 讲解接口不可用时的降级文案。
-// 只用真实热榜问题与真实链接，不生成任何答主署名或原文摘录。
-export function fallbackExplain(topic) {
-  return {
-    fallback: true,
-    text: `这个问题是知乎上真实存在的问题：「${topic.title}」。` +
-      '我先记下它啦。等讲解接口接上，我会把写过这件事的朋友和原文找出来讲给你听。' +
-      '现在你可以先看看身边的实物，拍一张给我看看。',
-    guide: '想现在就动手试试吗？',
-    sources: [{
-      author: '',
-      title: topic.title,
-      url: topic.url || '',
-      excerpt: ''
-    }]
   }
 }

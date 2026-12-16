@@ -4,8 +4,7 @@
 //   POST /memory   → { memory, welcome }  用本机存储的记忆注水
 //   GET  /inspirations → { items: [{title, hint, tag, url}] }
 //   POST /asr      → { text, emotion }   16kHz 单声道 WAV
-// 主页新增需求「不依赖图片的讲解接口」当前后端尚未提供，
-// explainTopic() 会先尝试该接口，不可用时降级为本地示例文案（不虚构答主）。
+//   POST /topic/explain → 无图灵感讲解，选题链接不参与引用
 
 import { API_BASE } from '../config.js'
 import { readMemory } from './memory.js'
@@ -160,10 +159,31 @@ export async function transcribe(wavBlob, signal) {
   return authenticated('/asr', { body: form, signal })
 }
 
-// 讲解接口（后端待新增）。返回结构沿用探索结果的 sources：
-//   { text, guide, sources: [{ author, title, url, excerpt }] }
+// 只接受带署名的知乎回答或文章。话题、搜索页和候选链接都不能作为讲解出处。
+function isTopicSource(source) {
+  if (![source?.author, source?.title, source?.url].every(v => typeof v === 'string' && v.trim())) return false
+  try {
+    const url = new URL(source.url)
+    if (url.protocol !== 'https:' || url.username || url.password || url.port) return false
+    return ['www.zhihu.com', 'zhihu.com', 'zhuanlan.zhihu.com'].includes(url.hostname)
+      && /^\/(?:(?:question\/\d+\/)?answer|p)\/\d+\/?$/.test(url.pathname)
+  } catch {
+    return false
+  }
+}
+
 export async function explainTopic(topic, signal) {
-  return authenticated('/topic/explain', { body: { title: topic.title, url: topic.url || '' }, signal })
+  const data = await authenticated('/topic/explain', { body: { title: topic.title }, signal })
+  if (data?.status === 'no_match') return { status: 'no_match', sources: [] }
+  if (data?.status !== 'ok' || typeof data.text !== 'string' || !data.text.trim()) {
+    return { status: 'unavailable', sources: [] }
+  }
+  const sources = Array.isArray(data.sources) ? data.sources : []
+  const ai = data.mode === 'companion' && data.narration === 'third_party_ai' && !sources.length
+  const cited = ['story', 'science'].includes(data.mode) && data.narration !== 'third_party_ai'
+    && sources.length && sources.every(isTopicSource)
+  if (!ai && !cited) return { status: 'no_match', sources: [] }
+  return { status: 'ok', mode: data.mode, narration: data.narration, text: data.text, guide: data.guide || '', sources }
 }
 
 // 星球定义以服务端为准

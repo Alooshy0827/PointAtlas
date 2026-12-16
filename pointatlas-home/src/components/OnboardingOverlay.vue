@@ -1,20 +1,19 @@
 <script setup>
 // 新手教程：遮罩、挖孔、卡片、看山全程常驻，步骤之间只做补间，不销毁重建。
-// 两套教程都由用户主动打开。顶栏打开时续看，设置里的「重看」从头开始。
+// 两套教程都由用户主动打开。每次打开从第一步开始，临时让路给其他弹窗时保留当前步。
 import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { state, openPage } from '../store/home.js'
 import { EXPLORE_ASSET_BASE } from '../config.js'
 import { TUTORIALS } from '../data/onboarding.js'
-import { readProgress, saveProgress, markDone } from '../lib/onboarding.js'
+import { saveProgress, markDone } from '../lib/onboarding.js'
+import mascotImg from '../assets/kanshan-line-front.png'
 
 const GAP = 10
-const mascotImg = EXPLORE_ASSET_BASE + 'kanshan-line-front.png'
 
 const open = ref(false)
 const suspended = ref(false)      // 授权框 / 别的弹窗开着：先让路，不丢进度
 const variant = ref('child')
 const index = ref(0)
-const resumed = ref(false)        // 这次是从上次暂停处接着看的
 const fullDim = ref(false)
 const hole = ref({ left: 0, top: 0, width: 0, height: 0 })
 const cardPos = ref({ left: 12, top: 12, width: 300, place: 'center' })
@@ -27,12 +26,14 @@ const step = computed(() => steps.value[index.value] || null)
 const isLast = computed(() => index.value >= steps.value.length - 1)
 const progressText = computed(() => `${index.value + 1} / ${steps.value.length}`)
 const okLabel = computed(() => {
+  if (isLast.value) return '退出教程'
   if (step.value?.kind === 'action') return '跳过这步'
-  return step.value?.button || (isLast.value ? '完成' : '下一步')
+  return step.value?.button || '下一步'
 })
 
 let target = null
 let mascot = null
+let speechTimer = 0
 let raf = 0
 let pollTimer = 0
 let lastTs = 0
@@ -50,7 +51,7 @@ function isShown(el) {
 function blocked() {
   if (typeof document === 'undefined') return true
   if (document.hidden) return true
-  if (state.overlayShown || state.settings || state.homeStage === 'cards') return true
+  if (state.parentGate || state.modeSwitch || state.overlayShown || state.settings || state.homeStage === 'cards') return true
   if (isShown(document.getElementById('media-gate'))) return true
   const guide = document.getElementById('guide')
   if (guide && guide.getAttribute('data-busy') === 'true') return true
@@ -192,7 +193,8 @@ function playMascot(item) {
   if (!mascot) return
   mascot.setState({ mood: 'ready', speaking: true, facing: 'right' })
   if (item?.play) mascot.play(item.play)
-  setTimeout(() => { if (mascot) mascot.setState({ speaking: false }) }, 3200)
+  clearTimeout(speechTimer)
+  speechTimer = setTimeout(() => { if (mascot) mascot.setState({ speaking: false }) }, 3200)
 }
 
 async function startMascot() {
@@ -200,32 +202,39 @@ async function startMascot() {
   if (!canvas || mascot) return
   try {
     const mod = await import(/* @vite-ignore */ `${EXPLORE_ASSET_BASE}mascot3d.js`)
-    if (!open.value || mascot) return
+    if (!open.value || canvasEl.value !== canvas || mascot) return
     const m = mod.createMascot(canvas, { size: 84 })
     if (!m) return
     mascot = m
-    mascot3d.value = true
     lastTs = performance.now()
     const reduceMotion = () => typeof window.matchMedia === 'function'
       && window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const loop = now => {
-      if (!open.value || !mascot) return
+      if (!open.value || mascot !== m) return
       const dt = Math.min(0.05, Math.max(0, (now - lastTs) / 1000))
       lastTs = now
       if (!document.hidden) {
-        m.step(reduceMotion() ? 0 : dt)
-        m.render()
+        try {
+          m.step(reduceMotion() ? 0 : dt)
+          m.render()
+          mascot3d.value = true
+        } catch {
+          stopMascot()
+          return
+        }
       }
       raf = requestAnimationFrame(loop)
     }
     raf = requestAnimationFrame(loop)
   } catch {
-    mascot3d.value = false   // 没有 WebGL：退回线稿图，教程照常走
+    if (canvasEl.value === canvas) stopMascot()
   }
 }
 
-function stopMascot() {
+function stopMascot(event) {
+  if (event && event.target !== canvasEl.value) return
   cancelAnimationFrame(raf)
+  clearTimeout(speechTimer)
   if (mascot) {
     try { mascot.dispose() } catch {}
     mascot = null
@@ -233,14 +242,15 @@ function stopMascot() {
   mascot3d.value = false
 }
 
-async function start(nextVariant, from = 0, isResume = false) {
+async function start(nextVariant) {
+  if (open.value) return
   variant.value = nextVariant === 'parent' ? 'parent' : 'child'
-  index.value = Math.min(Math.max(0, from), Math.max(0, (TUTORIALS[variant.value] || []).length - 1))
-  resumed.value = isResume
+  index.value = 0
   open.value = true
   if (!pollTimer) pollTimer = setInterval(tick, 300)
   suspended.value = blocked()
   await nextTick()
+  if (!open.value) return
   startMascot()
   await place()
 }
@@ -273,13 +283,13 @@ function finish() {
 }
 
 function pause() {
-  saveProgress(variant.value, index.value)
+  if (isLast.value) return finish()
+  saveProgress(variant.value, 0)
   close()
 }
 
 function restart() {
   index.value = 0
-  resumed.value = false
   saveProgress(variant.value, 0)
   place()
 }
@@ -293,6 +303,13 @@ function onKey(event) {
 function onCaptureClick(event) {
   if (!open.value) return
   const node = event.target
+  // 再点教程图标只收起本次教程，拦下同一次点击随后的启动事件。
+  if (node?.closest?.('.topbar-replay')) {
+    event.preventDefault()
+    event.stopPropagation()
+    pause()
+    return
+  }
   // 切页、切模式和打开设置时暂停教程，避免返回后遮罩把用户带回探索页。
   if (node?.closest?.('.topbar')) {
     pause()
@@ -331,8 +348,7 @@ function tick() {
 
 function onRequest(event) {
   const v = event?.detail?.variant === 'parent' ? 'parent' : 'child'
-  const { step } = readProgress(v)
-  start(v, step, step > 0)
+  start(v)
 }
 
 onMounted(() => {
@@ -378,8 +394,10 @@ onBeforeUnmount(() => {
       :style="{ left: cardPos.left + 'px', top: cardPos.top + 'px', width: cardPos.width + 'px' }"
     >
       <div class="onb-mascot">
-        <canvas ref="canvasEl" class="onb-mascot-3d" width="84" height="84" aria-hidden="true"></canvas>
-        <img v-if="!mascot3d" class="onb-mascot-2d" :src="mascotImg" alt="" aria-hidden="true">
+        <!-- dispose 会释放 WebGL 上下文。每次打开用新的画布，切换步骤时保持同一画布。 -->
+        <canvas v-if="open" v-show="mascot3d" ref="canvasEl" class="onb-mascot-3d"
+          width="84" height="84" aria-hidden="true" @webglcontextlost="stopMascot"></canvas>
+        <img v-show="!mascot3d" class="onb-mascot-2d" :src="mascotImg" width="84" height="84" alt="" aria-hidden="true">
       </div>
       <div class="onb-copy">
         <div class="onb-progress">
@@ -389,7 +407,7 @@ onBeforeUnmount(() => {
           <span class="onb-count">{{ progressText }}</span>
         </div>
 
-        <Transition name="onb-text" mode="out-in">
+        <Transition v-if="open" name="onb-text" mode="out-in">
           <div :key="step?.id || 'none'" class="onb-text">
             <strong>{{ step?.title }}</strong>
             <p>{{ step?.text }}</p>
@@ -398,8 +416,8 @@ onBeforeUnmount(() => {
 
         <div class="onb-actions">
           <span class="onb-side">
-            <button type="button" class="onb-skip" @click="pause">退出教程</button>
-            <button v-if="resumed" type="button" class="onb-skip" @click="restart">从头再看</button>
+            <button v-if="isLast" type="button" class="onb-skip" @click="restart">再看一遍</button>
+            <button v-else type="button" class="onb-skip" @click="pause">退出教程</button>
           </span>
           <button
             v-if="step"
@@ -412,3 +430,14 @@ onBeforeUnmount(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.onb-bubble .onb-actions { flex-wrap: wrap; }
+.onb-bubble .onb-actions button { white-space: nowrap; }
+.onb-bubble .onb-actions .onb-skip { min-height: 44px; }
+@media (max-width: 360px) {
+  .onb-bubble .onb-mascot, .onb-bubble .onb-mascot-3d { width: 56px; height: 56px; }
+  .onb-bubble .onb-dots { gap: 3px; }
+  .onb-bubble .onb-actions .onb-ok { padding-inline: 12px; }
+}
+</style>

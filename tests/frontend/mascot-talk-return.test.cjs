@@ -7,7 +7,7 @@
 // 修复：settingsHold=true 期间保留打开那一刻的快照，关设置由 releaseMascotHold 按当前几何统一恢复。
 //
 // 桩沿用 tests/frontend/explore.test.cjs 验证过的 openDemo（element/fetch/deferred 逐字对齐），
-// 仅叠加可控几何与「绝对 due 排序」的假定时器（Date.now/performance.now 保持真实，守卫靠外层 wait 过期）。
+// 叠加可控几何与同一虚拟时钟，让逐帧动画和出入框的时间守卫同步推进。
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -74,13 +74,13 @@ const photo = (name = "photo.png") => {
   return file;
 };
 
-// 真实 CSS 几何：小框 32×32；讲述时 .nudge-avatar scale(4.8)，transform-origin 0% 100%（左下钉住往右上长）；
+// 默认几何：小框 32×32；讲述时 .nudge-avatar scale(4.8)，transform-origin 0% 100%（左下钉住往右上长）；
 // pip（#avatar）默认 92、说话 124、讲述 146；3D 画布 168 见方、底边贴 pip 底。
-function makeGeometry() {
+function makeGeometry(size = 32, talkSize = size * 4.8) {
   return {
     vw: 1280, vh: 800,
     island: {left: 300, top: 300, width: 680, height: 500},
-    frameBase: {left: 377, top: 360, width: 32, height: 32},
+    frameBase: {left: 377, top: 360, width: size, height: size},
     frameShown: true,
     frameScaled: false,
     frameRect() {
@@ -88,7 +88,7 @@ function makeGeometry() {
       const b = this.frameBase;
       const bBottom = b.top + b.height;
       if (this.frameScaled) {
-        const w = b.width * 4.8, h = b.height * 4.8;
+        const w = talkSize, h = talkSize;
         return {left: b.left, top: bBottom - h, width: w, height: h, right: b.left + w, bottom: bBottom};
       }
       return {left: b.left, top: b.top, width: b.width, height: b.height, right: b.left + b.width, bottom: bBottom};
@@ -117,7 +117,7 @@ function makeGeometry() {
 // 逐字对齐 explore.test.cjs 的 openDemo，额外：avatarFrame 时叠加几何桩；fakeTimers 时注入假定时器。
 async function openMascotDemo({stream, customSpeech, Audio, AudioContext, createElement = createElementStub,
                          globals = {}, upload = true, visualViewport, avatarFrame = true,
-                         fakeTimers = true, geometry = makeGeometry()} = {}) {
+                         fakeTimers = true, motion = false, geometry = makeGeometry()} = {}) {
   const elements = new Map();
   const browser = element();
   const get = id => {
@@ -156,9 +156,7 @@ async function openMascotDemo({stream, customSpeech, Audio, AudioContext, create
 
   // 假定时器（rAF 在桩里退化成 16ms setTimeout，也进队列）。
   // 用「绝对 due 排序」的优先级队列：讲述链有 3600ms 长定时器，3D 渲染循环又会无限排 16ms 帧，
-  // 简化的 delay 累加调度器会让长定时器被短帧饿死。虚拟时钟只决定定时器先后；
-  // Date.now()/performance.now() 保持真实（与 explore.test.cjs 一致），
-  // leavingUntil(120/760ms)、landedAt(500ms) 这类真实时间守卫靠外层 await wait(...) 等过期。
+  // 简化的 delay 累加调度器会让长定时器被短帧饿死。
   const queue = [];
   let vclock = 0;
   let seq = 0;
@@ -218,7 +216,8 @@ async function openMascotDemo({stream, customSpeech, Audio, AudioContext, create
   const raf = fn => timers.setTimeout(() => fn(timers.now()), 16);
   const caf = id => timers.clearTimeout(id);
   const win = Object.assign(browser, {innerWidth: geometry.vw, innerHeight: geometry.vh,
-    matchMedia: () => ({matches: true}),
+    WebGL2RenderingContext: class {}, // 放行 startMascot3d，实际渲染由下方 fakeMascot 接管。
+    matchMedia: query => ({matches: !motion && query.includes("prefers-reduced-motion")}),
     Audio, AudioContext, visualViewport,
     requestAnimationFrame: raf, cancelAnimationFrame: caf,
     speechSynthesis: speech, SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } }});
@@ -233,6 +232,9 @@ async function openMascotDemo({stream, customSpeech, Audio, AudioContext, create
     ...(stream ? {TextDecoder, ReadableStream} : {}), ...globals
   };
   if (fakeTimers) {
+    const epoch = Date.now();
+    sandbox.Date = class extends Date { static now() { return epoch + timers.now(); } };
+    sandbox.performance = {now: timers.now};
     sandbox.setTimeout = timers.setTimeout;
     sandbox.clearTimeout = timers.clearTimeout;
     sandbox.requestAnimationFrame = raf;
@@ -267,7 +269,7 @@ async function openMascotDemo({stream, customSpeech, Audio, AudioContext, create
     await flush();
   };
   const settings = () => get("btn-settings").fire("click");
-  // 稳定基准：小框（未放大）32×32 的中心，按 92 尺寸算 homeSpot。
+  // 稳定基准：小框（未放大）的中心，按 92 尺寸算 homeSpot。
   // 即使设置打开、框被 display:none，也用它做「收起后应回到哪」的参照，避免拿零 rect 误算。
   const HOME92 = {
     x: geometry.frameBase.left + (geometry.frameBase.width - 92) / 2,
@@ -287,10 +289,11 @@ async function openMascotDemo({stream, customSpeech, Audio, AudioContext, create
       main: get("island").getAttribute("data-main"),
       frameShown: frame.getClientRects().length > 0};
   };
-  return {get, frame, geometry, timers, points, uploads, stops, clickPoint, resolveFinding, settings, snap,
+  return {get, frame, geometry, motion, timers, points, uploads, stops, clickPoint, resolveFinding, settings, snap,
     mascotImportCount,
     fireResize: () => browser.fire("resize"),
-    avatar, guide: get("guide"), card: get("guide-nudge-card"), flush, wait, HOME92};
+    avatar, guide: get("guide"), card: get("guide-nudge-card"), flush, HOME92,
+    wait: fakeTimers ? ms => { timers.advance(ms); return flush(); } : wait};
 }
 
 // 走到「正在圆框里用 3D 讲」的稳定态（对齐 explore.test.cjs 用例③的 settle 节奏）。
@@ -300,10 +303,10 @@ async function reachTalking(h, text = "讲完就回去。") {
   await h.wait(540);                 // 初始落框 500ms 守卫过期
   h.clickPoint(60, 40);
   await h.flush();
-  await h.wait(220);                 // 出门 leavingUntil(120) 过期
+  await h.wait(h.motion ? 1800 : 220); // 完成离框和起跑
   await h.resolveFinding("杯沿", text);
   await h.flush();
-  h.timers.advance(120);             // 进入讲述
+  h.timers.advance(h.motion ? 760 : 120); // 完成飞行，进入讲述
   await h.wait(60);
   h.timers.advance(40);
   await h.flush();
@@ -394,7 +397,7 @@ test("对照：不开设置，讲述正常结束后看山收回圆框（修复�
   await reachTalking(h);
   assert.equal(h.snap().avTalk, "true");
 
-  // 帧可见：exitTalking 走 shrink 交接（rAF 逐帧 + 320ms settle），给足假时钟
+  // 给足假时钟，覆盖减少动态效果时的直接交接。
   h.timers.advance(5200);
   await h.flush();
   await h.wait(120);
@@ -405,7 +408,46 @@ test("对照：不开设置，讲述正常结束后看山收回圆框（修复�
   assert.equal(after.avHome, "true", "正常讲述结束后应 data-home=true（2D 头留在框里）");
   assert.notEqual(after.avTalk, "true", "讲述态应清除");
   assert.notEqual(after.guideTalk, "true", "引导气泡讲述态应清除");
-  // 注：此处不断言精确坐标——桩把 .nudge-avatar 的 CSS scale(4.8) 简化成二值几何，
-  // 不模拟 transform-origin 左下锚定，shrink 交接末帧的 translate 与真机有偏差；
-  // 该路径 settingsHold 恒为 false，与修复前逐字节一致，精确回框由用例1（release→enterFrame→homeSpot）覆盖。
+});
+
+for (const [start, speaking, end] of [[48, 48, 48], [32, 80, 32], [32, 80, 48]]) {
+  test(`头像框 ${start}→${speaking}→${end}px：讲完后 3D 隐藏，2D 接回头像`, async () => {
+    const geometry = makeGeometry(start, speaking);
+    const h = await openMascotDemo({geometry, motion: true});
+    assert.equal(h.snap().frameRect.w, start);
+    await reachTalking(h, "听一听。讲完了。");
+    await h.wait(640); // 飞行、入场都已经结束，仍在讲第一句。
+    assert.equal(h.avatar.getAttribute("data-mascot"), "3d", "必须走 3D 分支，避免线稿回退让测试误过");
+    assert.equal(h.snap().frameRect.w, speaking);
+    assert.equal(h.snap().avTalk, "true");
+    assert.equal(h.snap().avHome, "false", "讲述期间 3D 应当可见");
+    assert.equal(h.frame.getAttribute("data-live"), "false", "讲述期间不应叠加线稿");
+
+    // 模拟入场时卡片还在缩放，最终小框比首次测量更宽。旧版按入场宽度
+    // 推算缩回阈值，32→48 时即使动画已停，shrink 也会永远等待下一帧。
+    Object.assign(geometry.frameBase, {width: end, height: end});
+    await h.wait(3000);
+    const after = h.snap();
+    assert.equal(after.frameRect.w, end);
+    assert.equal(after.avHome, "true", "3D 应已隐藏");
+    assert.equal(h.avatar.hasAttribute("data-talking"), false, "必须完成讲述态清理");
+    assert.equal(h.frame.getAttribute("data-live"), "true", "头像框应重新显示 2D");
+  });
+}
+
+test("讲完交接头像时再次点选，上一轮的清理不能把新一轮的看山藏起来", async () => {
+  const h = await openMascotDemo({motion: true});
+  await reachTalking(h);
+  assert.equal(h.snap().avTalk, "true");
+  await h.wait(215); // 单句在 1000ms 时自然结束，进入收回动画。
+  assert.notEqual(h.snap().guideTalk, "true");
+  assert.equal(h.snap().avTalk, "true", "3D 还在交接中");
+  h.clickPoint(120, 55);
+  await h.flush();
+  assert.equal(h.points.length, 2);
+  await h.wait(1050); // 经过上一轮的渐隐兜底时间和下一轮的起跑时间。
+  assert.equal(h.snap().avHome, "false");
+  assert.equal(h.avatar.hasAttribute("data-talking"), false);
+  assert.notEqual(h.get("kanshan-3d").style.opacity, "0");
+  assert.equal(h.frame.getAttribute("data-live"), "false");
 });

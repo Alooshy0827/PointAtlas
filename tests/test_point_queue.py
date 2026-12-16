@@ -90,6 +90,15 @@ class PointQueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stream.headers["X-PointAtlas-Trace"], retry.headers["X-PointAtlas-Trace"])
         self.assertEqual(last.status_code, 200)
 
+    async def test_queued_run_keeps_deadline_from_first_admission(self):
+        await self.hold()
+        queued = self.start(1, card("waiting"))
+        await self.until(lambda: self.session(1).waiting_point)
+        deadline = self.session(1).waiting_point.point_deadline
+        self.release.set()
+        self.assertEqual((await queued).status_code, 200)
+        self.assertEqual(self.session(1).run.deadline, deadline)
+
     async def test_timeout_is_http_429_before_sse_and_keeps_old_operation(self):
         prior = card("prior")
         await self.post(1, prior)

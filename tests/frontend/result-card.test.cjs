@@ -19,6 +19,24 @@ function handlers(names, context) {
   return vm.runInNewContext(code.join("\n") + "\n({" + names.join(",") + "})", context);
 }
 
+test("出处图只连相邻步骤，相邻列 1 至 4 张卡片之间的连线不重复、不交叉", () => {
+  const {vfAdjacentRoutes} = handlers(["vfAdjacentRoutes"], {});
+  for (let left = 0; left <= 4; left++) {
+    for (let right = 0; right <= 4; right++) {
+      const routes = vfAdjacentRoutes(left, right);
+      assert.equal(routes.length, left && right ? Math.max(left, right) : 0);
+      let fromY = -1, toY = -1;
+      for (const {from, to, ay, by} of routes) {
+        assert.ok(from < left && to < right);
+        assert.ok(ay > 0 && ay < 1 && by > 0 && by < 1);
+        assert.ok(from + ay > fromY && to + by > toY);
+        fromY = from + ay;
+        toY = to + by;
+      }
+    }
+  }
+});
+
 test("桌面和手机对话按可用空间限制结果卡，吸顶栏不能盖住标题", () => {
   const styles = {};
   const ctx = {
@@ -65,3 +83,44 @@ test("打开对话清除未读提示，新回复与追问均从正文起始位�
   assert.equal(nodes.sheet.scrollTop, 0);
   assert.equal(nodes.reply.textContent, "这是追问的第一句。");
 });
+
+for (const [id, name] of [["receipt-toggle", "依据"], ["quiz-card", "测验"], ["zhihu-ask-card", "知乎提问"]]) {
+  test(`展开${name}时保持阅读位置，新一轮和收起后仍能定位到本轮问题`, () => {
+    const inner = {scrollTop: 580, scrollHeight: 1500, getBoundingClientRect: () => ({top: 100})};
+    const rect = y => ({top: 100 + y - inner.scrollTop});
+    const nodes = {
+      "receipt-toggle": {expanded: false, getAttribute(key) { return key === "aria-expanded" ? String(this.expanded) : null; }},
+      "quiz-card": {hidden: true},
+      "zhihu-ask-card": {hidden: true},
+      "guide-nudge-card": {getClientRects: () => [rect(380)], getBoundingClientRect: () => rect(380)}
+    };
+    const setOpen = open => {
+      if (id === "receipt-toggle") nodes[id].expanded = open;
+      else nodes[id].hidden = !open;
+    };
+    let nextFrame;
+    const {chatScrollBottom} = handlers(["followCurrentTurn", "chatScrollBottom"], {
+      homeClient: {}, twoColumns: {matches: true}, inspiration: "", island: {getAttribute: () => "sheet"},
+      el: key => nodes[key], chatIslandInner: inner, chatStickBottom: true,
+      chatList: {lastElementChild: {getAttribute: () => "user", getBoundingClientRect: () => rect(320)}},
+      requestFrame: fn => { nextFrame = fn; }
+    });
+    setOpen(true);
+    chatScrollBottom(false);
+    assert.equal(inner.scrollTop, 580);
+    nextFrame();
+    assert.equal(inner.scrollTop, 580, "下一帧布局变化不能抢走阅读位置");
+
+    chatScrollBottom(true);
+    assert.equal(inner.scrollTop, 316, "新一轮应把问题定位到顶部下方 4px");
+    inner.scrollTop = 450;
+    nextFrame();
+    assert.equal(inner.scrollTop, 316, "新一轮的下一帧也要保留强制定位");
+
+    setOpen(false);
+    inner.scrollTop = 580;
+    chatScrollBottom(false);
+    nextFrame();
+    assert.equal(inner.scrollTop, 316, "收起后恢复自动跟随本轮问题");
+  });
+}

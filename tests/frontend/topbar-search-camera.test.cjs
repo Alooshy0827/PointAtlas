@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const vm = require("node:vm");
 
 const root = path.join(__dirname, "../..");
 const topbar = fs.readFileSync(path.join(root, "pointatlas-home/src/components/TopBar.vue"), "utf8");
@@ -17,6 +18,29 @@ test("顶栏保留图标+短文字页面入口与设置，家长模式显示知�
   assert.match(topbar, /https:\/\/www\.zhihu\.com\/search\?type=content&q=/);
   assert.match(topbar, /encodeURIComponent\(q\)/);
   assert.ok(!topbar.includes("topbar-today"), "今天有什么已从顶栏删除");
+});
+
+test("再次点当前探索页签等同于浏览器刷新，跨页返回与其他页签仍走原导航", () => {
+  const source = topbar.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm, "");
+  const handler = topbar.match(/class="switcher-tab"[\s\S]*?@click="([^"]+)"/)[1];
+  for (const from of ["journal", "map"]) {
+    const state = {page: from};
+    const actions = [];
+    const ctx = vm.createContext({
+      state, tab: {id: "explore"}, EXPLORE_ASSET_BASE: "/assets/",
+      computed: fn => ({get value() { return fn(); }}), ref: value => ({value}),
+      watch() {}, onMounted() {}, onBeforeUnmount() {},
+      openPage(page) { actions.push(page); state.page = page; },
+      window: {location: {reload() { actions.push("reload"); }}}
+    });
+    vm.runInContext(source, ctx);
+    vm.runInContext(handler, ctx);
+    vm.runInContext(handler, ctx);
+    ctx.tab.id = from;
+    vm.runInContext(handler, ctx);
+    vm.runInContext(handler, ctx);
+    assert.deepEqual(actions, ["explore", "reload", from, from]);
+  }
 });
 
 test("手机端保留页面图标和设置，家长搜索先收成放大镜再原位展开", () => {

@@ -943,6 +943,8 @@ _SETTING_SCENES = {"厨房", "浴室", "卫生间", "花园", "公园", "海滩"
                    "水族馆"}
 _IGNORED_SCENE_TERMS = {"人物", "摄影师", "背景", "画面", "桌面", "物体", "物品", "静物", "照片", "图片", "特写"}
 _PART_SCENES = {
+    "机身": ("飞机", "客机", "直升机", "飞行器", "相机", "手机"),
+    "椅背": ("椅子", "椅"),
     "旋钮": ("打字机", "调音台", "收音机", "烤箱", "相机", "音箱"),
     "指针": ("钟表", "手表", "闹钟", "时钟", "指南针", "仪表盘"),
     "齿轮": ("打字机", "钟表", "手表", "自行车", "齿轮箱"),
@@ -1280,6 +1282,7 @@ async def inspect_detail(image_path: str, x: float, y: float, hint: str = "", *,
             return _combine_point_prediction(detail, prediction)
         if detail["status"] == "unclear":
             detail["prompt"] = "看图服务这次没有回应。可以重试，或告诉我你指的是什么。"
+            detail["vision_unavailable"] = True
         return detail
     if detail["status"] == "unclear" and detail["method"] == "pixels":
         # The legacy path uses the configured Ollama VLM on the actual crop;
@@ -1299,6 +1302,10 @@ async def inspect_detail(image_path: str, x: float, y: float, hint: str = "", *,
             # Optional desktop dependencies, model transport and device errors
             # all degrade to an honest "unclear"; never log the image or OCR.
             logging.getLogger(__name__).debug("Local crop model unavailable: %s", type(exc).__name__)
-    if detail["status"] == "unclear" and detail["method"] == "pixels" and point_vision.failed_to_start():
-        detail["prompt"] = "设备上的细节识别模型暂时不可用。可以告诉我你指的是什么，或重新启动探索网页。"
+    # 只有所有可用的识图路径都走完仍未给出结果，才区分设备故障与正常的看不清。
+    if detail["status"] == "unclear" and detail["method"] == "pixels":
+        if point_vision.failed_to_start():
+            detail.update(vision_unavailable=True, prompt="设备上的细节识别模型暂时不可用。输入物品或部位的名字，我们可以继续探索。")
+        elif detail.get("native_available") is False:
+            detail["vision_unavailable"] = True
     return detail

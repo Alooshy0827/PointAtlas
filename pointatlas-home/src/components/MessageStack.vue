@@ -2,9 +2,8 @@
 // 消息栈：贴在刘看山右上方。
 // 栈顶是新消息，后进来的压在上面；超过上限的旧消息从底部掉出去。
 // 探索页自己的看山气泡也收进这里，避免两处各说各话。
-// 「今天有什么 / 找宝藏点」不放这里：它们并进「刘看山」卡下面那条跑马灯一起滚着播（见 mountBarOptions）。
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
-import { state, openCards, dismissMessage, toast } from '../store/home.js'
+import { state, dismissMessage } from '../store/home.js'
 
 const pos = ref(null)
 const whisper = ref('')
@@ -19,12 +18,11 @@ let moveRaf = 0
 let contentObserver = null
 let syncRaf = 0
 let stopStateWatch = null
-let barOptions = null
 
 // P0 修复：3D 画布（168×168）可见时按画布换算头部右上角，避免锚在 92×92 的 .pip 腰部
 function anchor() {
   const pip = document.querySelector('.explore-root .pip')
-  if (pip && pip.getAttribute('data-home') === 'true') return null
+  if (pip && (pip.getAttribute('data-home') === 'true' || pip.getAttribute('data-inframe') === 'true')) return null
   const cv = document.getElementById('kanshan-3d')
   if (cv) {
     const st = window.getComputedStyle(cv)
@@ -32,7 +30,7 @@ function anchor() {
       const cr = cv.getBoundingClientRect()
       if (cr.width > 40 && cr.height > 40) {
         return {
-          left: cr.left + cr.width * 0.66,
+          left: cr.left + cr.width * 0.84,
           top: cr.top + cr.height * 0.14
         }
       }
@@ -118,42 +116,6 @@ function watchContent() {
   })
 }
 
-// 交互项并进「刘看山」卡下面那条跑马灯：和知乎同款好奇、考考我一起滚着播，
-// 鼠标移上去停住就能点。探索页的跑马灯靠 hidden 属性判断显隐，所以这里也用 hidden。
-function mountBarOptions() {
-  if (barOptions) return
-  const set = document.querySelector('.explore-root .nudge-set:not([data-ghost="true"])')
-  if (!set) return
-  set.querySelector('.bar-options')?.remove()
-  barOptions = document.createElement('div')
-  barOptions.className = 'bar-options'
-  barOptions.setAttribute('role', 'group')
-  barOptions.setAttribute('aria-label', '接下来可以做什么')
-  barOptions.hidden = true
-  for (const [text, run] of [['今天有什么', openCards], ['找宝藏点', scanTreasure]]) {
-    const chip = document.createElement('button')
-    chip.type = 'button'
-    chip.className = 'h-chip'
-    chip.textContent = text
-    chip.addEventListener('click', run)
-    barOptions.append(chip)
-  }
-  set.append(barOptions)
-}
-
-function syncBarOptions() {
-  if (!barOptions) mountBarOptions()
-  if (!barOptions) return
-  const island = document.getElementById('island')
-  const guide = document.getElementById('guide')
-  const avatar = document.getElementById('avatar')
-  const shown = ['sheet', 'bubble'].includes(island?.getAttribute('data-state') || '')
-    && guide?.getAttribute('data-busy') === 'false'
-    && !settingsOpen.value
-    && state.page === 'explore'
-    && state.homeStage !== 'cards'
-  barOptions.hidden = !shown
-}
 
 function sync() {
   if (!observer) watchSettings()
@@ -162,7 +124,6 @@ function sync() {
   const pip = document.querySelector('.explore-root .pip')
   whisper.value = el ? (el.textContent || '').trim() : ''
   whisperOpen.value = !!pip && pip.getAttribute('data-whisper-open') === 'true'
-  syncBarOptions()
   place()
 }
 
@@ -186,17 +147,9 @@ onBeforeUnmount(() => {
   cancelAnimationFrame(moveRaf)
   cancelAnimationFrame(syncRaf)
   stopStateWatch?.()
-  barOptions?.remove()
-  barOptions = null
   window.removeEventListener('resize', place)
 })
 
-// 找宝藏点是探索页自己的能力：这里只是替孩子按下那个按钮
-function scanTreasure() {
-  const btn = document.getElementById('radar-btn')
-  if (!btn || btn.hidden) return toast('先拍一张或选一张图，看山才能找宝藏点')
-  btn.click()
-}
 </script>
 
 <template>

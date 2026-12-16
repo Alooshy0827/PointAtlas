@@ -24,6 +24,8 @@ const EXPLORE_TARGET = 'http://127.0.0.1:18765'
 
 const proxy = {
   '/api': { target: EXPLORE_TARGET, changeOrigin: true },
+  // 独立探索脚本使用正式站点的图片路径，避免开发服务器将它回退成 index.html。
+  '/home/assets/inspirations/': { target: EXPLORE_TARGET, changeOrigin: true },
   // 探索页的样式、脚本与图片资源
   '/assets': { target: EXPLORE_TARGET, changeOrigin: true },
   // 探索页 HTML（后端把它挂在 /），主页从这里取 #call

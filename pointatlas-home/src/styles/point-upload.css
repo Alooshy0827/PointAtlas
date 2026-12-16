@@ -1,0 +1,116 @@
+/* 第一次上传进 intro，换图进 idle。data-explored 会在第一次点图时切换。
+   仅处理 Vue 中尚未点过的静态照片，拍摄、独立页、问答和错误卡继续走原流程。 */
+.home[data-page="explore"]:not(:has(.point-start, .camera-start))
+  > .explore-root:has(#photo[data-show="still"] > #subject[src]:not([src=""]))
+  #call[data-mode="still"][data-no-media="false"][data-explored="false"]:not([data-chat-full="true"]):has(#island:is([data-state="intro"], [data-state="idle"]) .pu-guide) {
+  --pu-art: clamp(116px, 21dvh, 192px);
+
+  /* 旧的选图轮播在岛外，第一次上传与换图时均不应覆盖照片。 */
+  & #empty, & #hero, & #note, & #island > .dock-above,
+  & #island > #dock:has(#question:disabled) { display: none; }
+  & #avatar { visibility: hidden; pointer-events: none; }
+  & #island #chat-toggle { display: none !important; }
+
+  & #island:not([data-main="hidden"]) #island-body {
+    display: grid;
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+  & #island .island-inner {
+    justify-content: safe center;
+    gap: 0;
+    padding: 0;
+  }
+  /* 模板中的 hidden 保证独立探索页及首页绝不会出现第二份引导。 */
+  & .pu-guide[hidden] {
+    display: flex !important;
+    flex: none;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 18px;
+    color: var(--result-ink, #183659);
+    pointer-events: none;
+  }
+  & .pu-art { display: block; height: var(--pu-art); width: auto; max-width: 92%; }
+  & .pu-copy strong {
+    display: block;
+    font: 400 clamp(22px, 1.86vw, 30px)/1.4 var(--hand);
+    text-wrap: balance;
+  }
+  & .pu-copy p {
+    margin: 10px 0 0;
+    color: #51677c;
+    font: 500 clamp(16px, 1.15vw, 19px)/1.5 var(--body);
+  }
+  & .pu-copy .pu-pending, & #stage[data-mood="loading"] ~ #island .pu-ready { display: none; }
+  & #stage[data-mood="loading"] ~ #island .pu-pending { display: block; }
+
+  /* 保留真正带扫描进度的快捷按钮，仍由探索脚本处理可用状态和点击。 */
+  & #radar-quick-btn {
+    left: auto;
+    right: calc(var(--journal-width) / 2);
+    top: calc(50% + var(--bar-edge) / 2 + var(--pu-art) / 2 + 46px);
+    transform: translateX(50%);
+    width: auto;
+    gap: 8px;
+    min-height: 46px;
+    border: 0;
+    border-radius: 24px;
+    background: var(--result-wash, #eaf3ff);
+    box-shadow: none;
+    color: #125cb6;
+    padding: 0 20px;
+    font: 600 16px/1.25 var(--body);
+    animation: none;
+  }
+  & #radar-quick-btn .radar-ico { width: 20px; height: 20px; }
+  & #radar-quick-btn:hover { background: #d8eaff; }
+  & #radar-quick-btn[data-active="true"] { background: #ffe9a5; color: #734b0b; }
+  & #radar-quick-btn:focus-visible { outline: 3px solid #1165d5; outline-offset: 3px; }
+
+  @media (min-width: 900px) and (min-height: 560px) {
+    & #island { padding: 20px 24px 104px; gap: 0; }
+  }
+  @media not all and (min-width: 900px) and (min-height: 560px) {
+    /* 让岛本身占据底部引导的真实高度，原来的 layoutFrame 会自动给照片留出空间。 */
+    & #island {
+      bottom: calc(10px + var(--safe-foot));
+      padding: 0;
+      gap: 0;
+    }
+    & .pu-guide[hidden] {
+      flex-direction: row;
+      justify-content: center;
+      text-align: left;
+      gap: 10px;
+      height: 78px;
+      padding: 7px 12px;
+      border-radius: 20px;
+      background: var(--result-paper, #fffdf7);
+    }
+    & .pu-art { width: 56px; height: 56px; flex: none; }
+    & .pu-copy strong { font-size: clamp(16px, 4.5vw, 20px); line-height: 1.25; }
+    & .pu-copy p { margin-top: 4px; font-size: 14px; line-height: 1.35; }
+    & #radar-quick-btn {
+      left: max(20px, env(safe-area-inset-left));
+      right: auto;
+      top: auto;
+      bottom: calc(98px + var(--safe-foot));
+      transform: none;
+      padding-inline: 14px;
+      min-height: 44px;
+      font-size: 14px;
+    }
+    & #radar-quick-label { display: inline; }
+  }
+  @media (max-width: 355px), (max-height: 460px) {
+    & .pu-art { display: none; }
+    & .pu-guide[hidden] { text-align: center; }
+  }
+  @media (max-height: 460px) {
+    & .pu-guide[hidden] { height: 46px; }
+    & .pu-copy p { display: none; }
+    & #radar-quick-btn { bottom: calc(66px + var(--safe-foot)); }
+  }
+}

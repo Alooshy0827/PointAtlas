@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const vm = require("node:vm");
 
 const root = path.join(__dirname, "../..");
 const read = p => fs.readFileSync(path.join(root, p), "utf8");
@@ -33,6 +34,13 @@ test("看山只创建一次，步骤之间只换动作", () => {
   assert.match(overlay, /if \(!canvas \|\| mascot\) return/);
   assert.match(overlay, /function playMascot\(item\)/);
   assert.match(overlay, /mascot\.play\(item\.play\)/);
+  assert.match(overlay, /import mascotImg from '\.\.\/assets\/kanshan-line-front\.png'/);
+  assert.match(overlay, /<canvas v-if="open" v-show="mascot3d"/);
+  assert.match(overlay, /@webglcontextlost="stopMascot"/);
+  assert.match(overlay, /m\.render\(\)\s+mascot3d\.value = true/);
+  assert.match(overlay, /<img v-show="!mascot3d"[^>]*:src="mascotImg"/);
+  const png = fs.readFileSync(path.join(root, "pointatlas-home/src/assets/kanshan-line-front.png"));
+  assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
 });
 
 test("行动步：监听事件或点目标自动前进，随时可「跳过这步」", () => {
@@ -65,12 +73,64 @@ test("遮罩不吞点击：根节点 pointer-events none，卡片可点，其余
   assert.match(overlay, /event\.preventDefault\(\)/);
 });
 
-test("进度可暂停、可续看、可从头再看", () => {
-  assert.match(overlay, /function pause\(\)/);
-  assert.match(overlay, /function restart\(\)/);
-  assert.match(overlay, /saveProgress\(variant\.value, index\.value\)/);
-  assert.match(overlay, /resumed\.value = isResume/);
+test("两套教程末页都只提供再看一遍和退出教程，正常步骤可退出或跳过", async () => {
+  const { TUTORIALS } = await import("../../pointatlas-home/src/data/onboarding.js");
+  assert.equal(TUTORIALS.child.length, 11);
+  assert.doesNotMatch(overlay + scripts, /从头再看|继续探索|再答一道加法/);
+  assert.match(overlay, /v-if="isLast"[^>]+@click="restart">再看一遍/);
+  assert.match(overlay, /v-else[^>]+@click="pause">退出教程/);
+  assert.match(overlay, /if \(isLast\.value\) return '退出教程'/);
   assert.match(overlay, /class="onb-count"/);
+  for (const variant of ["child", "parent"]) {
+    const events = [];
+    const state = { page: "explore" };
+    const setup = overlay.split("<script setup>")[1].split("</script>")[0].replace(/^import .*$/gm, "");
+    const ui = vm.runInNewContext(setup + "\n;({open,index,okLabel,step,next,onRequest,onCaptureClick,restart,pause,onKey})", {
+      ref: value => ({value}), computed: get => ({get value() {return get();}}),
+      state, TUTORIALS, CustomEvent,
+      nextTick: () => Promise.resolve(), onMounted() {}, onBeforeUnmount() {},
+      requestAnimationFrame: fn => fn(), cancelAnimationFrame() {}, clearTimeout() {},
+      setInterval: () => 1, clearInterval() {}, openPage: page => {state.page = page;},
+      saveProgress() {}, markDone: name => events.push(name),
+      document: { getElementById() {}, querySelector() {} },
+      window: {innerWidth: 320, innerHeight: 480, dispatchEvent: event => events.push(event.type)}
+    });
+    const start = () => ui.onRequest({detail: {variant}});
+    const advance = () => {
+      for (let i = 1; i < TUTORIALS[variant].length; i++) {
+        if (ui.step.value.kind === "action") assert.equal(ui.okLabel.value, "跳过这步");
+        ui.next();
+      }
+      assert.equal(ui.okLabel.value, "退出教程");
+    };
+    start();
+    advance();
+    ui.restart();
+    assert.equal(ui.index.value, 0);
+    assert.equal(ui.open.value, true);
+    advance();
+    ui.next();
+    assert.equal(ui.open.value, false);
+    assert.deepEqual(events, variant === "child" ? [variant, "pointatlas:tutorial-finish"] : [variant]);
+    start();
+    assert.equal(ui.index.value, 0);
+    ui.next();
+    let stopped = false;
+    ui.onCaptureClick({
+      target: {closest: selector => selector === ".topbar-replay"},
+      preventDefault() {}, stopPropagation() {stopped = true;}
+    });
+    assert.equal(stopped, true, "同一击不能重新启动教程");
+    assert.equal(ui.open.value, false);
+    start();
+    assert.equal(ui.index.value, 0);
+    advance();
+    ui.onKey({key: "Escape"});
+    assert.equal(ui.open.value, false);
+    start();
+    assert.equal(ui.index.value, 0);
+    ui.pause();
+  }
 });
 
 test("教程进度单独存储，首次进入与回访都只响应主动打开", () => {
@@ -80,7 +140,8 @@ test("教程进度单独存储，首次进入与回访都只响应主动打开",
   assert.match(lib, /export function markDone/);
   assert.match(lib, /export function requestTutorial/);
   assert.doesNotMatch(overlay, /state\.booted|start\('child'|stopBootWatch/);
-  assert.match(overlay, /onRequest\(event\)[\s\S]*?readProgress\(v\)[\s\S]*?start\(v, step, step > 0\)/);
+  assert.match(overlay, /onRequest\(event\)[\s\S]*?start\(v\)/);
+  assert.doesNotMatch(overlay, /readProgress\(|resumed\.value/);
   assert.match(overlay, /closest\?\.\('\.topbar'\)[\s\S]*?pause\(\)[\s\S]*?return/);
 });
 
@@ -96,7 +157,7 @@ test("减少动效时只留透明度过渡", () => {
   assert.match(homeCss, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.onb-hole, \.onb-bubble \{ transition: opacity 200ms ease; \}/);
 });
 
-test("顶栏续看、设置从头重看，两套进度互不覆盖", async t => {
+test("顶栏与设置都重置旧版末页进度，两套进度互不覆盖", async t => {
   const tutorial = await import("../../pointatlas-home/src/lib/onboarding.js");
   const store = new Map();
   const events = [];
@@ -106,10 +167,11 @@ test("顶栏续看、设置从头重看，两套进度互不覆盖", async t => 
     localStorage: { getItem: k => store.get(k), setItem: (k, v) => store.set(k, v) },
     dispatchEvent: e => events.push([e.type, e.detail.variant])
   };
-  tutorial.saveProgress("child", 6);
+  tutorial.saveProgress("child", 10);
   tutorial.saveProgress("parent", 3);
   tutorial.requestTutorial("child", { resume: true });
-  assert.deepEqual(tutorial.readProgress("child"), { done: false, step: 6 });
+  assert.deepEqual(tutorial.readProgress("child"), { done: false, step: 0 });
+  tutorial.saveProgress("child", 4);
   tutorial.requestTutorial("child");
   assert.deepEqual(tutorial.readProgress("child"), { done: false, step: 0 });
   assert.deepEqual(tutorial.readProgress("parent"), { done: false, step: 3 });

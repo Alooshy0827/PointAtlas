@@ -34,6 +34,17 @@ test("换图、换点、停止均能使过时结果失效", () => {
   assert.deepEqual(clock.snapshot(), {version: 2, selection: 1});
 });
 
+test("出处编号仅标识来源记录，等待与结果页不承诺事实核验", () => {
+  const html = fs.readFileSync(path.join(__dirname, "../../frontend/explore.html"), "utf8");
+  const script = fs.readFileSync(scriptPath, "utf8");
+  const tutorial = fs.readFileSync(path.join(__dirname, "../../pointatlas-home/src/data/onboarding.js"), "utf8");
+  assert.match(html, /MD5 根据作者、标题和链接生成，仅用于区分来源记录/);
+  assert.match(script, /已附知乎出处/);
+  assert.match(script, /可打开原文对照/);
+  assert.doesNotMatch([html, script, tutorial].join("\n"),
+    /已校验知乎原文|来源核验|核验通过|核验完成|内容指纹|来源鉴权|每一站都对应真实知乎原帖|每一条发现都有知乎真实出处/);
+});
+
 test("来源链接必须是知乎原站 HTTPS，文件大小与服务端上传限制一致", () => {
   const real = "https://www.zhihu.com/question/123/answer/456";
   assert.equal(safeSourceUrl(real), real);
@@ -88,7 +99,7 @@ function element() {
         contains(name) { return set.has(name); }
       };
     })(),
-    replaceChildren() { this.children = []; },
+    replaceChildren(...children) { this.children = children; },
     setAttribute(name, value) { this[name] = value; },
     getAttribute(name) { return this[name]; },
     hasAttribute(name) { return this[name] !== undefined; },
@@ -143,15 +154,17 @@ async function openDemo({stream, quiz, perspective, hotspots, inspirations, home
   if (remoteAsr) get("mic").setAttribute("data-remote-asr", "true");
   const fetch = async (url, options = {}) => {
     requests.push(url);
-    if (url === "/assets/sample-coffee.png") return {ok: true, blob: async () => photo()};
+    if (url === "/assets/sample-coffee.png" || url === "/assets/sample-eaves.jpg") return {ok: true, blob: async () => photo()};
     if (url.endsWith("/inspirations")) return jsonResponse({items: inspirations || []});
     if (url.endsWith("/session")) return jsonResponse({token: "private-test-session", version: 0});
     assert.equal(options.headers.Authorization, "Bearer private-test-session");
-    if (url.endsWith("/image")) {
+    if (url.endsWith("/asr") && typeof remoteAsr === "function") return jsonResponse(await remoteAsr(options));
+    const example = url.endsWith("/image?example=eaves");
+    if (url.endsWith("/image") || example) {
       const version = Number(options.body.get("version"));
       uploads.push(version);
       files.push(options.body.get("file"));
-      return jsonResponse({version, width: 200, height: 100});
+      return jsonResponse({version, width: 200, height: 100, ...(example ? {example: "eaves"} : {})});
     }
     const body = JSON.parse(options.body);
     if (quiz && url.endsWith("/quiz")) return jsonResponse(await quiz);
@@ -307,7 +320,7 @@ test("点一下直接讲述，保留追问与原文出处，不调用浏览器�
   assert.equal(rows[0].rel, "noopener noreferrer");
   assert.equal(rows[1].textContent, "作者 · 作者");
   assert.equal(rows[2].textContent, "原文线索 · 手里的纸票");
-  assert.equal(rows[3].textContent, "这段讲述由知乎直答根据原文生成。");
+  assert.equal(rows[3].textContent, "这段讲述由知乎直答根据所列原文片段生成。");
   assert.equal(speech.current, null);
   get("stop").fire("click");
   await flush();
@@ -404,6 +417,357 @@ test("看不清时可放大改指、回到整图或在同一处补充名称", as
   assert.equal(points[2].body.x, points[1].body.x);
   assert.equal(points[2].body.rename, true);
   assert.deepEqual(uploads, [1]);
+});
+
+async function openHomeChat(globals = {}) {
+  const lists = [];
+  const demo = await openDemo({globals, homeClient: {
+    controls: {}, getSession: async () => ({token: "private-test-session"}),
+    getInspirations: async () => ({items: []})
+  }, createElement(tag) {
+    const node = createElementStub(tag);
+    if (tag === "ol") lists.push(node);
+    return node;
+  }});
+  const rows = () => lists.find(node => node.id === "chat-list").children.map(li => ({
+    role: li["data-role"], kind: li["data-kind"], round: li["data-round"],
+    text: li.children.at(-1).children.at(-1).textContent
+  }));
+  const tap = async () => { demo.clickPoint(80, 40); await flush(); };
+  return {...demo, rows, tap};
+}
+
+test("主页区分检索中断和无匹配，重试后清掉上轮错误，文字输入一直可用", async () => {
+  const {get, tap, points} = await openHomeChat();
+  await tap();
+  points[0].resolve({status: "unavailable", detail: "茶杯", text: "我暂时连不上知乎。", guide: "网络打了个盹儿。"});
+  await flush();
+  assert.equal(get("guide")["data-lookup-outcome"], "unavailable");
+  assert.equal(get("peek-title").textContent, "这次没查完");
+  assert.match(get("reply").textContent, /茶杯/);
+  assert.equal(get("guide-nudge").hidden, true);
+  assert.equal(get("retry").textContent, "重新查询");
+  assert.equal(get("question-form")["data-collapsed"], "false");
+  get("retry").fire("click");
+  await flush();
+  points[1].resolve({status: "no_match", detail: "茶杯", text: "这里还没有适合讲给你听的依据。"});
+  await flush();
+  assert.equal(get("peek-title").textContent, "没找到合适的原文");
+  assert.match(get("reply").textContent, /换个问法/);
+  assert.equal(get("retry").textContent, "再找一次");
+  get("retry").fire("click");
+  await flush();
+  points[2].resolve(finding("茶杯"));
+  await flush();
+  assert.equal(get("guide")["data-lookup-outcome"], undefined);
+  assert.equal(get("peek-title").textContent, "茶杯");
+  assert.equal(get("question-form")["data-collapsed"], "false");
+});
+
+test("手机检索失败后直接填写新名称，重试查询新物品，数字未被识别时提示换名", async () => {
+  const {get, tap, points, rows} = await openHomeChat({window: {innerWidth: 390, addEventListener() {}}});
+  const failed = {status: "unavailable", detail: "茶杯", text: "我暂时连不上知乎。"};
+  await tap();
+  points[0].resolve(failed);
+  await flush();
+  assert.match(get("reply").textContent, /茶杯/);
+  assert.match(get("question").placeholder, /新名称/);
+  get("question").value = "桌子";
+  get("question-form").fire("submit");
+  await flush();
+  assert.equal(points[1].body.question, "桌子");
+  assert.equal(points[1].body.rename, true);
+  assert.equal(points[1].body.x, points[0].body.x);
+  points[1].resolve({...failed, detail: "桌子"});
+  await flush();
+  assert.match(get("reply").textContent, /桌子/);
+  get("retry").fire("click");
+  await flush();
+  assert.equal(points[2].body.rename, true);
+  assert.equal(points[2].body.question, "桌子");
+  points[2].resolve({status: "no_match", detail: "桌子", text: "这里还没有适合讲给你听的依据。"});
+  await flush();
+  get("question").value = "666";
+  get("question").fire("keydown", {key: "Enter"});
+  await flush();
+  assert.equal(points[3].body.rename, true);
+  points[3].resolve({status: "unclear", detail: "", text: "可以填一个物品或部位的名字，也可以再指一处。"});
+  await flush();
+  assert.doesNotMatch(get("reply").textContent, /茶杯|桌子/);
+  assert.match(get("reply-heading").textContent, /换个物品名/);
+  assert.equal(get("zoom-detail").hidden, true);
+  assert.deepEqual(rows().filter(row => row.role === "user").map(row => row.text), ["茶杯", "桌子", "666"]);
+});
+
+test("主页失败后重试和问句保留语境，失败回复不把上轮标签当作本轮问题", async () => {
+  const {get, tap, points} = await openHomeChat();
+  const failed = {status: "unavailable", detail: "茶杯", text: "我暂时连不上知乎。"};
+  await tap();
+  points[0].resolve(failed);
+  await flush();
+  for (const text of ["它是什么材质", "为什么杯口是圆的？", "有什么用", "再试一次", "重试"]) {
+    get("question").value = text;
+    get("question-form").fire("submit");
+    await flush();
+    assert.equal(points.at(-1).body.question, text);
+    assert.equal(points.at(-1).body.rename, undefined, text);
+    points.at(-1).resolve(failed);
+    await flush();
+    assert.doesNotMatch(get("reply").textContent, /茶杯/);
+  }
+  get("question").value = "桌子";
+  get("question-form").fire("submit");
+  await flush();
+  assert.equal(points.at(-1).body.rename, true);
+  points.at(-1).resolve(failed); // 兼容仍回传前一个标签的旧服务
+  await flush();
+  assert.doesNotMatch(get("reply").textContent, /茶杯/);
+  get("retry").fire("click");
+  await flush();
+  points.at(-1).resolve(finding("桌子"));
+  await flush();
+  assert.doesNotMatch(get("question").placeholder, /新名称/);
+  get("question").value = "木头";
+  get("question-form").fire("submit");
+  await flush();
+  assert.equal(points.at(-1).body.rename, undefined, "恢复成功后短词也是追问");
+});
+
+test("主页浏览器语音草稿在检索失败后同样可改名", async () => {
+  const time = fakeClock();
+  class SpeechRecognition {
+    start() { this.onstart(); this.onresult({results: [[{transcript: "木桌。"}]]}); this.onend(); }
+  }
+  const {get, tap, points, rows} = await openHomeChat({...time.globals, window: {SpeechRecognition, addEventListener() {}}});
+  await tap();
+  points[0].fail();
+  await flush();
+  get("mic").fire("pointerdown", {pointerId: 1});
+  time.advance(500);
+  get("mic").fire("pointerup", {pointerId: 1});
+  get("question-form").fire("submit");
+  await flush();
+  assert.equal(rows().at(-1).kind, "voice");
+  assert.equal(points[1].body.question, "木桌。");
+  assert.equal(points[1].body.rename, true);
+});
+
+test("主页按住说话的自动发送会区分新名称和对当前物品的追问", async () => {
+  const time = fakeClock();
+  let processor;
+  class AudioContext {
+    createMediaStreamSource() { return {connect() {}, disconnect() {}}; }
+    createScriptProcessor() { return processor = {connect() {}, disconnect() {}}; }
+  }
+  const words = ["桌子", "它是木头做的吗"];
+  const {get, clickPoint, points} = await openDemo({
+    globals: {...time.globals, navigator: {mediaDevices: {getUserMedia: async () => ({getTracks: () => []})}}},
+    homeClient: {getSession: async () => ({token: "private-test-session"}), getInspirations: async () => ({items: []})},
+    remoteAsr: () => ({text: words.shift(), emotion: "curious"}), AudioContext
+  });
+  const say = async () => {
+    get("mic").fire("pointerdown", {pointerId: 1});
+    time.advance(500);
+    await flush();
+    processor.onaudioprocess({inputBuffer: {getChannelData: () => new Float32Array(4096)}});
+    get("mic").fire("pointerup", {pointerId: 1});
+    await flush();
+  };
+  clickPoint(80, 40);
+  await flush();
+  points[0].resolve({status: "no_match", detail: "茶杯", text: "这里还没有适合讲给你听的依据。"});
+  await flush();
+  await say();
+  assert.equal(points[1].body.rename, true);
+  assert.equal(points[1].body.question, "桌子");
+  assert.equal(points[1].body.emotion, "curious");
+  points[1].resolve({status: "unavailable", detail: "桌子", text: "我暂时连不上知乎。"});
+  await flush();
+  await say();
+  assert.equal(points[2].body.question, "它是木头做的吗");
+  assert.equal(points[2].body.rename, undefined);
+});
+
+test("主页点图看不清时只留结果卡，后续历史保留原文，填写名称后恢复成功讲解", async () => {
+  const {get, points, rows, tap} = await openHomeChat();
+  const text = "从这个角度，看山只看到了它的一小部分，还没认出来。";
+  const guide = "不知道它叫什么也没关系～可以点下面「放大这里再指」！";
+  await tap();
+  assert.deepEqual(rows(), []);
+  points[0].resolve({status: "unclear", text, guide});
+  await flush();
+  assert.deepEqual(rows(), []);
+  assert.equal(get("guide")["data-point-unclear"], "true");
+  assert.equal(get("guide-nudge-card").hidden, true);
+  assert.equal(get("reply-label").textContent, "还没看清");
+  assert.equal(get("reply-heading").textContent, "可以再指近一点");
+  assert.equal(get("reply").textContent, text);
+  assert.equal(get("zoom-detail").hidden, false);
+  get("question").value = "杯沿";
+  get("question-form").fire("submit");
+  await flush();
+  assert.equal(points[1].body.rename, true);
+  assert.deepEqual(rows(), [
+    {role: "kanshan", kind: "guide", round: "1", text: text + " " + guide},
+    {role: "user", kind: "type", round: "2", text: "杯沿"}
+  ]);
+  points[1].resolve({...finding("杯沿"), guide: "再看看杯底吧。"});
+  await flush();
+  assert.equal(get("guide")["data-point-unclear"], undefined);
+  assert.equal(get("guide-nudge-card").hidden, false);
+  assert.equal(get("guide-nudge").textContent, "再看看杯底吧。");
+  assert.equal(get("source-credit").textContent, "知乎原文 · 作者甲");
+});
+
+test("本机识图不可用兼容新错误码和旧提示，只引导手动填名，普通模糊仍可放大", async () => {
+  const {get, points, rows, tap} = await openHomeChat();
+  for (const result of [
+    {vision_unavailable: true, text: "识图服务暂时关闭，请填名。"},
+    {text: "这台设备的本机识图功能暂时不可用。你可以输入物品或细节的名字，继续找故事。"},
+    {text: "设备上的细节识别模型暂时不可用。可以告诉我你指的是什么，或重新启动探索网页。"}
+  ]) {
+    await tap();
+    points.at(-1).resolve({status: "unclear", guide: "放大再指，或换个角度重拍。", ...result});
+    await flush();
+    assert.equal(get("reply-heading").textContent, "告诉我它叫什么");
+    assert.equal(get("reply-label").textContent, "识图暂不可用");
+    assert.equal(get("reply").textContent, result.text);
+    assert.equal(get("zoom-detail").hidden, true);
+    assert.equal(get("name-detail").hidden, false);
+    assert.equal(get("question-form")["data-editing-name"], "true");
+    assert.equal(get("question").disabled, false);
+    assert.equal(get("resume-live")["data-emphasis"], "false");
+    assert.doesNotMatch(get("guide-nudge").textContent + get("kanshan-whisper").textContent, /重拍|放大/);
+  }
+  await tap();
+  points.at(-1).resolve({status: "unclear", text: "刚才的画面有点糊。", photo_quality: "blurry"});
+  await flush();
+  assert.equal(get("reply-heading").textContent, "画面有点模糊");
+  assert.equal(get("zoom-detail").hidden, false);
+  assert.equal(rows().some(row => row.role === "user"), false);
+});
+
+test("无名点选失败或断网不补占位，成功后保留物品名、快捷追问和真实键入的“这里。”", async () => {
+  const {get, points, tap, rows} = await openHomeChat();
+  await tap();
+  points.at(-1).fail();
+  await flush();
+  assert.equal(get("retry").hidden, false);
+  for (const [status, detail] of [["unavailable", "这里。"], ["no_match", "这里"], ["no_match", ""]]) {
+    await tap();
+    points.at(-1).resolve({status, detail, guide: "可以换个问题。", text: "这次没有找到。" });
+    await flush();
+    assert.equal(get("guide-nudge-card").hidden, false);
+  }
+  assert.equal(rows().some(row => row.role === "user"), false);
+  await tap();
+  points.at(-1).resolve({...finding("小孔"), followups: ["它有什么用？"]});
+  await flush();
+  get("options").children[0].fire("click");
+  await flush();
+  points.at(-1).resolve(finding("小孔"));
+  await flush();
+  get("question").value = "这里。";
+  get("question-form").fire("submit");
+  await flush();
+  assert.deepEqual(rows().filter(row => row.role === "user").map(row => [row.kind, row.text]),
+    [["point", "小孔"], ["followup", "它有什么用？"], ["type", "这里。"]]);
+  points.at(-1).resolve({status: "unclear", text: "请告诉我名字。", guide: "请再说一次。"});
+  await flush();
+  assert.equal(get("guide-nudge-card").hidden, false);
+});
+
+test("主页有麦克风时也常驻输入和发送，中文选词回车不误发，连续追问与重试后仍可打字", async () => {
+  const {get, points, tap} = await openHomeChat({window: {SpeechRecognition: class {}, addEventListener() {}}});
+  const form = get("question-form");
+  const question = get("question");
+  const ask = get("ask");
+  form.requestSubmit = button => { assert.equal(button, ask); form.fire("submit"); };
+  const checkDock = () => {
+    assert.equal(form["data-collapsed"], "false");
+    assert.equal(get("mic").hidden, false);
+    assert.equal(get("voice-dock").hidden, false);
+    assert.equal(ask.hidden, false);
+  };
+  await tap();
+  points[0].resolve(finding("小孔"));
+  await flush();
+  checkDock();
+  let focused = false;
+  question.focus = () => { focused = true; };
+  get("mic").fire("click", {detail: 0});
+  assert.equal(focused, true);
+  checkDock();
+  question.fire("compositionstart");
+  question.value = "wei";
+  question.fire("input");
+  assert.equal(ask.disabled, true);
+  question.fire("keydown", {key: "Enter", isComposing: true});
+  form.fire("submit");
+  question.value = "为什么有孔？";
+  question.fire("compositionend");
+  question.fire("keydown", {key: "Enter", keyCode: 229});
+  question.fire("keydown", {key: "Enter", repeat: true});
+  await flush();
+  assert.equal(points.length, 1);
+  assert.equal(ask.disabled, false);
+  question.fire("keydown", {key: "Enter"});
+  await flush();
+  checkDock();
+  assert.equal(points.length, 2);
+  assert.equal(points[1].body.question, "为什么有孔？");
+  points[1].resolve(finding("小孔"));
+  await flush();
+  checkDock();
+  assert.equal(question.disabled, false);
+  question.value = "谁打的孔？";
+  question.fire("input");
+  form.fire("submit");
+  await flush();
+  assert.equal(points[2].body.question, "谁打的孔？");
+  points[2].fail();
+  await flush();
+  checkDock();
+  get("retry").fire("click");
+  await flush();
+  points[3].fail();
+  await flush();
+  checkDock();
+  assert.equal(question.disabled, false);
+  question.value = "还能接着问吗？";
+  question.fire("input");
+  assert.equal(ask.disabled, false);
+});
+
+test("主页语音转写的“这里”按真实消息保留，语音提交后仍可用键盘", async () => {
+  const time = fakeClock();
+  class SpeechRecognition {
+    start() { this.onstart(); this.onresult({results: [[{transcript: "这里"}]]}); this.onend(); }
+  }
+  const {get, points, tap, rows} = await openHomeChat({...time.globals, window: {SpeechRecognition, addEventListener() {}}});
+  await tap();
+  points[0].resolve(finding("小孔"));
+  await flush();
+  get("mic").fire("pointerdown", {pointerId: 1});
+  time.advance(500);
+  get("mic").fire("pointerup", {pointerId: 1});
+  assert.equal(get("question-form")["data-collapsed"], "false");
+  get("question-form").fire("submit");
+  await flush();
+  assert.deepEqual(rows().at(-1), {role: "user", kind: "voice", round: "2", text: "这里"});
+  assert.equal(points[1].body.question, "这里");
+  points[1].resolve(finding("小孔"));
+  await flush();
+  assert.equal(get("question-form")["data-collapsed"], "false");
+  assert.equal(get("question").disabled, false);
+  get("question").value = "再讲一遍好吗？";
+  get("question").fire("input");
+  get("question").fire("keydown", {key: "Enter"});
+  await flush();
+  assert.equal(points[2].body.question, "再讲一遍好吗？");
+  points[2].resolve(finding("小孔"));
+  await flush();
+  assert.equal(get("question-form")["data-collapsed"], "false");
 });
 
 test("嵌入主页时共用首屏灵感、会话和足迹写入，离开时只由主页释放", async t => {
@@ -689,7 +1053,7 @@ test("SSE 每一阶段即时呈现，跨字节解码，直到 result 才记入�
   assert.match(get("reply").textContent, /猫 胡须/);
   call.emit("matched", {author: "作者甲", title: "谈胡须", kind: "story"});
   await flush();
-  assert.equal(get("reply-label").textContent, "正在核对原文");
+  assert.equal(get("reply-label").textContent, "正在读原文片段");
   assert.equal(get("reply-heading").textContent, "谈胡须");
   assert.match(get("kanshan-whisper").textContent, /作者甲/);
   assert.equal(get("photo-pins").children.length, 0);
@@ -1154,6 +1518,7 @@ test("本地 Canvas 导出使用现有图片和印章，编号、换行摘要、
   assert.deepEqual(arcs[0].slice(0, 2), [left + 0.25 * width, top + 0.4 * height]);
   const lines = labels.map(label => label.text);
   assert.ok(lines.includes("指间万象 · 我的发现手记"));
+  assert.ok(lines.some(line => line.includes("AI 补充仅供参考")));
   assert.ok(lines.includes("1"));
   assert.ok(lines.includes("1. 车票"));
   assert.ok(lines.includes("知乎 · 手记作者 · 《谈车票》"));
@@ -2353,10 +2718,11 @@ test("印章落盘后派发 pointatlas:discovered，初次发现与答对挑战�
   for (const [index, {detail, saved}] of events.entries()) {
     const [entry] = JSON.parse(saved);
     assert.deepEqual({...detail}, {
-      label: "井盖", ...source, quizPassed: index === 1, thumb: entry.thumb, photo: "",
+      label: "井盖", ...source, captureKind: "upload", quizPassed: index === 1, thumb: entry.thumb, photo: "",
       summary: "观察井盖。", mode: "science", question: "", excerpt: "", ts: entry.ts, needsBounty: false
     });
     assert.equal(entry.label, detail.label);
+    assert.equal(entry.captureKind, detail.captureKind);
     assert.equal(entry.quizPassed, detail.quizPassed);
   }
   clickPoint(80, 50);

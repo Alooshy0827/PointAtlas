@@ -145,6 +145,85 @@ class ExploreSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(session.explanation)
         self.assertEqual(session.last_question, "")
 
+    async def test_shared_deadline_releases_json_and_sse_before_provider_cleanup(self):
+        entered, cleanup, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+        async def blocked(*args, **kwargs):
+            entered.set()
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                cleanup.set()
+                await release.wait()
+                return EXPLANATION
+
+        self.explain.side_effect = blocked
+        session = self.app.state.sessions.lookup(self.auth["Authorization"])
+        with patch("backend.explore_routes._POINT_BUDGET", .15):
+            try:
+                first = asyncio.create_task(self.point(interaction="direct"))
+                await asyncio.wait_for(entered.wait(), 2)
+                worker = session.run.task
+                stream, response = await asyncio.wait_for(asyncio.gather(
+                    self.point(interaction="direct", stream=True), first), 2)
+                await asyncio.wait_for(cleanup.wait(), 2)
+                result = response.json()
+                self.assertEqual(sse_events(stream.text)[-1], ("result", result))
+                self.assertEqual((result["status"], result["detail"], result["sources"]),
+                                 ("unavailable", DETAIL["label"], []))
+                self.assertIn("再试一次", result["text"])
+                self.assertFalse(worker.done())
+                self.assertEqual(session.point_queue.running, 1)
+                self.assertEqual(session.memory.photo_turns, [])
+            finally:
+                release.set()
+        await asyncio.gather(worker, return_exceptions=True)
+        self.assertEqual(session.point_queue.running, 0)
+        self.assertIsNone(session.explanation)
+        self.assertFalse(session.first_tellings)
+        self.explain.side_effect = None
+        self.assertEqual((await self.point(2, interaction="direct")).json()["status"], "ok")
+        self.inspect.assert_awaited_once()
+
+    async def test_timeout_in_vision_retries_without_making_up_a_label(self):
+        async def blocked(*args, **kwargs):
+            await asyncio.Future()
+
+        self.inspect.side_effect = blocked
+        with patch("backend.explore_routes._POINT_BUDGET", .05):
+            response = await asyncio.wait_for(self.point(interaction="direct"), 2)
+        result = response.json()
+        self.assertEqual((result["status"], result["detail"], result["sources"]), ("unavailable", "", []))
+        self.explain.assert_not_awaited()
+        self.inspect.side_effect = None
+        retry = await self.point(2, interaction="direct", question="再试一次")
+        self.assertEqual(retry.json()["status"], "ok")
+
+    async def test_deadline_retains_only_previous_grounding_for_voice_retry(self):
+        async def blocked(*args, **kwargs):
+            await asyncio.Future()
+
+        await self.point(interaction="direct")
+        self.explain.side_effect = blocked
+        with patch("backend.explore_routes._POINT_BUDGET", .05):
+            response = await asyncio.wait_for(self.point(2, interaction="direct", question="有什么用？"), 2)
+        self.assertEqual(response.json()["status"], "unavailable")
+        self.explain.side_effect = None
+        retry = await self.point(3, interaction="direct", question="再试一次")
+        self.assertEqual(retry.json()["status"], "ok")
+        detail, question = self.explain.await_args.args
+        self.assertEqual(question, "有什么用？")
+        self.assertEqual(detail["previous_explanation"]["source"], SOURCE)
+        self.inspect.assert_awaited_once()
+
+    async def test_framing_yields_to_ready_evidence_near_deadline(self):
+        with (patch("backend.explore_routes._POINT_BUDGET", .8),
+              patch("backend.agents.zhida_narrator.qwen_followup_available", return_value=True),
+              patch("backend.agents.zhida_narrator.generate_companion_framing") as framing):
+            result = (await self.point(interaction="direct")).json()
+        self.assertEqual((result["status"], result["sources"]), ("ok", [SOURCE]))
+        framing.assert_not_awaited()
+
     async def test_retry_repeats_failed_followup_with_its_grounding(self):
         self.explain.side_effect = [
             EXPLANATION,
@@ -563,6 +642,24 @@ class ExploreSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.point()).json()["status"], "unclear")
         self.assertEqual((await self.point(2, question="小孔")).json()["status"], "ok")
         self.assertEqual(self.inspect.await_args.args[-1], "小孔")
+
+    async def test_unavailable_vision_keeps_manual_name_without_retake_guidance(self):
+        self.inspect.side_effect = [
+            {"status": "unclear", "vision_unavailable": True, "prompt": "请填写名称。"},
+            {**DETAIL, "method": "child_confirmed"},
+            {"status": "unclear", "photo_quality": "blurry", "prompt": "画面有点糊。"},
+        ]
+        failed = (await self.point(interaction="direct")).json()
+        self.assertTrue(failed["vision_unavailable"])
+        self.assertEqual(failed["text"], "请填写名称。")
+        self.assertFalse(failed.get("guide"))
+        self.explain.assert_not_awaited()
+        named = (await self.point(2, interaction="direct", question="小孔", rename=True)).json()
+        self.assertEqual(named["status"], "ok")
+        self.assertNotIn("vision_unavailable", named)
+        blurry = (await self.point(3, x=.8, interaction="direct")).json()
+        self.assertNotIn("vision_unavailable", blurry)
+        self.assertIn("放大", blurry["guide"])
 
     async def test_failed_confirmation_invites_a_new_view(self):
         self.inspect.return_value = {**DETAIL, "status": "needs_confirmation", "label": "",

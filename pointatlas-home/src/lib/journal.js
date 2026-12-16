@@ -1,6 +1,7 @@
 // 知乎探索手记本：读写本机手记、自动融合旧印章/记忆/藏宝图打卡、3 模式知乎反哺文案与 Canvas 手记图导出。
 import { KEYS } from '../config.js'
 import { readJSON, writeJSON } from './storage.js'
+import { discoveryFields } from './atlas.js'
 import { matchTreasure } from '../data/treasure-fallback.js'
 
 export const JOURNAL_MOODS = [
@@ -55,9 +56,7 @@ function saveJournalMap(map) {
   entries.forEach((item, idx) => {
     trimmed[item.label] = idx < MAX_PHOTOS ? item : { ...item, photo: '' }
   })
-  try {
-    writeJSON(KEYS.journal, trimmed)
-  } catch {
+  if (!writeJSON(KEYS.journal, trimmed)) {
     // 极端配额紧张时再降级清除 photo，保住全部文字与缩略图
     const textOnly = {}
     entries.forEach(item => {
@@ -88,17 +87,12 @@ export function upsertJournalEntry(detail) {
     label,
     ts: Number(detail?.ts) || Date.now(),
     scene: cleanText(detail?.scene || prev.scene, 40),
-    photo: safeDataImage(detail?.photo) || safeDataImage(prev.photo),
-    thumb: safeDataImage(detail?.thumb) || safeDataImage(prev.thumb),
-    mode: detail?.mode || prev.mode || (detail?.url || prev.url ? 'science' : 'companion'),
-    summary: cleanText(detail?.summary, 420) || cleanText(prev.summary, 420),
+    ...discoveryFields(detail),
+    photo: detail.captureKind === 'inspiration' ? '' : safeDataImage(detail.photo),
+    thumb: detail.captureKind === 'inspiration' ? '' : safeDataImage(detail.thumb),
     questions,
     myNote: cleanText(prev.myNote, 180),
-    mood: prev.mood || '',
-    author: cleanText(detail?.author, 40) || cleanText(prev.author, 40),
-    title: cleanText(detail?.title, 120) || cleanText(prev.title, 120),
-    url: String(detail?.url || prev.url || '').trim(),
-    excerpt: cleanText(detail?.excerpt, 180) || cleanText(prev.excerpt, 180)
+    mood: prev.mood || ''
   }
   map[label] = entry
   saveJournalMap(map)
@@ -140,7 +134,8 @@ function findMemoryContext(label, memory) {
 function findTreasureBadge(label, treasureItems, treasureProgress) {
   if (!Array.isArray(treasureItems) || !treasureProgress) return null
   for (const item of treasureItems) {
-    if (!treasureProgress[item?.id]) continue
+    const progress = treasureProgress[item?.id]
+    if (!progress || progress.captureKind === 'inspiration') continue
     if (matchTreasure(item, label)) {
       return { id: item.id, target: item.target, routeId: item.route_id }
     }
@@ -168,31 +163,29 @@ export function readJournal(atlasList = [], memory = null, treasureItems = [], t
     const questions = Array.isArray(saved.questions) && saved.questions.length
       ? saved.questions
       : (mem?.questions || [])
-    const author = cleanText(saved.author || stamp.author, 40)
-    const title = cleanText(saved.title || stamp.title, 120)
-    const url = String(saved.url || stamp.url || '').trim()
+    // 独立探索页只写印章。按轮次整体选取，保留手记中的个人笔记和成长数据。
+    const hasTelling = saved.mode || saved.url || saved.summary || saved.captureKind
+    const turn = hasTelling && (Number(saved.ts) || 0) >= (Number(stamp.ts) || 0) ? saved : stamp
+    const fields = discoveryFields(turn)
+    const inspiration = fields.captureKind === 'inspiration'
+    if (!turn.mode && !fields.url && !fields.summary) fields.summary = cleanText(mem?.summary, 420)
     merged.push({
       id: saved.id || ('journal-' + label),
       label,
       ts: Math.max(Number(saved.ts) || 0, Number(stamp.ts) || 0) || Date.now(),
       scene: cleanText(saved.scene || mem?.scene, 40),
-      photo: safeDataImage(saved.photo),
-      thumb: safeDataImage(saved.thumb || stamp.thumb),
-      mode: saved.mode || (url ? 'science' : 'companion'),
-      summary: cleanText(saved.summary || mem?.summary, 420),
+      ...fields,
+      photo: inspiration ? '' : safeDataImage(turn.photo),
+      thumb: inspiration ? '' : safeDataImage(turn.thumb),
       questions,
       myNote: cleanText(saved.myNote, 180),
       mood: String(saved.mood || ''),
-      author,
-      title,
-      url,
-      excerpt: cleanText(saved.excerpt, 180),
       quizPassed: !!(stamp.quizPassed),
       stage: stamp.stage || (stamp.quizPassed ? 'can_tell' : 'talked'),
       reviews: Number(stamp.reviews) || 0,
       due_at: stamp.due_at || 0,
       due: !!stamp.due,
-      fromTreasure: findTreasureBadge(label, treasureItems, treasureProgress)
+      fromTreasure: inspiration ? null : findTreasureBadge(label, treasureItems, treasureProgress)
     })
   }
   return merged.sort((a, b) => b.ts - a.ts)
@@ -220,7 +213,7 @@ export function groupJournalByDay(entries = []) {
 export function journalAuthors(entries = []) {
   const counts = new Map()
   for (const entry of entries) {
-    const name = cleanText(entry?.author, 40)
+    const name = entry && discoveryFields(entry).author
     if (!name) continue
     counts.set(name, (counts.get(name) || 0) + 1)
   }
@@ -235,29 +228,31 @@ export function moodLabel(moodId) {
 
 // ── 3 模式反哺知乎社区文案（零虚构答主） ─────────────────────────
 
+function discoveryLine(entry) {
+  if (entry.captureKind === 'inspiration') return `我从一个问题里认识了「${entry.label}」。`
+  if (entry.captureKind === 'sample') return `我在示范图里发现了「${entry.label}」。`
+  if (entry.captureKind === 'upload') return `我在照片中发现了「${entry.label}」。`
+  return `我发现了「${entry.label}」。`
+}
+
 export function buildIdeaText(entry) {
   if (!entry) return ''
-  const parts = []
-  const where = entry.scene ? `在${entry.scene}` : '出门探索时'
-  parts.push(`今天带孩子${where}拍到了「${entry.label}」！`)
+  const parts = [discoveryLine(entry)]
+  const { author, title } = discoveryFields(entry)
   if (entry.myNote) parts.push(`孩子记下自己的发现：“${entry.myNote}”`)
   else if (entry.summary) parts.push(entry.summary.slice(0, 68) + (entry.summary.length > 68 ? '…' : ''))
-  if (entry.author) {
-    parts.push(`特别感谢知乎答主 @${entry.author}${entry.title ? ` 在《${entry.title}》里` : ''}的科普分享～`)
-  }
+  if (author) parts.push(`特别感谢知乎答主 @${author}${title ? ` 在《${title}》里` : ''}的科普分享～`)
+  else if (entry.mode === 'companion' && !entry.myNote && entry.summary) parts.push('讲解来自第三方 AI 补充。')
   parts.push('#指间万象 #知乎探索手记')
   return parts.join('\n')
 }
 
 export function buildHomeworkText(entry) {
   if (!entry) return ''
-  const parts = []
-  if (entry.author) {
-    parts.push(`感谢知乎答主 @${entry.author} 的科普线索！今天和孩子在现实里亲眼找到了「${entry.label}」并拍下来打卡验证啦～`)
-  } else {
-    parts.push(`今天和孩子在现实里找到了「${entry.label}」，来和大家交一份实地观察作业！`)
-  }
-  if (entry.myNote) parts.push(`孩子的现场感受：“${entry.myNote}”`)
+  const parts = [discoveryLine(entry)]
+  const { author } = discoveryFields(entry)
+  if (author) parts.push(`感谢知乎答主 @${author} 的科普线索！`)
+  if (entry.myNote) parts.push(`孩子的发现：“${entry.myNote}”`)
   if (entry.questions?.length) parts.push(`顺便还冒出一个新问题：${entry.questions[0]}`)
   parts.push('#指间万象 #知乎探索手记')
   return parts.join('\n')
@@ -269,14 +264,14 @@ export function buildAskMoreText(entry) {
   if (q) {
     return `和孩子观察「${entry.label}」记手记时，冒出一个好奇问题：${q} 请问知乎上的行家和亲历者，怎么用孩子能听懂的方式讲讲呀？ #指间万象`
   }
-  return `和孩子在现实里拍到了「${entry.label}」，除了常见外观之外，它背后还有哪些好玩的小原理或冷知识适合讲给小朋友听？ #指间万象`
+  return `${discoveryLine(entry)}它背后有哪些好玩的小原理或冷知识适合讲给小朋友听？ #指间万象`
 }
 
 export function buildWeeklyText(entries = []) {
   const list = entries.slice(0, 6)
   if (!list.length) return ''
   const names = list.map(e => `「${e.label}」`).join('、')
-  const authors = [...new Set(list.map(e => e.author).filter(Boolean))]
+  const authors = journalAuthors(list).map(item => item.name)
   const questions = list.flatMap(e => e.questions || []).slice(0, 2)
   const lines = [`最近的亲子探索手记合集！和孩子一起记录了 ${names} 共 ${list.length} 处奇妙发现。`]
   if (questions.length) lines.push(`孩子冒出的好问题：${questions.join(' / ')}`)
@@ -582,7 +577,7 @@ function drawStatChip(ctx, x, y, w, h, label, value, colors = {}) {
 }
 
 function weeklyPayload(entries = []) {
-  const all = entries.filter(Boolean)
+  const all = entries.filter(Boolean).map(entry => ({ ...entry, ...discoveryFields(entry) }))
   const list = all.slice(0, 4)
   const main = list[0] || {
     label: '本周的新发现',
@@ -610,6 +605,7 @@ function weeklyPayload(entries = []) {
 
 export async function renderJournalCardCanvas(entry) {
   if (typeof document === 'undefined') return ''
+  entry = { ...entry, ...discoveryFields(entry) }
   const W = 750, H = 980
   const canvas = document.createElement('canvas')
   canvas.width = W
@@ -698,7 +694,7 @@ export async function renderJournalCardCanvas(entry) {
 
   // 正文区：讲稿摘录 + 我的发现便签
   let cursorY = 532
-  const bodyText = entry.summary || '在现实世界里发现了这个有趣的细节，并和刘看山聊了聊它背后的原理。'
+  const bodyText = entry.summary || discoveryLine(entry)
   ctx.fillStyle = INK
   ctx.font = '500 21px sans-serif'
   for (const line of wrapLines(ctx, bodyText, W - 128, 4)) {
@@ -739,7 +735,7 @@ export async function renderJournalCardCanvas(entry) {
     const tLines = wrapLines(ctx, entry.title || '知乎真实科普内容', W - 156, 1)
     ctx.fillText(tLines[0] || '', 76, footerTop + 60)
   } else {
-    ctx.fillText('知乎社区待共创 · 欢迎来知乎分享你的观察', 76, footerTop + 47)
+    ctx.fillText('看山小百科 · 第三方 AI 补充，尚未关联知乎原帖', 76, footerTop + 47)
   }
 
   // 底部印章
@@ -797,9 +793,9 @@ function drawWeeklyScrapbook(ctx, data, imgs, mascot) {
   weeklyFont(ctx, 800, 34); ctx.fillStyle = '#3e3428'
   ctx.fillText(wrapLines(ctx, cleanText(main.label, 18), 324, 1)[0] || '', 480, 177)
   weeklyFont(ctx, 600, 18); ctx.fillStyle = ZHIHU_BLUE
-  ctx.fillText(main.author ? `感谢知乎答主 @${cleanText(main.author, 16)}` : (main.scene || '本周的一次真实发现'), 480, 219)
+  ctx.fillText(main.author ? `感谢知乎答主 @${cleanText(main.author, 16)}` : (main.scene || '本周的一次新发现'), 480, 219)
   weeklyFont(ctx, 500, 16); ctx.fillStyle = '#806f58'
-  ctx.fillText('从身边的实物出发，把好奇一点点讲明白。', 480, 249)
+  ctx.fillText('从一个问题出发，把好奇一点点讲明白。', 480, 249)
 
   drawStatChip(ctx, 452, 294, 118, 40, '个发现', total, { bg: '#fffaf0', border: 'rgba(120, 90, 48, .22)', value: '#8a5c19', label: '#735f43' })
   drawStatChip(ctx, 580, 294, 118, 40, '位答主', authorCount, { bg: '#fffaf0', border: 'rgba(120, 90, 48, .22)', value: ZHIHU_BLUE, label: '#735f43' })
@@ -824,7 +820,7 @@ function drawWeeklyScrapbook(ctx, data, imgs, mascot) {
   ctx.fillText('我的解说', 104, 590)
   drawDashedLines(ctx, 102, 640, 696, 6, 44)
   weeklyFont(ctx, 500, 22); ctx.fillStyle = '#463a2d'; ctx.textAlign = 'left'
-  const body = cleanText(main.summary || '在现实里看见它，再用知乎找到认真写过它的人。', 170)
+  const body = cleanText(main.summary || discoveryLine(main), 170)
   wrapLines(ctx, body, 650, 3).forEach((line, i) => ctx.fillText(line, 104, 676 + i * 43))
   if (main.myNote) {
     weeklyFont(ctx, 700, 20); ctx.fillStyle = '#8a5311'
@@ -834,7 +830,7 @@ function drawWeeklyScrapbook(ctx, data, imgs, mascot) {
     ctx.fillText(`我还在想：${cleanText(main.questions[0], 38)}`, 104, 824)
   }
   weeklyFont(ctx, 500, 17); ctx.fillStyle = '#806d55'
-  ctx.fillText(cleanText(main.title || '答主把眼前的小细节讲成了一段可以记住的知识。', 46), 104, 872)
+  ctx.fillText(cleanText(main.title || (main.mode === 'companion' ? '看山小百科 · 第三方 AI 补充' : '我的探索记录'), 46), 104, 872)
 
   drawRoundedRect(ctx, 70, 936, 550, 178, 26)
   ctx.fillStyle = 'rgba(255, 252, 244, .88)'; ctx.fill()
@@ -894,7 +890,7 @@ function drawWeeklyBlue(ctx, data, imgs, mascot) {
   weeklyFont(ctx, 800, 36); ctx.fillStyle = '#243f65'; ctx.textAlign = 'left'
   ctx.fillText(wrapLines(ctx, cleanText(main.label, 18), 350, 1)[0] || '', 452, 226)
   weeklyFont(ctx, 600, 18); ctx.fillStyle = ZHIHU_BLUE
-  ctx.fillText(main.author ? `知乎答主 @${cleanText(main.author, 16)}` : (main.scene || '来自眼前的一次真实探索'), 452, 260)
+  ctx.fillText(main.author ? `知乎答主 @${cleanText(main.author, 16)}` : (main.mode === 'companion' ? '看山小百科 · 第三方 AI 补充' : '我的探索记录'), 452, 260)
   drawRoundedRect(ctx, 448, 284, 376, 206, 24); ctx.fillStyle = '#edf5ff'; ctx.fill()
   ctx.strokeStyle = '#c6daf1'; ctx.lineWidth = 2; ctx.stroke()
   drawDashedLines(ctx, 472, 330, 328, 4, 42, 'rgba(63, 106, 168, .22)')
@@ -960,7 +956,7 @@ function drawWeeklyAdventure(ctx, data, imgs, mascot) {
   weeklyFont(ctx, 800, 34); ctx.fillStyle = '#3f3226'
   ctx.fillText(wrapLines(ctx, cleanText(main.label, 18), 366, 1)[0] || '', 438, 240)
   weeklyFont(ctx, 600, 18); ctx.fillStyle = ZHIHU_BLUE
-  ctx.fillText(main.author ? `寻到的知乎答主 @${cleanText(main.author, 16)}` : (main.scene || '从真实世界挖出的宝藏'), 438, 274)
+  ctx.fillText(main.author ? `寻到的知乎答主 @${cleanText(main.author, 16)}` : (main.mode === 'companion' ? '看山小百科 · 第三方 AI 补充' : '我的探索记录'), 438, 274)
   weeklyFont(ctx, 500, 20); ctx.fillStyle = '#574836'
   wrapLines(ctx, cleanText(main.summary, 100), 372, 3).forEach((line, i) => ctx.fillText(line, 438, 316 + i * 31))
 
@@ -987,7 +983,7 @@ function drawWeeklyAdventure(ctx, data, imgs, mascot) {
   weeklyFont(ctx, 800, 24); ctx.fillStyle = '#7d5520'; ctx.fillText('探索解说', 100, 700)
   drawDashedLines(ctx, 100, 744, 492, 4, 42, 'rgba(126, 87, 36, .3)')
   weeklyFont(ctx, 600, 21); ctx.fillStyle = '#473829'
-  const text = cleanText(main.myNote || main.summary || '每一次出门，都可能发现地图上没有写下来的小知识。', 90)
+  const text = cleanText(main.myNote || main.summary || discoveryLine(main), 90)
   wrapLines(ctx, text, 492, 4).forEach((line, i) => ctx.fillText(line, 102, 758 + i * 40))
   weeklyFont(ctx, 700, 18); ctx.fillStyle = ZHIHU_BLUE
   const q = questions.length ? `孩子的新问题：${questions[0]}` : (main.title ? `知乎原文：${main.title}` : '下一站，继续跟着好奇出发。')

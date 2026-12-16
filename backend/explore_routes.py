@@ -23,6 +23,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.datastructures import UploadFile
 from starlette.responses import StreamingResponse
+from backend import explore_example
 from backend.agents.companion_memory import CompanionMemory
 from backend.agents.content_safety import contains_private_disclosure, is_explore_safe
 from backend.agents.native_cache import FrameVisionCache
@@ -39,6 +40,8 @@ MAX_FILE_BYTES = 8 * 1024 * 1024
 SPEECH_PORT = 17860
 MAX_SPEECH_CHARS = 440
 MAX_SPEECH_BYTES = 3 * 1024 * 1024
+# The web client's 25 s includes admission, response serialization and transport.
+_POINT_BUDGET = 21.0
 _RETRY_COMMAND = re.compile(
     r"^(?:(?:好的|好吧|请|麻烦|帮我|那|好|行|嗯|再)[，,\s]*){0,3}"
     r"(?:再试一次|重试|重新试(?:一)?[次下]|再查(?:一)?[次下]|再来(?:一)?[次遍]|"
@@ -136,6 +139,7 @@ class Frame:
     native_cache: FrameVisionCache = field(default_factory=FrameVisionCache)
     labels: dict[tuple[int, int], dict] = field(default_factory=dict)
     hotspots: list[dict] | None = None
+    example: str = ""
 
 
 def prepare_frame(data: bytes, previous: Frame | None = None) -> Frame:
@@ -236,19 +240,47 @@ async def analyze_frame_scene(frame: Frame):
 class PointRun:
     """Concurrent retries share the worker and its short sequence of progress events."""
 
-    def __init__(self, session, point, previous, answer):
+    def __init__(self, session, point, previous, answer, *, deadline=None):
         self.events = []
         self.changed = asyncio.Event()
         self.terminal = asyncio.Event()
         self.readers = 0
         self.streamed = False
         self.interrupted = False
+        self.recognized = None
+        self.timeout_result = None
+        loop = asyncio.get_running_loop()
+        self.deadline = deadline if deadline is not None else loop.time() + _POINT_BUDGET
+        self.timer = loop.call_at(self.deadline, self.expire, session, point)
         self.memory_generation = session.memory_generation
         self.timing = PointTiming(session.local_slot, self.progress)
         with self.timing.activate():
             self.task = asyncio.create_task(resolve(session, point, previous, answer, self))
         session.track(self.task)
         self.task.add_done_callback(self.finished)
+
+    def expire(self, session, point):
+        # Release both readers promptly. The worker retains its queue slot while
+        # the provider cleans up, even if it catches cancellation and returns late.
+        if self.interrupted or self.task.done() or session.run is not self:
+            return
+        detail, question, prior = self.recognized or ({}, "", None)
+        label = detail.get("label", "")
+        self.timeout_result = {
+            "version": point.version, "selection": point.selection, "status": "unavailable",
+            "detail": label, "region": detail.get("bbox"), "mode": "observation",
+            "text": (f"我认出了「{label}」，但讲解还没准备好。" if label else "这次识别等得有点久。")
+                    + "请再试一次，或换个地方指一指。",
+            "narration": "none", "sources": [], "options": [], "query": "",
+        }
+        if self.memory_generation == session.memory_generation:
+            _keep_point(session, point, detail, question)
+            session.explanation = prior
+            session.last_status = "unavailable"
+            session.last_question = _safe_question(question)
+        self.terminal.set()
+        self.changed.set()
+        self.task.cancel()
 
     async def progress(self, event, data):
         self.check_current()
@@ -257,6 +289,8 @@ class PointRun:
         self.changed.set()
 
     def finished(self, task):
+        self.timer.cancel()
+        self.recognized = None
         if not task.cancelled():
             task.exception()  # An interrupted worker can finish after its last reader leaves.
         self.changed.set()
@@ -264,21 +298,24 @@ class PointRun:
         self.timing.report(task, self.interrupted)
 
     def cancel(self):
+        self.timer.cancel()
         self.interrupted = True
         self.events.clear()
-        if not self.task.done():
+        if not self.task.done() and not self.task.cancelling():
             self.task.cancel()
         self.changed.set()
         self.terminal.set()
 
     def check_current(self):
-        if self.interrupted:
+        if self.interrupted or self.timeout_result is not None:
             raise stale()
 
     async def result(self):
         # Native cleanup may continue after a stop. Wake remaining JSON readers
         # as soon as this selection is invalidated, just like streaming readers.
         await self.terminal.wait()
+        if not self.interrupted and self.timeout_result is not None:
+            return self.timeout_result
         self.check_current()
         if self.task.cancelled():
             raise HTTPException(503, "探索服务暂时未响应，请再试一次。")
@@ -300,7 +337,7 @@ class PointRun:
             self.readers -= 1
             # Preserve detached JSON-only retries. Once streaming, keep working
             # only while another JSON or SSE client still needs this selection.
-            if self.streamed and not self.readers and not self.interrupted and not self.task.done():
+            if self.streamed and not self.readers and not self.terminal.is_set() and not self.task.done():
                 if session.run is self:
                     session.run = None
                 self.cancel()
@@ -330,8 +367,8 @@ class PointQueue:
         self.running -= 1
         self.wake_next()
 
-    def start(self, point, session):
-        run = start_point(point, session)
+    def start(self, point, session, *, deadline=None):
+        run = start_point(point, session, deadline=deadline)
         self.running += 1
         run.task.add_done_callback(self.finished)
         return run
@@ -346,7 +383,9 @@ class WaitingPoint:
         self.readers = 0
         loop = asyncio.get_running_loop()
         self.turn = loop.create_future()
-        self.deadline = loop.time() + session.point_queue.timeout
+        now = loop.time()
+        self.point_deadline = now + _POINT_BUDGET
+        self.deadline = min(self.point_deadline, now + session.point_queue.timeout)
         session.waiting_point = self
         session.point_queue.waiting.append(self)
 
@@ -380,7 +419,7 @@ class WaitingPoint:
             # can now be interrupted without cancelling the granted ticket.
             self.remove(wake=False)
             try:
-                return session.point_queue.start(self.point, session)
+                return session.point_queue.start(self.point, session, deadline=self.point_deadline)
             finally:
                 session.point_queue.wake_next()
         finally:
@@ -410,6 +449,7 @@ class Session:
     # 其它视角的讲述先在后台写好存这儿：点「另一视角」时直接端出来，不用等直答再想 3 秒
     perspective_cache: dict[tuple[int, int, str], dict] = field(default_factory=dict)
     perspective_tasks: list[asyncio.Task] = field(default_factory=list, repr=False)
+    topic_tasks: dict[str, asyncio.Task] = field(default_factory=dict, repr=False, compare=False)
     last_status: str = ""
     last_question: str = ""
     first_tellings: dict[tuple[str, str, str, str, bool], dict] = field(default_factory=dict)
@@ -460,7 +500,10 @@ class Session:
         self.scene_task = None
 
     def switch_subject(self, version: int, subject: Frame | Inspiration):
-        if self.frame is not None or self.inspiration is not None:
+        # Reading an example leaves the previous photo's working memory untouched.
+        # The next ordinary photo can archive it as usual.
+        example = isinstance(subject, Frame) and subject.example
+        if not example and (self.frame is not None or self.inspiration is not None):
             self.memory.archive_current_photo()
         self.interrupt()
         self.cancel_scene()
@@ -470,7 +513,7 @@ class Session:
         self.version, self.selection = version, 0
         self.frame = subject if isinstance(subject, Frame) else None
         self.inspiration = subject if isinstance(subject, Inspiration) else None
-        if self.frame is not None:
+        if self.frame is not None and not example:
             self.warm_scene(self.frame)
 
     def warm_scene(self, frame: Frame):
@@ -506,6 +549,9 @@ class Session:
 
     def close(self):
         self.closed = True
+        for task in self.topic_tasks.values():
+            task.cancel()
+        self.topic_tasks.clear()
         self.cancel_scene()
         self.interrupt()
 
@@ -587,6 +633,10 @@ async def release_session(request: Request, authorization: str = Header(default=
 
 @router.post("/image")
 async def upload_image(request: Request, session: Session = Depends(current_session)):
+    examples = request.query_params.getlist("example")
+    if examples and examples != [explore_example.EXAMPLE]:
+        raise HTTPException(422, "请选择已有的示例照片。")
+    example = examples[0] if examples else ""
     async with request.form(max_files=1, max_fields=1) as form:
         file = form.get("file")
         try:
@@ -624,12 +674,18 @@ async def upload_image(request: Request, session: Session = Depends(current_sess
         raise HTTPException(401, "请重新开始探索。")
     if version < session.version:
         raise stale()
+    if example and frame.digest != explore_example.DIGEST:
+        raise HTTPException(422, "请使用原始屋檐示例照片。")
     if version == session.version:
-        if session.frame is None or frame.digest != session.frame.digest:
+        if session.frame is None or frame.digest != session.frame.digest or example != session.frame.example:
             raise stale()
     else:
+        frame.example = example
         session.switch_subject(version, frame)
-    return {"version": version, "width": frame.width, "height": frame.height}
+    result = {"version": version, "width": frame.width, "height": frame.height}
+    if example:
+        result["example"] = example
+    return result
 
 
 async def get_detail(frame: Frame, point: Point, hint: str, *, explored_objects=()):
@@ -647,8 +703,46 @@ async def get_detail(frame: Frame, point: Point, hint: str, *, explored_objects=
         return await inspect_detail(str(path), point.x, point.y, hint)
 
 
+def _safe_question(question):
+    return (question if question and not contains_private_disclosure(question)
+            and is_explore_safe(question, stage="input", age=7) else "")
+
+
+def _keep_point(session, point, detail, question):
+    """Remember a recognized detail for button and voice retries, never a partial telling."""
+    frame = session.frame
+    stable_label = not point.zoomed and (not detail.get("point_hierarchy") or detail.get("sub_detail"))
+    if (frame is not None and point.interaction == "direct" and not question and detail.get("status") == "recognized"
+            and (stable_label or detail.get("method") == "child_confirmed")):
+        pixel = round(point.x * (frame.width - 1)), round(point.y * (frame.height - 1))
+        if pixel not in frame.labels and len(frame.labels) >= 64:
+            del frame.labels[next(iter(frame.labels))]
+        frame.labels[pixel] = detail
+    session.point = (point.x, point.y)
+    session.detail = {k: v for k, v in detail.items()
+                      if k not in {"previous_explanation", "preferred_kind", "photo_context"}} or None
+
+
 async def resolve(session: Session, point: Point, previous: dict | None, prior_answer: dict | None,
                   run: PointRun):
+    if session.frame is not None and session.frame.example == explore_example.EXAMPLE:
+        # Use the same per-session selection, cancellation and stream machinery.
+        # Only keep a topic key for follow-ups, never write the example to memory.
+        question = point.question.strip()
+        if not point.rename and _RETRY_COMMAND.fullmatch(question):
+            question = session.last_question
+        topic = (prior_answer or {}).get("example_topic")
+        result, topic = await explore_example.answer(point, question, topic, run.progress)
+        run.check_current()
+        if run.memory_generation == session.memory_generation:
+            session.point = (point.x, point.y)
+            session.detail = {"label": result["detail"], "bbox": result["region"],
+                              "status": "recognized" if result["detail"] else "unclear"}
+            session.explanation = {"example_topic": topic}
+            session.last_status = result["status"]
+            session.last_question = _safe_question(question)
+        return result
+
     from backend.agents.narration_audit import audit_narration_rules
     from backend.agents.zhida_narrator import safe_followup_context
 
@@ -743,6 +837,7 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
     explanation = None
     matched = False
     if status == "recognized":
+        run.recognized = (detail, question, prior_answer)
         await run.progress("recognized", {"detail": result["detail"], "region": result["region"]})
         key = (detail.get("object", ""), detail["label"], detail.get("scene_context", ""),
                detail.get("domain", ""), point.live_capture)
@@ -788,6 +883,8 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
             "unavailable" if explanation["status"] == "unavailable" else "no_match"),
             text=explanation["text"], mode=explanation["kind"], narration=explanation.get("narration", "none"),
             sources=[source] if matched else [], query=explanation.get("query", ""))
+        if result["status"] == "unavailable" and explanation.get("search_access_unavailable"):
+            result["search_access_unavailable"] = True
         if matched and isinstance(source, dict) and source.get("source_md5"):
             result["source_md5"] = source["source_md5"]
         if matched and explanation.get("zhihu_question"):
@@ -801,6 +898,8 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
         result.update(status="clarify" if status == "needs_confirmation" else "unclear",
                       options=detail.get("candidates", []),
                       text=detail.get("prompt") or "可以告诉我你指的细节叫什么吗？")
+        if result["status"] == "unclear" and detail.get("vision_unavailable"):
+            result["vision_unavailable"] = True
     from backend.agents.guide_dialogue import _other_scene_hint, build_followups, build_guidance
     from backend.agents.zhida_narrator import generate_companion_framing, qwen_followup_available
     photo_issue = detail.get("photo_quality", "ok")
@@ -821,19 +920,26 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
             other_item = _other_scene_hint(result["detail"], scene_terms)
             need_intro = (not question and cached_telling is None
                           and result["narration"] in {"zhida", "excerpt"})
-            intro, guide = await generate_companion_framing(
-                label=result["detail"],
-                spoken_text=result.get("text", ""),
-                mode=result["mode"],
-                need_intro=need_intro,
-                sub_detail=sub_detail,
-                other_item=other_item,
-                prev_item=prev_items[-1] if prev_items else "",
-                persona_style=session.memory.persona.content_style,
-                pace=session.memory.persona.prompt_pace,
-                emotion=point.emotion,
-                live_capture=point.live_capture,
-            )
+            # Optional framing must not consume the last second of an audited answer.
+            intro = ""
+            if asyncio.get_running_loop().time() < run.deadline - 1:
+                try:
+                    async with asyncio.timeout_at(run.deadline - 1):
+                        intro, guide = await generate_companion_framing(
+                            label=result["detail"],
+                            spoken_text=result.get("text", ""),
+                            mode=result["mode"],
+                            need_intro=need_intro,
+                            sub_detail=sub_detail,
+                            other_item=other_item,
+                            prev_item=prev_items[-1] if prev_items else "",
+                            persona_style=session.memory.persona.content_style,
+                            pace=session.memory.persona.prompt_pace,
+                            emotion=point.emotion,
+                            live_capture=point.live_capture,
+                        )
+                except TimeoutError:
+                    pass
             # Framing arrives after the audited telling. Check both fields before
             # concatenating, caching or recording them in conversation memory.
             framing = audit_narration_rules(text=intro or result["text"], guide=guide,
@@ -853,7 +959,8 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
     run.check_current()
     if inspiration and result["status"] == "no_match":
         guide = "还没找到能回答这个问题的原文。你可以换个问法，或点另一张卡片。"
-    if not guide:
+    # 设备不可用时正文已有填名提示，不能在朗读中又让孩子放大、重拍。
+    if not guide and not result.get("vision_unavailable") and not result.get("search_access_unavailable"):
         guide = build_guidance(
             status=result["status"], mode=result["mode"], label=result["detail"],
             question=question, narration=result["narration"],
@@ -885,10 +992,7 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
         )
     if remember:
         session.last_status = result["status"]
-        session.last_question = (
-            question if question and not contains_private_disclosure(question)
-            and is_explore_safe(question, stage="input", age=7) else ""
-        )
+        session.last_question = _safe_question(question)
     if guide:
         result["guide"] = guide
     if result["status"] == "ok":
@@ -901,15 +1005,7 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
             result["mode"], result["detail"], question,
             narration=result["narration"], persona=session.memory.persona,
         )
-    stable_label = not point.zoomed and (not detail.get("point_hierarchy") or detail.get("sub_detail"))
-    if (frame is not None and point.interaction == "direct" and not question and status == "recognized"
-            and (stable_label or detail.get("method") == "child_confirmed")):
-        if pixel not in frame.labels and len(frame.labels) >= 64:
-            del frame.labels[next(iter(frame.labels))]
-        frame.labels[pixel] = detail
-    session.point = (point.x, point.y)
-    session.detail = {k: v for k, v in detail.items()
-                      if k not in {"previous_explanation", "preferred_kind", "photo_context"}}
+    _keep_point(session, point, detail, question)
     if not remember:
         return result
     # Keep the last grounded narration after an outage, an unanswerable question,
@@ -962,7 +1058,7 @@ def _validate_point(point: Point, session: Session) -> Inspiration | None:
     return None
 
 
-def start_point(point: Point, session: Session) -> PointRun:
+def start_point(point: Point, session: Session, *, deadline=None) -> PointRun:
     if session.run is not None and point == session.operation:
         return session.run
     card = _validate_point(point, session)
@@ -979,7 +1075,7 @@ def start_point(point: Point, session: Session) -> PointRun:
         session.forget_detail()
     session.selection = point.selection
     session.operation = point
-    session.run = PointRun(session, point, previous, answer)
+    session.run = PointRun(session, point, previous, answer, deadline=deadline)
     return session.run
 
 
@@ -1032,7 +1128,7 @@ async def point_events(run: PointRun, cached: bool):
                 cursor += 1
                 if not cached or event == "recognized":
                     yield sse(event, data)
-            elif run.task.done():
+            elif run.terminal.is_set():
                 break
             else:
                 run.changed.clear()
@@ -1515,6 +1611,8 @@ async def discover_hotspots(body: HotspotsRequest, session: Session = Depends(cu
     if body.version != session.version or session.frame is None:
         raise stale()
     frame = session.frame
+    if frame.example:
+        return {"version": body.version, "example": frame.example, "hotspots": explore_example.hotspots()}
     if frame.hotspots is None:
         hotspots = await scan_frame_hotspots(frame)
         if session.closed or body.version != session.version or session.frame is not frame:
@@ -1534,6 +1632,10 @@ async def build_quiz(body: QuizRequest, session: Session = Depends(current_sessi
     previous = session.explanation
     source = previous.get("source")
     result = await run.result()
+    if result.get("example") == explore_example.EXAMPLE:
+        if result["status"] != "ok" or not previous.get("example_topic"):
+            return {"example": explore_example.EXAMPLE, "available": False}
+        return explore_example.quiz(previous["example_topic"])
     if not result.get("sources") or not isinstance(source, dict) or not source.get("evidence"):
         return {"available": False}
     label = (session.detail or {}).get("label") or result.get("detail") or "这个细节"
@@ -1556,6 +1658,100 @@ async def zhihu_inspirations():
     """Return 3 child-safe curiosity sparks from Zhihu Hot (cached, zero login)."""
     items = await get_hot_inspirations()
     return {"items": items}
+
+
+class TopicRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(min_length=1, max_length=38)
+    # Older clients send the hot-list URL. It is neither a lookup target nor evidence.
+    url: str = Field(default="", max_length=2048)
+
+
+TOPIC_TIMEOUT = 15.0
+_TOPIC_POST = re.compile(
+    r"https://(?:(?:www\.)?zhihu\.com/(?:question/[0-9]+/)?answer/[0-9]+|zhuanlan\.zhihu\.com/p/[0-9]+)"
+    r"/?(?:[?#][^\s\\<>\"\x00-\x1f]*)?"
+)
+
+
+def _topic_empty(status: Literal["no_match", "unavailable"]):
+    message = ("暂时连不上讲解服务，请稍后重试。" if status == "unavailable"
+               else "这次没找到能回答这个问题的知乎原文。可以看看另一张卡片。")
+    return {"status": status, "mode": "observation", "narration": "none",
+            "text": message, "guide": "", "sources": []}
+
+
+def _topic_result(answer: dict):
+    from backend.agents.source_match import _safe
+
+    def safe_text(value):
+        if not isinstance(value, str) or contains_private_disclosure(value) or not is_explore_safe(value):
+            return ""
+        return value.strip()
+
+    status = answer.get("status")
+    if status == "unavailable":
+        return _topic_empty("unavailable")
+    text = safe_text(answer.get("text"))
+    if not text:
+        return _topic_empty("no_match")
+    guide = safe_text(answer.get("guide")) if answer.get("guide_ok", True) else ""
+    source = answer.get("source")
+    mode = answer.get("kind")
+    narration = answer.get("narration", "none")
+    if status == "fallback" and source is None and mode == "companion" and narration == "third_party_ai":
+        sources = []
+    elif (status == "matched" and mode in ("story", "science") and isinstance(source, dict)
+          and narration in ("zhida", "qwen", "excerpt", "none")):
+        url = source.get("url")
+        fields = {"title": source.get("title"), "author": source.get("author"),
+                  "excerpt": source.get("evidence") or source.get("excerpt")}
+        if (not isinstance(url, str) or not _TOPIC_POST.fullmatch(url)
+                or not all(isinstance(s, str) and _safe(s.strip()) for s in fields.values())):
+            return _topic_empty("no_match")
+        sources = [{**fields, "url": url}]
+    else:
+        return _topic_empty("no_match")
+    return {"status": "ok", "mode": mode, "narration": narration,
+            "text": text, "guide": guide, "sources": sources}
+
+
+async def _explain_topic(title: str, label: str):
+    # No frame, previous explanation, photo memory or point state crosses this boundary.
+    try:
+        async with asyncio.timeout(TOPIC_TIMEOUT):
+            answer = await explain_detail({"status": "recognized", "label": label, "object": ""}, title)
+            return _topic_result(answer)
+    except Exception as exc:
+        LOG.warning("topic explanation unavailable (%s)", type(exc).__name__)
+        return _topic_empty("unavailable")
+
+
+@router.post("/topic/explain")
+async def explain_topic(body: TopicRequest, session: Session = Depends(current_session)):
+    """Explain only a server-issued inspiration, without replacing the active photo."""
+    from backend.agents.zhihu_search import inspiration_label
+
+    title = body.title.strip()
+    label = inspiration_label(title)
+    if not label:
+        raise HTTPException(422, "这张灵感卡已更新，请刷新后再试。")
+    task = session.topic_tasks.get(title)
+    if task is None:
+        task = asyncio.create_task(_explain_topic(title, label))
+        session.topic_tasks[title] = task
+        session.track(task)
+        task.add_done_callback(lambda _: session.topic_tasks.pop(title, None))
+    # One cancelled reader must not cancel another reader's query.
+    try:
+        result = await asyncio.shield(task)
+    except asyncio.CancelledError:
+        if not session.closed:
+            raise
+        raise HTTPException(401, "请重新开始探索。") from None
+    if session.closed:
+        raise HTTPException(401, "请重新开始探索。")
+    return result
 
 
 class ClassifyRequest(BaseModel):

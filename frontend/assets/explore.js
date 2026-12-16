@@ -179,7 +179,8 @@
           if (!isCurrent()) return;
           if (event === "result") return data;
           if (event === "error") throw requestError(data.status, data.detail);
-          progress(event, data);
+          const painted = progress(event, data);
+          if (painted?.then) await painted;
         }
         if (done) throw new TypeError("探索连接提前结束了。");
       }
@@ -271,7 +272,7 @@
     ctx.fillText("指间万象 · 我的发现手记", padding, 66);
     ctx.fillStyle = "#6f6b62";
     ctx.font = "15px sans-serif";
-    ctx.fillText("刘看山的自然发现手记 · 每一条发现都有知乎真实出处", padding, 92);
+    ctx.fillText("刘看山的自然发现手记 · 知乎内容附有署名，AI 补充仅供参考", padding, 92);
     if (seal.complete !== false && seal.naturalWidth > 0 && seal.naturalHeight > 0) {
       const stamp = imageArea({left: width - padding - 68, top: 30, width: 68, height: 70},
         seal.naturalWidth, seal.naturalHeight);
@@ -361,6 +362,9 @@
     const whisperEl = el("kanshan-whisper");
     const floatToggle = el("float-toggle");
     const retry = el("retry");
+    const offlineDiscovery = el("offline-discovery");
+    const offlineHint = el("offline-hint");
+    const exampleJournal = el("example-journal");
     const stop = el("stop");
     const question = el("question");
     const speechButton = el("read-aloud");
@@ -429,6 +433,11 @@
     let imageController;
     let pointController;
     let currentFile = null;
+    // 只把主动选择示例时取回的这个 Blob 标为演示。相册里的同名照片仍走实时探索。
+    let exampleFile = null;
+    let exampleEntry = null;
+    let previousPhoto = null;
+    function isExample() { return !!exampleFile && currentFile === exampleFile; }
     let inspiration = "";
     let previewUrl = "";
     let ready = false;
@@ -447,6 +456,7 @@
     let conversation = [];
     let busy = false;
     let typingOpen = false;
+    let questionComposing = false;
     let speakEnabled = canUseCustomVoice;
     let speechNeedsGesture = false;
     let playbackContext = null;
@@ -578,7 +588,7 @@
     if (island && typeof island.append === "function") island.append(chatToggle);
 
     let chatRound = 0;                 // 第几轮，从 1 开始；清空时归零
-    let chatPendingPoint = null;       // 刚点下去、等识别结果补名称的那条 point 气泡的文本节点
+    let chatPendingPoint = null;       // 未命名的点选。主页等认出名字才创建气泡，独立页沿用占位节点。
     let chatVoiceDraft = false;        // 浏览器 SpeechRecognition 转写后走表单提交时，标记为 voice
 
     function chatUnread(unread) {
@@ -586,7 +596,7 @@
       chatToggle.setAttribute("aria-label", unread ? "对话，有新回复" : "对话");
     }
 
-    // 桌面双栏 / 手机全屏对话：.island-inner 滚动历史，长答案在当轮卡片内阅读。
+    // 双栏和全屏对话由 .island-inner 滚动历史。主页照片的正文也跟随它滚动。
     // 以实际剩余空间为准，扣除手机吸顶栏、上下内边距与卡片阴影，避免滚到底后标题被遮住。
     function fitResultCard() {
       if (island.getAttribute("data-state") !== "sheet") return;
@@ -608,16 +618,35 @@
       if (!chatIslandInner) return true;
       return chatIslandInner.scrollHeight - chatIslandInner.scrollTop - chatIslandInner.clientHeight < 96;
     }
+    function followCurrentTurn(force) {
+      // 展开的依据、题目和提问草稿由点击定位，列表增高时别再拉回看山的头像。
+      if (!force && homeClient && !inspiration && island.getAttribute("data-state") === "sheet" &&
+          (el("receipt-toggle")?.getAttribute("aria-expanded") === "true" ||
+           el("quiz-card")?.hidden === false || el("zhihu-ask-card")?.hidden === false)) return;
+      // 双栏照片里，证据链展开再收起会改变总高度。保留本轮问题和头像的阅读位置，
+      // 不让底部内容把正在落地、讲述的看山推到滚动区外。
+      if (homeClient && twoColumns?.matches && !inspiration && island.getAttribute("data-state") === "sheet") {
+        const card = el("guide-nudge-card");
+        if (card?.getClientRects?.().length) {
+          const top = chatIslandInner.getBoundingClientRect().top;
+          const y = card.getBoundingClientRect().top;
+          const last = chatList.lastElementChild;
+          const questionY = last?.getAttribute("data-role") === "user" ? last.getBoundingClientRect().top : y;
+          const anchor = Math.max(y - 86, questionY);
+          chatIslandInner.scrollTop = Math.max(0, chatIslandInner.scrollTop + anchor - top - 4);
+          return;
+        }
+      }
+      chatIslandInner.scrollTop = chatIslandInner.scrollHeight;
+    }
     function chatScrollBottom(force) {
       if (!chatIslandInner) return;
       if (force) chatStickBottom = true;
       if (!chatStickBottom && !force) return;
-      try { chatIslandInner.scrollTop = chatIslandInner.scrollHeight; } catch {}
+      followCurrentTurn(force);
       if (typeof requestFrame === "function") {
         requestFrame(() => {
-          try {
-            if (force || chatStickBottom) chatIslandInner.scrollTop = chatIslandInner.scrollHeight;
-          } catch {}
+          if (force || chatStickBottom) followCurrentTurn(force);
         });
       }
     }
@@ -744,6 +773,10 @@
     // 取不到再退回当前来源作者 lastSourceAuthor / 来源胶囊文本。快照时取一次，
     // 之后名字作为文本冻结在历史消息里，切换视角或自动播放推进都不改旧消息。
     function chatCurrentAuthor() {
+      if (isExample()) {
+        const name = citeSources[0]?.author;
+        return name ? "示例 · 资料来自 " + name : "示例 · 刘看山";
+      }
       if (currentMood === "companion") return "第三方 AI 补充";
       try {
         const list = Array.isArray(activePerspectives) ? activePerspectives : [];
@@ -769,21 +802,30 @@
       if (chatRound <= 0) return;
       const guideText = (el("guide-nudge")?.textContent || "").trim();
       const replyText = (el("reply")?.textContent || "").trim();
+      if (guide.getAttribute("data-point-unclear") === "true" || guide.getAttribute("data-lookup-outcome")) {
+        // 未识别时没有知乎答主。合并这一轮的卡片和引导，供下一轮回看。
+        const history = [...new Set([replyText, guideText].filter(Boolean))].join(" ");
+        if (history) chatAppendMessage("kanshan", "guide", history, chatRound, "刘看山");
+        return;
+      }
       // guide 是看山的引导语，名字固定「刘看山」；reply 是当前答主的讲稿，名字取快照这一刻的答主。
       const author = chatCurrentAuthor();
       if (guideText) chatAppendMessage("kanshan", "guide", guideText, chatRound, "刘看山");
       if (replyText) chatAppendMessage("kanshan", "reply", replyText, chatRound, author || "答主");
     }
 
-    // 每个用户动作的统一入口：先快照上一轮，再追加本轮右侧用户气泡。
+    const pointPlaceholder = text => !text || /^这里[。.]?$/.test(text);
+
+    // 只处理程序生成的空点位。键入或说出的“这里”也是用户原话。
     function chatUserAction(kind, text) {
       chatUnread(false);
       chatSnapshotPrevious();
       chatRound += 1;
-      let display = String(text == null ? "" : text).trim();
-      if (kind === "point" && !display) display = "这里";
-      const textEl = chatAppendMessage("user", kind, display, chatRound);
-      chatPendingPoint = kind === "point" ? textEl : null;
+      const display = String(text == null ? "" : text).trim();
+      const unnamed = kind === "point" && pointPlaceholder(display);
+      const textEl = homeClient && unnamed ? null
+        : chatAppendMessage("user", kind, unnamed ? "这里" : display, chatRound);
+      chatPendingPoint = unnamed ? {textEl} : null;
       if (chatToggle) chatToggle.hidden = !isMobileViewport();
       chatScrollBottom(true);
       return textEl;
@@ -805,8 +847,9 @@
     function chatFinalizePointName() {
       if (!chatPendingPoint) return;
       const name = chatRecognizedPointName();
-      if (name && chatPendingPoint.textContent.trim() === "这里") {
-        chatPendingPoint.textContent = name;
+      if (name && !pointPlaceholder(name) && !CHAT_GENERIC_HEADINGS.has(name)) {
+        if (chatPendingPoint.textEl) chatPendingPoint.textEl.textContent = name;
+        else chatAppendMessage("user", "point", name, chatRound);
         chatScrollBottom(true);
       }
       chatPendingPoint = null;
@@ -866,6 +909,7 @@
     // ── 刘看山的位置：停靠在岛右端，点选后跑到点击处 ────────────
     let mascotAway = false;
     let mascotPinned = false; // 用户亲手拖过，先停在外面
+    let mascotDrag = null;
     let mascotPos = null;
     let mascotTarget = null;  // 点击处的屏幕坐标
     let moveTimer = 0;
@@ -1074,13 +1118,10 @@
     let stayOut = false;         // 从设置回来时他本来就是 3D 站在外面：保持站在外面，别按进框里
     let talkingHome = false;     // 讲述中：头像框放大出卡，框里交给 3D 说话
     let talkingOut = false;      // 讲完的交接正在进行（3D 跟着圆框缩 → 交叉渐变）：这期间别让 parkMascot 插一脚
-    let talkBigW = 0;            // 讲述态圆框放大后的目标直径，供设置收起重启跟位循环复用
+    let talkRestWidth = 32;      // 本轮头像原宽。照片对话里它固定，旧布局会在讲话时放大。
+    let talkToken = 0;           // 上一轮的淡出、超时回调不能收走新一轮角色
     let artScale = 1;            // 3D 画布当前被 CSS 放大 / 缩小了多少：缓冲尺寸按它给，放大时才不糊
-    let talkTimer = 0;
-    let talkAlign = 0;           // 讲述中持续把 3D 对到圆框中心
-    const CHARGE_MS = 180;       // 蓄力下压
-    const HOP_STEPS = 14;
-    const HOP_STEP_MS = 28;      // 蹦进框：约 390ms
+    const CHARGE_MS = 115;
     // 卡在 DOM 里就算（busy / 气泡态卡整体隐藏时它没有 rects，状态仍要记着）
     function frameEl() {
       if (typeof document === "undefined" || typeof document.querySelector !== "function") return null;
@@ -1114,9 +1155,9 @@
       syncVisionFloat(on);             // 2026-12-14 vision-float：等待期把进度卡+链状态挂到看山脚下（仅桌面双栏）
     }
 
-    // ── 2026-12-15 来源鉴权工作台（原 vision-float 升级）────────────────────
+    // ── 2026-12-15 出处追踪面板（原 vision-float 升级）────────────────────
     // 等待期把 p.reply-meta 搬进工作台顶部（进度条 / 停止按钮仍用原节点）；
-    // 四列卡片按 SSE 真实阶段更新：收集 → 识别 → 知乎检索 → 来源核验。
+    // 四列卡片按 SSE 真实阶段更新：收集 → 识别 → 知乎检索 → 标注出处。
     // 桌面为横向 Sankey 流线卡片；手机端由 CSS 直接铺成窗口。
     let vfActive = false;
     let vfWanted = false;
@@ -1148,7 +1189,7 @@
       collect: "收集",
       recognize: "识别",
       search: "知乎检索",
-      verify: "来源核验"
+      verify: "标注出处"
     };
     const VF_LINK_ROUTES = {
       collect: [
@@ -1207,8 +1248,8 @@
             {title: "知乎候选", meta: "命中后列出原文与答主", state: "pending"}
           ],
           verify: [
-            {title: "等待核验", meta: "命中原文后生成来源校验码", state: "pending"},
-            {title: "内容指纹", meta: "核验链接与内容指纹", state: "pending"}
+            {title: "等待出处", meta: "找到合适的原文后附上链接", state: "pending"},
+            {title: "出处编号", meta: "根据作者、标题和链接生成", state: "pending"}
           ]
         };
         vfCards[stage] = placeholders[stage];
@@ -1270,6 +1311,22 @@
       vfPortNodes.clear();
       const flow = vfBar ? el("vf-flow") : null;
       if (flow && Number.isFinite(Number(flow.offsetWidth))) void flow.offsetWidth;
+    }
+
+    // 相邻两列按从上到下的顺序配对。同一张卡需要分流或汇合时才错开端点。
+    function vfAdjacentRoutes(left, right) {
+      if (!left || !right) return [];
+      const count = Math.max(left, right);
+      const result = Array.from({length: count}, (_, i) => ({
+        from: Math.floor(i * left / count), to: Math.floor(i * right / count)
+      }));
+      for (const [key, axis] of [["from", "ay"], ["to", "by"]]) {
+        for (const route of result) {
+          const siblings = result.filter(item => item[key] === route[key]);
+          route[axis] = .5 + (siblings.indexOf(route) - (siblings.length - 1) / 2) * .65 / siblings.length;
+        }
+      }
+      return result;
     }
 
     function vfLayoutLinks() {
@@ -1340,11 +1397,12 @@
         const ty = Math.max(0, b.top - flowRect.top) + b.height * route.by;
         const span = Math.max(34, Math.abs(tx - sx));
         const wideLayout = typeof window !== "undefined" && Number(window.innerWidth) >= 900;
-        const bend = wideLayout ? Math.max(48, span * .72) : Math.max(52, span * .5);
+        // 接点处水平出入，控制点不超过两列间距的一半，窄列也不会出现折返。
+        const bend = homeClient ? (tx - sx) * .5 : wideLayout ? Math.max(48, span * .72) : Math.max(52, span * .5);
         const baseArch = Number.isFinite(Number(route.arch)) ? Number(route.arch) : 0;
         const arch = baseArch * (wideLayout ? 1.35 : 1);
-        const c1y = sy + (ty - sy) * .16 + arch;
-        const c2y = sy + (ty - sy) * .84 + arch;
+        const c1y = homeClient ? sy : sy + (ty - sy) * .16 + arch;
+        const c2y = homeClient ? ty : sy + (ty - sy) * .84 + arch;
         path.setAttribute?.(
           "d",
           `M${sx.toFixed(1)} ${sy.toFixed(1)} C${(sx + bend).toFixed(1)} ${c1y.toFixed(1)} ${(tx - bend).toFixed(1)} ${c2y.toFixed(1)} ${tx.toFixed(1)} ${ty.toFixed(1)}`
@@ -1357,12 +1415,28 @@
 
       for (const group of groups) {
         const key = group.getAttribute?.("data-vf-link") || "";
-        const routes = VF_LINK_ROUTES[key];
+        const next = VF_LINK_NEXT[key];
+        const routes = homeClient
+          ? vfAdjacentRoutes(rectsByStage[key]?.length, key === next ? 0 : rectsByStage[next]?.length)
+          : VF_LINK_ROUTES[key];
         if (!routes) continue;
         let paths = [];
         try { paths = Array.from(group.querySelectorAll(".vf-line")); } catch { paths = []; }
         const active = !!group.classList?.contains?.("is-on");
+        // 每列最多四张；按实际数量补齐或撤下连接，不能循环复用同一对起点和终点。
+        if (homeClient && paths.length && paths.length < routes.length) {
+          while (paths.length < routes.length) {
+            const extra = paths[0].cloneNode(false);
+            group.append(extra);
+            paths.push(extra);
+          }
+        }
         paths.forEach((path, index) => {
+          if (homeClient && index >= routes.length) {
+            path.removeAttribute("d");
+            for (const end of ["start", "end"]) vfPortNodes.get(key + ":" + index + ":" + end)?.classList.remove("is-on");
+            return;
+          }
           applyRoute(
             path,
             routes[index % routes.length],
@@ -1374,6 +1448,7 @@
         });
       }
 
+      if (homeClient) return;
       let tracks = [];
       try { tracks = Array.from(flow.querySelectorAll(".vf-track")); } catch { tracks = []; }
       tracks.forEach((path, index) => {
@@ -1411,7 +1486,7 @@
     function vfRenderAll() {
       if (!vfActive) return;
       vfSetStatus(
-        vfStatus?.textContent || "核验中",
+        vfStatus?.textContent || "查找中",
         vfStatus?.getAttribute?.("data-state") || "running"
       );
       vfRenderStageSections();
@@ -1478,6 +1553,14 @@
 
     function vfBeginRun(fileLabel, position) {
       vfResetPlayback();
+      const example = isExample();
+      // 示例与普通照片复用同一悬浮框，换图时同步还原列标题和无障碍名称。
+      for (const [key, name] of [["recognize", example ? "对照位置" : "识别"], ["search", example ? "留存资料" : "知乎检索"]]) {
+        const section = el("vf-col-" + key)?.parentNode;
+        const label = section?.querySelector?.("h4 span")?.lastChild;
+        if (label?.nodeType === 3) label.nodeValue = name;
+        section?.setAttribute?.("aria-label", name);
+      }
       const label = String(fileLabel || "当前画面").trim() || "当前画面";
       const px = position && Number.isFinite(Number(position.x)) ? Math.round(Number(position.x) * 100) : 50;
       const py = position && Number.isFinite(Number(position.y)) ? Math.round(Number(position.y) * 100) : 50;
@@ -1495,24 +1578,29 @@
           {title: "知乎候选", meta: "命中后列出原文与答主", state: "pending"}
         ],
         verify: [
-          {title: "等待核验", meta: "命中原文后生成来源校验码", state: "pending"},
-          {title: "内容指纹", meta: "核验链接与内容指纹", state: "pending"}
+          {title: "等待出处", meta: "找到合适的原文后附上链接", state: "pending"},
+          {title: "出处编号", meta: "根据作者、标题和链接生成", state: "pending"}
         ]
       };
-      if (inspiration) {
+      if (example) {
+        vfCards.recognize = [{title: "对照示例照片", meta: "看看你指的是哪一处", state: "running"}];
+        vfCards.search = [{title: "留存资料", meta: "按画面细节对照已保存的资料", state: "pending"}];
+        vfCards.verify = [{title: "查看依据", meta: "展示资料标题、作者和片段", state: "pending"}];
+      } else if (inspiration) {
         vfCards.collect = [{title: "奇妙问题", meta: inspiration, state: "done"}];
         vfCards.recognize = [{title: "确定主题", meta: "从卡片读取问题", state: "running"}];
         vfCards.search[0].meta = "将按问题查找知乎内容";
       }
       vfStageState = {collect: "done", recognize: "running", search: "pending", verify: "pending"};
       // 上一轮退场后 refs 已清空；新一轮开始要先直接重置 DOM 标题/状态，
-      // 否则挂载瞬间会沿用上一轮的「核验完成」。
+      // 否则挂载瞬间会沿用上一轮的「已附出处」。
       const titleEl = vfTitle || el("vf-title");
       const statusEl = vfStatus || el("vf-status");
       const md5El = vfMd5 || el("vf-md5");
-      if (titleEl) titleEl.textContent = inspiration ? "查找问题的知乎来源" : "收集画面线索，逐层核验知乎来源";
+      if (titleEl) titleEl.textContent = example ? "探索示例 · 对照留存资料"
+        : inspiration ? "查找问题的知乎来源" : "根据画面线索查找知乎原文";
       if (statusEl) {
-        statusEl.textContent = "核验中";
+        statusEl.textContent = example ? "对照中" : "查找中";
         statusEl.setAttribute?.("data-state", "running");
       }
       if (md5El) {
@@ -1524,6 +1612,28 @@
 
     function vfApplyProgress(event, data) {
       if (!event) return;
+      if (isExample()) {
+        const step = exampleStep(event, data);
+        if (!step) return;
+        if (event === "stage") {
+          vfCards.collect = [
+            {title: "探索会话已验证", meta: "本地服务已核对示例照片", state: "done"},
+            vfCards.collect[1]
+          ];
+        }
+        const stage = step.kind === "hit" ? "verify" : step.kind === "search" ? "search" : "recognize";
+        const done = step.kind === "known";
+        if (stage === "verify") {
+          vfStageState.search = "done";
+          vfCardStateDone("search");
+        }
+        const state = done ? "done" : "running";
+        vfCards[stage] = [{title: step.label, meta: step.value, state}];
+        vfStageState[stage] = state;
+        vfSetTitle("探索示例 · " + step.label);
+        if (vfActive) vfRenderStageSections();
+        return;
+      }
       if (event === "stage" && data.stage === "vision_queue") {
         vfReplaceStage("recognize", [{title: "排队中", meta: "图片正在等待识别队列", state: "running"}], "running");
         vfStageState.collect = "done";
@@ -1573,9 +1683,9 @@
         const who = [data.title, data.author].filter(Boolean).join(" · ") || "找到匹配的知乎内容";
         vfCards.verify = [
           {title: "候选原文", meta: who, state: "done"},
-          {title: "核对来源", meta: "正在校验原文链接与内容指纹", state: "running"}
+          {title: "整理讲述", meta: "正在阅读候选原文片段", state: "running"}
         ];
-        vfSetTitle(`正在核对知乎原文：${data.title || "匹配内容"}`);
+        vfSetTitle(`正在阅读候选原文：${data.title || "匹配内容"}`);
         if (vfActive) { vfRenderStage("search"); vfRenderStage("verify"); vfRefreshBands(); }
         return;
       }
@@ -1584,10 +1694,10 @@
         vfStageState.search = "done";
         vfStageState.verify = "warn";
         vfCards.verify = [
-          {title: "暂无合适原文", meta: "改由小百科补充，并保留来源边界说明", state: "warn"},
-          {title: "第三方 AI 补充", meta: "明确标注，不冒充知乎原文", state: "warn"}
+          {title: "暂无合适原文", meta: "这次没有可引用的知乎片段", state: "warn"},
+          {title: "第三方 AI 补充", meta: "这段讲解由第三方 AI 生成", state: "warn"}
         ];
-        vfSetTitle("知乎暂无直接出处，先用小百科补充");
+        vfSetTitle("暂未找到合适的原文，先听 AI 补充");
         vfSetStatus("小百科补充", "warn");
         if (vfActive) { vfRenderStage("search"); vfRenderStage("verify"); vfRefreshBands(); }
       }
@@ -1595,7 +1705,7 @@
 
     function vfProgress(event, data) {
       if (!event) return;
-      if (!vfActive) {
+      if (!vfActive || isExample()) {
         vfApplyProgress(event, data);
         return;
       }
@@ -1623,11 +1733,26 @@
 
     function vfApplyComplete(data) {
       const status = data?.status || "";
+      if (isExample()) {
+        const source = responseSources(data)[0];
+        const state = source ? "done" : "warn";
+        const text = source ? "可点“看依据”对照留存片段" : "这次没有对应的留存片段";
+        vfCards.verify = [{
+          title: source ? "示例 · 留存资料" : "暂无示例依据",
+          meta: source ? [source.title, source.author].filter(Boolean).join(" · ") : text,
+          state
+        }];
+        vfStageState.verify = state;
+        vfSetTitle(text);
+        vfSetStatus(source ? "已附资料" : "暂无资料", state);
+        if (vfActive) vfRenderStageSections();
+        return;
+      }
       const md5 = vfSourceMd5(data);
       if (md5) {
         vfLastMd5 = md5;
         if (vfMd5) {
-          vfMd5.textContent = "来源 MD5 · " + md5;
+          vfMd5.textContent = "出处编号 · MD5 " + md5;
           vfMd5.hidden = false;
         }
       }
@@ -1640,34 +1765,41 @@
           ? [data.perspectives.find(item => item.active).author, data.perspectives.find(item => item.active).title].filter(Boolean).join(" · ")
           : "";
         vfCards.verify.push({
-          title: "来源核验通过",
-          meta: [md5 ? "MD5 " + md5 : "已校验知乎原文", authorTitle].filter(Boolean).join(" · "),
+          title: "已附知乎出处",
+          meta: [md5 ? "MD5 " + md5 : "可打开原文对照", authorTitle].filter(Boolean).join(" · "),
           state: "done"
         });
         vfStageState = {collect: "done", recognize: "done", search: "done", verify: "done"};
-        vfSetTitle("来源核验完成");
-        vfSetStatus("核验完成", "done");
+        vfSetTitle("可点“看依据”对照原文片段");
+        vfSetStatus("已附出处", "done");
       } else if (status === "no_match" || status === "ok") {
         vfStageState.verify = "warn";
         vfCards.verify = [
-          {title: "暂无合适出处", meta: md5 ? "MD5 " + md5 : "未命中可溯源的知乎原文", state: "warn"},
-          {title: "来源边界", meta: "没有可溯源的知乎链接，不伪造出处", state: "warn"}
+          {title: "暂无合适出处", meta: md5 ? "MD5 " + md5 : "这次没有找到合适的知乎原文", state: "warn"},
+          {title: "换个问法", meta: "也可以再指一处细节", state: "warn"}
         ];
         vfSetTitle("没有找到合适的知乎出处");
         vfSetStatus("未命中", "warn");
+      } else if (visionUnavailable(data)) {
+        vfStageState.verify = "warn";
+        vfCards.verify = [
+          {title: "识图暂不可用", meta: "输入物品或部位的名字，继续探索", state: "warn"}
+        ];
+        vfSetTitle("告诉我它叫什么");
+        vfSetStatus("等待填名", "warn");
       } else if (status === "unclear") {
         vfStageState.verify = "warn";
         vfCards.verify = [
-          {title: "需要再指近一点", meta: data.detail || "画面线索不足，尚不能核验来源", state: "warn"},
-          {title: "等待重新指选", meta: "补足画面线索后再核验", state: "warn"}
+          {title: "需要再指近一点", meta: data.detail || "还没看清你指的地方", state: "warn"},
+          {title: "等待重新指选", meta: "放大后再指一次试试", state: "warn"}
         ];
-        vfSetTitle("画面线索不足，暂时无法核验");
+        vfSetTitle("还没看清你指的细节");
         vfSetStatus("需要补充", "warn");
       } else if (status === "unavailable") {
         vfStageState.verify = "warn";
         vfCards.verify = [
-          {title: "检索暂不可用", meta: "服务暂时不可用，未生成来源校验码", state: "warn"},
-          {title: "稍后重试", meta: "恢复连接后可再次核验", state: "warn"}
+          {title: "检索暂不可用", meta: "这次还没查到出处", state: "warn"},
+          {title: "稍后重试", meta: "可以再试一次", state: "warn"}
         ];
         vfSetTitle("检索暂时不可用");
         vfSetStatus("暂不可用", "error");
@@ -1679,20 +1811,18 @@
     }
 
     function vfComplete(data) {
-      // 未返回来源时不补造检索、命中或核验事件。正文与出处卡接管结果展示。
+      // 未返回来源时不补造检索、命中或出处标注事件。正文与出处卡接管结果展示。
       vfApplyComplete(data);
       syncVisionFloat(false);
     }
 
-    // 镜像 #chain 里最新一拍（li.chain-node）的「标签 · 内容」；收拢行 li.chain-sum 不镜像。
+    // 过程窗口打开时，看山的这句话留在图下方；没说话时显示最新一拍。
     function vfSyncChain() {
       if (!vfMirror || typeof document === "undefined") return;
-      const box = el("chain");
-      if (!box || typeof box.querySelectorAll !== "function") return;
-      let nodes = [];
-      try { nodes = Array.prototype.slice.call(box.querySelectorAll("li.chain-node")); } catch { nodes = []; }
-      const last = nodes[nodes.length - 1];
-      let text = "";
+      const speech = avatar.getAttribute("data-whisper-open") === "true" && whisperEl.textContent?.trim();
+      const nodes = !speech && el("chain")?.querySelectorAll?.("li.chain-node");
+      const last = nodes && nodes[nodes.length - 1];
+      let text = speech || "";
       if (last) {
         const lab = last.querySelector ? last.querySelector(".chain-label") : null;
         const val = last.querySelector ? last.querySelector(".chain-value") : null;
@@ -1701,14 +1831,11 @@
         text = [l, v].filter(Boolean).join(" · ");
         if (!text && last.textContent) text = last.textContent.replace(/\s+/g, " ").trim();
       }
-      if (!text && vfLastMd5) text = "来源 MD5 · " + vfLastMd5;
-      if (text) {
-        vfMirror.textContent = text;
-        vfMirror.hidden = false;
-      } else {
-        vfMirror.textContent = "";
-        vfMirror.hidden = true;
-      }
+      if (!text && vfLastMd5) text = "出处编号 · MD5 " + vfLastMd5;
+      if (speech) vfMirror.setAttribute("data-speaker", "kanshan");
+      else vfMirror.removeAttribute("data-speaker");
+      if (vfMirror.textContent !== text) vfMirror.textContent = text;
+      vfMirror.hidden = !text;
       if (vfActive) vfPosition();
     }
 
@@ -1825,7 +1952,7 @@
 
     // bodyWait(true/false) 是「进入等待 / 正文显形」的唯一收口；这里对账挂载。
     function syncVisionFloat(on) {
-      // 家长专属：儿童态保留原有探索讲述，不展示来源鉴权流程动画。
+      // 家长专属：儿童态保留原有探索讲述，不展示出处追踪流程动画。
       if (!vfAllowedInMode()) {
         vfWanted = false;
         if (vfActive) vfUnmount();
@@ -1993,6 +2120,10 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     // 整行变成直达知乎原文的链接，最右侧一枚小外链图标。标题条不再放胶囊（CSS 里 display:none）。
     // 当前答主与链接取头像列高亮那一枚（active），没有 perspectives 时退回来源便签 / citeSources。
     function chainCreditInfo() {
+      if (isExample()) {
+        const source = citeSources[0];
+        return {author: source?.author || "", url: safeSourceUrl(source?.url), mode: "示例"};
+      }
       let author = "";
       let url = "";
       try {
@@ -2012,12 +2143,14 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     }
 
     function chainSummary() {
+      if (isExample()) return citeSources.length ? "示例 · 留存资料" : "示例 · 暂无对应资料";
       // 收拢后只留「来源」这一句：原来把「认出「X」→ 检索 N 次 → 原文标题 · 答主」整条铺开，
       // 和卡顶的标题说的是同一件事，还把这一行撑得又长又灰。
       // 检索次数留着——它是「真的去查过」的证据。查到出处时，胶囊那串字的来源标签接在箭头后面，
       // 「知乎原文 · 答主」由 buildChainSumNode 接着画。
       const parts = [];
       const searches = chainSteps.filter(step => step.kind === "search").length;
+      if (chainStatus === "unavailable") return searches ? "检索未完成 · 已尝试 " + searches + " 次" : "这次查询未完成";
       if (!searches && chainStatus === "unclear") return "来源 · 尚未检索";
       if (searches) parts.push("检索 " + searches + " 次");
       const credit = chainCreditInfo();
@@ -2058,7 +2191,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         dot.setAttribute("aria-hidden", "true");
         const who = document.createElement("span");
         who.className = "chain-sum-credit";
-        who.textContent = "知乎原文 · " + credit.author;
+        who.textContent = isExample() ? credit.author : "知乎原文 · " + credit.author;
         link.append(dot);
         link.append(who);
       }
@@ -2115,7 +2248,18 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       bodyWait(false);
     }
 
+    // 同一条 SSE 事件在讲述区、过程条和家长进度框里用相同的示例措辞。
+    function exampleStep(event, data) {
+      if (data?.example !== "eaves") return null;
+      if (event === "stage") return chainNode("vision", "对照照片", "看看你指的是哪一处");
+      if (event === "recognized") return chainNode("known", "示例细节", data.detail);
+      if (event === "searching") return chainNode("search", "翻看留存资料", data.query || currentLabel);
+      if (event === "matched") return chainNode("hit", "留存出处", [data.title, data.author].filter(Boolean).join(" · "));
+      return null;
+    }
+
     function chainFromEvent(event, data) {
+      if (isExample()) return exampleStep(event, data);
       if (event === "stage" && data.stage === "vision_queue") return chainNode("queue", "排队", "等图片排好队");
       if (event === "stage" && data.stage === "vision") return chainNode("vision", "看图", "正在辨认这一处");
       if (event === "recognized") return chainNode("known", inspiration ? "主题" : "认出", data.detail || "");
@@ -2133,7 +2277,11 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     function chainSeal(data) {
       if (chainSealed) return;
       chainStatus = data?.status || "";
-      if (data && data.status === "ok") {
+      if (isExample()) {
+        const source = responseSources(data)[0];
+        if (source && !chainHas("hit")) chainPush(chainNode("hit", "留存出处", source.title));
+        if (source) chainPush(chainNode("read", "对照片段", citeEvidence(source).slice(0, 48)));
+      } else if (data && data.status === "ok") {
         if (data.mode === "companion") {
           if (!chainHas("fallback")) chainPush(chainNode("fallback", "AI 补充", "没找到合适的原文，由第三方模型先讲讲"));
         } else {
@@ -2325,7 +2473,8 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         revealCards();
         return;
       }
-      if (!reduceMotion()) {          // 先挪到起跳位，蹲一下
+      if (!reduceMotion()) {
+        if (homeClient) setWhisper("");
         if (!fromHere) {
           const stand = approachSpot();
           placeMascot(stand.x, stand.y);
@@ -2341,64 +2490,86 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         avatar.setAttribute("data-charge", "false");
         if (frameShown()) { const spot = homeSpot(); placeMascot(spot.x, spot.y); }
         avatar.setAttribute("data-home", "true");
-        frameHead = true;
+        frameHead = !narrating || !mascot3d;
         syncFrameLive();
         revealCards();
         if (narrating) enterTalking();
       }
     }
 
-    // 蹦进框：横向位移 + 正弦弧线 + 一路缩小，落到框心时压扁「吸」进去，框里再盖一颗 2D 线稿脑袋
+    function clearFlight() {
+      avatar.setAttribute("data-charge", "false");
+      avatar.setAttribute("data-diving", "false");
+      kanshanBody.style.transformOrigin = "";
+      kanshanBody.style.transform = "";
+      kanshanBody.style.transition = "";
+      kanshanBody.style.opacity = "";
+      const cv = el("kanshan-3d");
+      if (cv) cv.style.clipPath = "";
+      avatar.style.transition = "";
+    }
+
+    // 整段只移动一个锚点。3D 以头像遮罩中心为锚，线稿以身体中心为锚。
     function hopIntoFrame() {
-      const start = mascotPos || homeSpot();
-      const lift = 34;
-      const HOP_MS = HOP_STEPS * HOP_STEP_MS;   // 390ms：和原来 14 步 × 28ms 的总时长一样
-      const began = nowMs();
-      const token = ++diveToken;                // 半路被打断（leaveFrame / 重新起跳）时，这一串自己收摊
-      avatar.style.transition = "none";     // 弧线每帧自己算，别让位移过渡插手
+      const token = ++diveToken;
+      avatar.style.transition = "none";
       avatar.setAttribute("data-diving", "true");
-      kanshanBody.style.transition = "opacity 240ms linear";   // 缩放逐帧自己算：原来挂的 90ms 过渡和 28ms 的步进打架
-      play3d("hop");
+      kanshanBody.style.transition = "none";
+      kanshanBody.style.transform = "none";
+      const cv = mascot3d && el("kanshan-3d");
+      const canvas = cv && cv.getBoundingClientRect();
+      const box = avatar.getBoundingClientRect();
+      const dx = box.width / 2;
+      const dy = canvas?.height ? canvas.top - box.top + canvas.height * TALK_MASK_CY / 168 : box.height / 2;
+      const start = {x: box.left + dx, y: box.top + dy};
+      const ring = frameBox();
+      const distance = ring ? Math.hypot(ring.left + ring.width / 2 - start.x, ring.top + ring.height / 2 - start.y) : 0;
+      const duration = Math.max(320, Math.min(650, 280 + distance * 0.45));
+      const lift = Math.min(76, distance * 0.13, Math.max(0, start.y - 90));
+      kanshanBody.style.transformOrigin = "50% " + dy + "px";
+      const began = nowMs();
       const step = () => {
         if (token !== diveToken) return;
-        // 按真实经过的时间插值（不是 28ms 一格）：60Hz 上每格 1.68 帧，看着就是一顿一顿的
-        const t = Math.min(1, (nowMs() - began) / HOP_MS);
-        // 框每帧重算：万一岛的排版在跑动中变了，他也不會扑空到旧位置
-        const target = homeSpot();
-        const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-        placeMascot(start.x + (target.x - start.x) * ease,
-          start.y + (target.y - start.y) * ease - Math.sin(Math.PI * t) * lift);
-        // 3D → 2D 不靠透明度：一路缩小，最后一小段往框底「落」下去并压扁
-        const drop = t > 0.76 ? (t - 0.76) / 0.24 * 9 : 0;
-        if (drop) placeMascot(target.x, target.y + drop);
-        const s = 1 - 0.76 * t;
-        kanshanBody.style.transform = "scale(" + s.toFixed(3) + ")" +
-          (t > 0.72 ? " scaleY(" + (1 - (t - 0.72) / 0.28 * 0.9).toFixed(3) + ")" : "");
-        kanshanBody.style.opacity = "1";
+        const target = frameBox();
+        if (!target) {
+          diving = mascotInFrame = false;
+          clearFlight();
+          syncFrameLive();
+          revealCards();
+          parkMascot();
+          return;
+        }
+        const t = Math.min(1, (nowMs() - began) / duration);
+        // 起落速度均为零，后半程渐慢，落到头像时加速度也归零。
+        const u = 1 - (1 - t) ** 3 * (1 + 3 * t);
+        const x = start.x + (target.left + target.width / 2 - start.x) * u;
+        const y = start.y + (target.top + target.height / 2 - start.y) * u - 4 * lift * u * (1 - u);
+        const endScale = canvas?.height ? portraitScale(target) * 168 / canvas.height : target.width / (box.width || 92);
+        const scale = 1 + (endScale - 1) * u;
+        placeMascot(x - dx, y - dy);
+        kanshanBody.style.transform = "scale(" + scale.toFixed(4) + ")";
+        // 只收拢画布的裁剪范围，保持身体比例，最后一帧与圆框讲话态重合。
+        if (cv) {
+          const radius = TALK_MASK_RADIUS + 100 * Math.min(1, (1 - u) * 2.6);
+          cv.style.clipPath = "circle(" + radius.toFixed(2) + "px at 50% " + TALK_MASK_CY + "px)";
+        }
         if (t < 1) { diveTimer = requestFrame(step); return; }
-        // 落进框：大只的收起来，框里的 2D 线稿从框底浮上来
-        kanshanBody.style.transition = "";
-        kanshanBody.style.transform = "";
-        kanshanBody.style.opacity = "";
-        avatar.style.transition = "";
-        avatar.setAttribute("data-diving", "false");
-        avatar.setAttribute("data-home", "true");
-        avatar.setAttribute("data-charge", "false");
-        placeMascot(target.x, target.y);
         diving = false;
-        // 接下来要开讲就别先亮 2D 头：亮 330ms 再换成 3D，正落在「卡片弹出来」那一拍，看着就是一下闪
-        frameHead = !narrating;
+        diveTimer = 0;
+        clearFlight();
+        avatar.setAttribute("data-home", "true");
+        frameHead = !narrating || !mascot3d;
         landedAt = Date.now();
         syncFrameLive();
         revealCards();
-        if (narrating) enterTalking();   // 他归位时正文正在读：现在才把框放大、换 3D 讲
+        if (narrating) enterTalking(true);
       };
       diveTimer = requestFrame(step);
     }
 
     // 出门：框里那颗 2D 先缩到框底不见了，同一位置的 3D 再从头「顶」上来，然后跑走
     let leaveToken = 0;          // 出门动作的凭据：还没播完就又被叫回框里时，这些定时器自己作废
-    function leaveFrame() {
+    function leaveFrame(immediate = false) {
       // 人已经在外面：框里那颗 2D 灭掉，大只的必须留着给人看见（data-home 不能停在 true）
       if (!mascotInFrame) {
         frameHead = false;
@@ -2406,11 +2577,30 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         syncFrameLive();
         return;
       }
-      if (reduceMotion()) {              // 减少动态效果：2D 不沉底、3D 不顶上来，直接换人
+      if (talkingOut) {
+        talkToken++;
+        talkingOut = false;
+        cancelFollow();
+        avatar.removeAttribute("data-talking");
+        const cv = el("kanshan-3d");
+        if (cv) { cv.style.transition = ""; cv.style.opacity = ""; cv.style.transform = ""; }
+        artScale = 1;
+      }
+      if (diving) {
+        // 飞行中改点就从画面当前位置转向，不跳到尚未抵达的头像框。
+        ++diveToken;
+        cancelLater(diveTimer);
+        diving = mascotInFrame = frameHead = false;
+        clearFlight();
+        syncFrameLive();
+        avatar.setAttribute("data-home", "false");
+        return;
+      }
+      if (immediate || reduceMotion()) {
         mascotInFrame = false;
         diving = false;
         frameHead = false;
-        leavingUntil = Date.now() + 120;
+        leavingUntil = 0;
         cancelLater(diveTimer);
         diveToken += 1;
         diveTimer = 0;
@@ -2485,125 +2675,80 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     }
 
     // 讲述时的圆框：框放大到卡片外面，框里换成 3D 说话，讲完再回到 2D
-    const TALK_SCALE = 4.8;        // 与 CSS 里 .nudge-card[data-talking] .nudge-avatar 的 scale 保持一致
-    // 3D 画布 168 见方、底边贴着 pip 底；刘看山基本占满整块画布，所以画布里身体中心≈画布中心（0.5）。
-    // 讲的时候画布放大到 1.4（见 CSS）＝约 235px：头和胸口撑满 154px 的圆框，下半身交给圆形遮罩切掉。
-    const MASCOT3D = {scale: 1.4, center: 84};
-    const TALK_ART_MID = 0.5;      // 画布上沿往下 50% ≈ 看山身体中心
-    const TALK_MASK_CY = 51.9;     // 圆形遮罩的圆心（画布本地 px，与 CSS 的 clip-path 保持一致）
-    const TALK_ART_LIFT = -45;     // 胸像：身体中心压在框心下方 45px，头落在框的上半、下半身被圆框切掉
-    // 放大后的圆框在哪儿：transform-origin 是 0% 100%（左下角钉住），所以左下角不动、往右上长
-    function talkCircle(base) {
-      if (!base) return null;
-      const w = base.width * TALK_SCALE;
-      const h = base.height * TALK_SCALE;
-      return {left: base.left, bottom: base.bottom, width: w, height: h, cx: base.left + w / 2, cy: base.bottom - h / 2};
+    // 与 .mascot-3d 的 168px 画布和圆形遮罩共用同一套坐标。
+    const TALK_MASK_CY = 51.9;
+    const TALK_MASK_RADIUS = 51.4;
+    function portraitScale(ring) {
+      return Math.min(ring.width, ring.height) * 0.94 / (2 * TALK_MASK_RADIUS);
     }
-    // 3D 看山的站位：遮罩圆心对准圆框中心（画布按 s 倍缩放；s = 1.4 时身体中心正好压在框心下方 45px）。
-    // 画布是底边贴着 pip 底的 168 见方，这里按「画布实测」估身体中心，再用差值把 pip 推到位
-    // （差值归零后自己就稳住了，窄屏缩放也不会跑偏）
-    function talkSpotAt(cx, cy, scale) {
-      const s = scale || MASCOT3D.scale;
-      const w = avatar.offsetWidth || 124;
-      const h = avatar.offsetHeight || 124;
-      const x = cx - w / 2;
-      const want = cy + (MASCOT3D.center - TALK_MASK_CY) * s;
-      const cv = el("kanshan-3d");
-      const cr = cv && cv.getBoundingClientRect ? cv.getBoundingClientRect() : null;
-      if (cr && cr.height) {
-        // 基准必须是「实际生效的位置」（画布底边 − 小窗高），不能是上一次想去的整数前位置：
-        // 差值是按取整后的实际位置量出来的，再从取整前的位置往上加，就永远差一个取整误差，
-        // 每帧在相邻两个像素之间来回跳——圆框里看着就是胸像在上下抖。
-        const baseY = cr.bottom - h;
-        return {x, y: baseY + (want - (cr.top + cr.height * TALK_ART_MID))};
-      }
-      return {x, y: want + MASCOT3D.center * s - h};
-    }
-    function talkSpot() {
-      const ring = frameBox();
+    function talkSpot(ring = frameBox()) {
       if (!ring) return null;
-      return talkSpotAt(ring.left + ring.width / 2, ring.top + ring.height / 2);
+      // 画布底部与 avatar 底边重合。不要用上帧的 transform 反推位置。
+      const scale = portraitScale(ring);
+      return {
+        x: ring.left + ring.width / 2 - (avatar.offsetWidth || 146) / 2,
+        y: ring.top + ring.height / 2 + (168 - TALK_MASK_CY) * scale - (avatar.offsetHeight || 146)
+      };
     }
 
-    function followTalk(bigW, alreadyShown) {
+    function alignPortrait(cv, ring) {
+      artScale = portraitScale(ring);
+      cv.style.transform = "translateX(-50%) scale(" + artScale.toFixed(4) + ")";
+      const at = talkSpot(ring);
+      placeMascot(at.x, at.y);
+    }
+
+    function followTalk(alreadyShown) {
       const cv = el("kanshan-3d");
-      if (cv) cv.style.transition = "none";     // 跟着圆框走的时候，画布缩放别走过渡
+      if (!cv) return;
       const began = nowMs();
-      let shown = !!alreadyShown;
-      let slotNow = frameEl();
-      if (shown) {
-        frameHead = false;
-        syncFrameLive();
-        avatar.setAttribute("data-home", "false");
-        avatar.setAttribute("data-away", "false");
-      }
-      const show = () => {
-        if (!talkingHome || shown) return;
-        shown = true;
-        frameHead = false;         // 2D 沉回框底
-        syncFrameLive();
-        avatar.setAttribute("data-home", "false");
-        avatar.setAttribute("data-away", "false");
-        if (cv) {                  // 在圆里淡入（240ms），别在圆框还没显形时先蹦出来
-          cv.style.transition = "opacity 240ms linear";
-          cv.style.opacity = "0";
-          if (typeof cv.offsetHeight === "number") void cv.offsetHeight;
-          cv.style.opacity = "1";
-          later(() => { if (talkingHome && cv) cv.style.opacity = ""; }, 280);
-        }
-      };
-      const follow = function () {
+      let shown = false;
+      cancelFollow();
+      avatar.style.transition = "none";
+      cv.style.transition = "none";
+      const follow = () => {
         followId = 0;
         if (!talkingHome || settingsHold) return;
-        if (!slotNow || slotNow.isConnected === false) slotNow = frameEl();
-        const ring = slotNow && slotNow.getClientRects().length ? slotNow.getBoundingClientRect() : null;
-        if (!ring || !ring.width) {
-          if (alreadyShown && nowMs() - began < 800) {
-            followId = requestFrame(follow);
-            return;
+        const ring = frameBox();
+        if (ring && ring.width) {
+          alignPortrait(cv, ring);
+          // 刚飞进框时延续同一张画布。只有从静态头像开讲时才需要淡入。
+          if (!shown) {
+            shown = true;
+            frameHead = false;
+            syncFrameLive();
+            avatar.setAttribute("data-home", "false");
+            avatar.setAttribute("data-away", "false");
+            if (!alreadyShown && !reduceMotion()) {
+              cv.style.opacity = "0";
+              void cv.offsetHeight;
+              cv.style.transition = "opacity 160ms ease-out";
+              cv.style.opacity = "1";
+            }
           }
-          if (!shown) show();
-          return;
-        }
-        const targetW = bigW || ring.width;
-        const k = targetW ? Math.max(1 / TALK_SCALE, Math.min(1, ring.width / targetW)) : 1;   // 圆框长到哪儿了：1/4.8 → 1
-        const s = MASCOT3D.scale * k;
-        artScale = s;
-        if (cv) cv.style.transform = "translateX(-50%) scale(" + s.toFixed(4) + ")";
-        const at = talkSpotAt(ring.left + ring.width / 2, ring.top + ring.height / 2, s);
-        placeMascot(at.x, at.y);
-        if (!shown) {
-          // 卡片还在弹（纵向压扁）时圆框是椭圆，胸像塞进去会露头：等它长圆再亮相；最多等 600ms
-          const round = Math.abs(ring.width - ring.height) <= 2 && k >= 0.995;
-          if (round || nowMs() - began > 600) show();
-        }
+        } else if (nowMs() - began > 800) return;
         followId = requestFrame(follow);
       };
-      cancelLater(talkAlign);
-      talkAlign = 0;
-      cancelFollow();
-      avatar.style.transition = "none";   // 位置由下面逐帧自己算，别让位移过渡插一脚
-      follow();   // 逐帧把 3D 压在框心；圆框长圆了才让他从圆里显现
+      follow();
     }
 
-    function enterTalking() {
+    function enterTalking(landed = false) {
       if (talkingHome) return;
       if (!mascotInFrame || diving || !frameShown()) return;   // 他不在框里就先别放大框
       const slot = frameEl();
       const base = slot ? slot.getBoundingClientRect() : null; // 趁还没放大，先记下小框的位置
+      talkRestWidth = base?.width || 32;
+      talkToken++;
       talkingHome = true;
       talkingOut = false;       // 上一次交接还没收完就又开讲：交接作废
-      cancelLater(talkTimer);
       avatar.style.transition = "none";   // 讲的时候不看位移过渡：对位要一眼到位，不能一路滑过去
       if (guide) guide.setAttribute("data-talking", "true");
       const card = el("guide-nudge-card");
       if (card) card.setAttribute("data-talking", "true");
       avatar.setAttribute("data-talking", "true");   // 3D 画布按圆框的量级放大（他人还在框里藏着，看不出跳变）
-      artScale = MASCOT3D.scale;                     // 画布放大到 1.4 倍：缓冲尺寸跟着给足，放大后的 3D 才不糊
       const cv3 = el("kanshan-3d");
       if (cv3) { cv3.style.transition = ""; cv3.style.opacity = ""; cv3.style.transform = ""; }   // 上一次交接还没收完就又开讲：先把画布还原
-      // 框一放大，框里那颗 2D 会跟着被放大成一只 139px 的大狐狸，和外面那只撞成两只——
-      // 先把它收掉：框长开的这 300ms 就是一只空虚线圆，长稳了 3D 再站进去
+      // 画布在框里讲述期间只保留一个角色。
       frameHead = false;
       syncFrameLive();
       if (!mascot3d) {             // 没有 WebGL：外面那只是他自己，先收起来，别跟框里的 2D 撞成两只
@@ -2612,23 +2757,17 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         avatar.setAttribute("data-home", "true");
         return;
       }
-      // 3D 从他蹦进去的那个圆里冒出来：圆框一长开，遮罩圆心就每帧压在框心上，卡片重排到哪儿他跟到哪儿。
-      const bigW = base && base.width ? base.width * TALK_SCALE : 0;
-      talkBigW = bigW;
-      // 缩放一步到位：别让 420ms 的 transform 过渡拖着（不然他会在圆里从小变大）
+      // 重置出框时的缩放，之后只按头像的实际矩形定位。
       kanshanBody.style.transition = "none";
       kanshanBody.style.transform = "";
       if (typeof kanshanBody.offsetHeight === "number") void kanshanBody.offsetHeight;
       kanshanBody.style.transition = "";
-      followTalk(bigW, false);
+      followTalk(landed);
     }
     function exitTalking() {
       if (!talkingHome) return;
+      const token = ++talkToken;
       talkingHome = false;
-      cancelLater(talkTimer);
-      talkTimer = 0;
-      cancelLater(talkAlign);
-      talkAlign = 0;
       cancelFollow();
       const card = el("guide-nudge-card");
       const cv = el("kanshan-3d");
@@ -2643,7 +2782,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       };
       // 收场：3D 收起来、画布样式清干净，2D 留在框里
       const finishOut = () => {
-        if (talkingHome) return;                    // 讲到一半又开讲了：enterTalking 接手
+        if (token !== talkToken || talkingHome) return;
         talkingOut = false;
         // 只有他确实还在框里才把大只的藏起来；半路又出门了就必须留着 3D，
         // 否则大只的藏了、框里那颗 2D 也不亮，看山整只凭空消失（头像框变空白圆圈）
@@ -2673,21 +2812,22 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       const big = slot && slot.getClientRects().length ? slot.getBoundingClientRect() : null;
       cardOut();
       if (guide) guide.removeAttribute("data-talking");
-      if (!big || !cv) { finishOut(); return; }
+      if (!big || !cv || reduceMotion()) { finishOut(); return; }
       talkingOut = true;                            // 交接期间 parkMascot / enterFrame 都不许插手（否则 2D 头会提前亮）
       avatar.style.transition = "none";             // 位置逐帧自己算，别让位移过渡插一脚
+      const began = nowMs();
       const shrink = () => {
         followId = 0;
-        if (talkingHome) return;
+        if (token !== talkToken || talkingHome) return;
         if (!mascotInFrame) { finishOut(); return; }   // 他半路又出门了：交接作废，直接收场
         const ring = slot.getClientRects().length ? slot.getBoundingClientRect() : null;
         if (!ring || !ring.width) { finishOut(); return; }
-        const k = Math.max(1 / TALK_SCALE, Math.min(1, ring.width / big.width));   // 圆框缩到哪儿了：1 → 1/4.8
-        artScale = MASCOT3D.scale * k;
-        cv.style.transform = "translateX(-50%) scale(" + artScale.toFixed(4) + ")";
-        const at = talkSpotAt(ring.left + ring.width / 2, ring.top + ring.height / 2, artScale);
-        placeMascot(at.x, at.y);
-        if (k > 1 / TALK_SCALE + 0.03) { followId = requestFrame(shrink); return; }
+        alignPortrait(cv, ring);
+        // 照片页头像尺寸固定。旧布局最多等一次 260ms 收缩，窗口变化也必须能交回线稿。
+        if (ring.width > talkRestWidth + 1 && nowMs() - began < 320) {
+          followId = requestFrame(shrink);
+          return;
+        }
         // 落定：3D 淡出，2D 原地淡入接上
         cv.style.transition = "opacity 220ms linear";
         cv.style.opacity = "0";
@@ -2798,20 +2938,39 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       runTo(x, y);
     }
 
-    function mascotGoTo(clientX, clientY) {
+    function mascotGoTo(clientX, clientY, appearAtPoint = false) {
       if (typeof clientX !== "number" || typeof clientY !== "number") return;
       stayOut = false;          // 他要出门了：设置留下的「别进框」作废
       // 设置开着时若有在途探索把他叫出门，也先保留快照；关设置时 releaseMascotHold 见 mascotAway
       // 会直接放行，不会把他错误拽回框。
       if (!settingsHold) mascotHold = null;
-      const wasHome = mascotInFrame;
-      leaveFrame();
+      const wasHome = mascotInFrame && !diving && !reduceMotion();
+      leaveFrame(appearAtPoint);
       cancelLater(homeTimer);
       homeTimer = 0;
       mascotTarget = {x: clientX, y: clientY};
       mascotAway = true;
       mascotPinned = false;
       avatar.setAttribute("data-away", "true");
+      if (appearAtPoint) {
+        // 初次点图时角色原本隐藏。直接从选点旁出现，避免从右栏的隐藏停靠位横穿照片。
+        cancelLater(pendingRun);
+        pendingRun = 0;
+        pendingSpot = null;
+        cancelLater(moveTimer);
+        moveTimer = 0;
+        avatar.setAttribute("data-moving", "false");
+        avatar.style.transition = "none";
+        const spot = standSpot(clientX, clientY);
+        placeMascot(spot.x, spot.y);
+        avatar.setAttribute("data-facing", spot.x < clientX ? "right" : "left");
+        play3d(pointShot());
+        if (!reduceMotion()) {
+          avatar.animate?.([{translate: "0 12px", opacity: .65}, {translate: "0 0", opacity: 1}],
+            {duration: 240, easing: "cubic-bezier(.2,.75,.3,1)"});
+        }
+        return;
+      }
       // 刚从框里顶出来：等这一个动作走完再起跑，不然「顶出来」被跑动盖掉。
       // 期间 layoutChanged 会走 requestRun；落点没变就直接跳过，别抢跑。
       if (wasHome) {
@@ -2851,7 +3010,18 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         parkMascot();
         return;
       }
-      if (mascotPinned || !mascotTarget) return;
+      if (mascotPinned) {
+        // 旋转屏幕或缩窄窗口时，只把拖出可视区的部分移回来，不再跟随点选处。
+        if (hasExplored && mascotPos && !mascotDrag && avatar.getAttribute("data-stand") === "true") {
+          const next = boundedMascotPosition(mascotPos.x, mascotPos.y);
+          if (next.x !== mascotPos.x || next.y !== mascotPos.y) {
+            placeMascot(next.x, next.y);
+            avatar.setAttribute("data-stand", "true");
+          }
+        }
+        return;
+      }
+      if (!mascotTarget) return;
       if (diving) return;                                                      // 正要蹦进框：别再改道
       if (pendingReveal) return;   // 答案到手、正要回家：别再为岛让位，免得先跑右边再折回来
       const spot = standSpot(mascotTarget.x, mascotTarget.y);
@@ -2871,6 +3041,11 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       pendingSpot = null;
       cancelLater(moveTimer);
       moveTimer = 0;
+      if (avatar.getAttribute("data-moving") === "true") {
+        const here = avatar.getBoundingClientRect();
+        avatar.style.transition = "none";
+        placeMascot(here.left, here.top);
+      }
       avatar.setAttribute("data-moving", "false");
       enterFrame(true);
       return true;
@@ -2878,8 +3053,14 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
 
     // 讲完或回到实时：跑回框边站定，再蓄力蹦进「看山想问」那个头像框。
     function mascotHome() {
+      releaseMascotDrag();
       cancelLater(homeTimer);
       homeTimer = 0;
+      const remaining = leavingUntil - Date.now();
+      if (remaining > 0 && mascotAway && !reduceMotion()) {
+        homeTimer = later(mascotHome, remaining + 16);
+        return;
+      }
       mascotTarget = null;
       stayOut = false;          // 明确叫他回家：设置留下的「别进框」作废
       // 设置卡开着时主内容框（含头像框）是 display:none：此刻若把 mascotHold 清掉，
@@ -2916,106 +3097,114 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       return {x: area.left + position.x * area.width, y: area.top + position.y * area.height};
     }
 
-    // ── 待机互动：摸头 + 拖拽 ───────────────────────────────────
-    // 只在「待机」阶段生效：还没识别过任何东西时，看山可以摸头、可以拖。
-    // 一旦完成第一次识别（用户第一次指东西），他就回到正常工作状态：
-    // 不再可拖拽，也不再做摸头之类的互动反馈，只保留流程里的状态提示（扫描 / 讲解 / 鼓励）。
+    // ── 摸头和寻宝提示只在待机时生效；结果页仍可拖动站在外面的看山 ──
     let hasExplored = false;
 
     function markExplored() {
+      releaseMascotDrag();
+      mascotPinned = false;
+      avatar.removeAttribute("data-stand");
       if (hasExplored) return;
       hasExplored = true;
       avatar.setAttribute("data-locked", "true");
       // 拖拽留下的「停在外面」要收回来：回到正常工作位置
-      mascotPinned = false;
       mascotAway = false;
       avatar.setAttribute("data-away", "false");
       avatar.setAttribute("data-dragging", "false");
-      avatar.removeAttribute("data-stand");
       parkMascot();
     }
 
-    // 待机互动（摸头 / 拖拽）只在还没识别过任何东西时生效。
-    // data-locked 只由 markExplored 打上、之后不再摘掉：一旦识别过一次就一直回到工作状态。
     function isLocked() {
       return hasExplored || avatar.getAttribute("data-locked") === "true";
     }
 
-    // 小窗：待机时可拖、可摸头；拖动后紧跟的那次点击不算。
+    function canDragMascot() {
+      if (busy || capturing || openingCamera || isLive() || settingsHold || currentMood === "waiting"
+          || el("kanshan-3d")?.dataset?.startPose || mascotInFrame || talkingHome || talkingOut
+          || diving || pendingRun || pendingReveal || (moveTimer && avatar.getAttribute("data-moving") === "true")) return false;
+      return !isLocked() || (ready && point && !inspiration && call.getAttribute("data-explored") === "true");
+    }
+
+    function releaseMascotDrag() {
+      if (!mascotDrag) return;
+      const {pointerId} = mascotDrag;
+      mascotDrag = null;
+      avatar.setAttribute("data-dragging", "false");
+      if (kanshanBody.hasPointerCapture?.(pointerId)) kanshanBody.releasePointerCapture(pointerId);
+    }
+
+    function boundedMascotPosition(x, y) {
+      // 看山的头在小窗上方，用实际可见的画布或线稿计算边界。
+      const node = avatar.getAttribute("data-mascot") === "3d"
+        ? avatar.querySelector(".mascot-3d")
+        : Array.from(avatar.querySelectorAll(".pose-img")).find(img => img.getClientRects().length && getComputedStyle(img).opacity !== "0");
+      const pip = avatar.getBoundingClientRect();
+      const vis = node?.getClientRects?.().length ? node.getBoundingClientRect() : pip;
+      const offX = vis.left - pip.left;
+      const offY = vis.top - pip.top;
+      // 双栏待机时留在手账栏。已有结果时可以跨栏拖到照片上，避开顶栏。
+      const box = !hasExplored && twoColumns?.matches ? island.getBoundingClientRect() : null;
+      const left = box?.width ? box.left : 0;
+      const top = box?.width ? box.top : hasExplored ? Math.max(0, stage.getBoundingClientRect().top) : 0;
+      const right = box?.width ? Math.min(window.innerWidth, box.left + box.width) : window.innerWidth;
+      return {
+        x: Math.max(left + 8 - offX, Math.min(right - 8 - vis.width - offX, x)),
+        y: Math.max(top + 8 - offY, Math.min(window.innerHeight - 8 - vis.height - offY, y))
+      };
+    }
+
     function initFloating() {
-      let drag = null;
       let suppressUntil = 0;
       let petCount = 0;
       let petAt = 0;
 
-      // 看得见的那只狐狸（3D 画布 / 放大后的 2D 线稿）比小窗大：按看得见的范围算边界
-      function visibleBox() {
-        const is3d = avatar.getAttribute("data-mascot") === "3d";
-        const node = is3d
-          ? avatar.querySelector(".mascot-3d")
-          : Array.from(avatar.querySelectorAll(".pose-img")).find(img => img.getClientRects().length && getComputedStyle(img).opacity !== "0");
-        return (node && node.getClientRects().length ? node : avatar).getBoundingClientRect();
-      }
-
-      // 电脑端在手账栏内拖动，手机端不出页面。
-      function dragLimits() {
-        const vw = typeof window.innerWidth === "number" ? window.innerWidth : 0;
-        const vh = typeof window.innerHeight === "number" ? window.innerHeight : 0;
-        const box = twoColumns?.matches && island ? island.getBoundingClientRect() : null;
-        if (box?.width > 0) {
-          return {left: box.left + 8, top: box.top + 8, right: Math.min(vw, box.left + box.width) - 8, bottom: vh - 8};
-        }
-        return {left: 8, top: 8, right: vw - 8, bottom: vh - 8};
-      }
-
       kanshanBody.addEventListener("pointerdown", event => {
-        if (isLocked()) return;                       // 已识别过：回到工作状态，不可拖拽
-        if (event.button && event.button !== 0) return;
+        if (mascotDrag || event.isPrimary === false || (event.button && event.button !== 0) || !canDragMascot()) return;
         const rect = avatar.getBoundingClientRect();
-        drag = {x: event.clientX, y: event.clientY, left: rect.left, top: rect.top, moved: false};
-        avatar.removeAttribute("data-stand");          // 重新拖起来：不再「站稳」
+        mascotDrag = {pointerId: event.pointerId, x: event.clientX, y: event.clientY, left: rect.left, top: rect.top, moved: false};
+        // 抬手即使落在照片上，手势仍然属于看山。无捕获能力时沿用 window 监听。
+        try { kanshanBody.setPointerCapture?.(event.pointerId); } catch {}
       });
       window.addEventListener("pointermove", event => {
-        if (!drag || isLocked()) return;
+        const drag = mascotDrag;
+        if (!drag || event.pointerId !== drag.pointerId) return;
+        if (!canDragMascot()) return releaseMascotDrag();
         const dx = event.clientX - drag.x;
         const dy = event.clientY - drag.y;
         if (!drag.moved && Math.hypot(dx, dy) <= 6) return;
         if (!drag.moved) {
           drag.moved = true;
+          cancelLater(homeTimer);
+          homeTimer = 0;
+          mascotPinned = true;
+          mascotAway = true;
+          avatar.removeAttribute("data-stand");
           avatar.setAttribute("data-dragging", "true");
-          setWhisper("起飞啦～", 0);
+          avatar.setAttribute("data-away", "true");
+          if (!isLocked()) setWhisper("起飞啦～", 0);
         }
-        // 小窗位置 + 看得见的狐狸相对小窗的偏移 → 整只都留在边界内
-        const vis = visibleBox();
-        const pip = avatar.getBoundingClientRect();
-        const offX = vis.left - pip.left;
-        const offY = vis.top - pip.top;
-        const lim = dragLimits();
-        const x = Math.max(lim.left - offX, Math.min(lim.right - vis.width - offX, drag.left + dx));
-        const y = Math.max(lim.top - offY, Math.min(lim.bottom - vis.height - offY, drag.top + dy));
+        const {x, y} = boundedMascotPosition(drag.left + dx, drag.top + dy);
         if (Math.abs(dx) > 2) avatar.setAttribute("data-facing", dx < 0 ? "left" : "right");
-        avatar.setAttribute("data-away", "true");
-        mascotAway = true;
         placeMascot(x, y);
       });
-      const finishDrag = () => {
-        if (!drag) return;
-        const moved = drag.moved;
-        drag = null;
-        avatar.setAttribute("data-dragging", "false");
-        if (isLocked()) return;
+      const finishDrag = event => {
+        if (!mascotDrag || event.pointerId !== mascotDrag.pointerId) return;
+        const moved = mascotDrag.moved;
+        releaseMascotDrag();
         if (moved) {
           suppressUntil = Date.now() + 400;
-          mascotPinned = true;
           // 松手：停在落点并站稳（先落一下再站直，不再飘）
           avatar.setAttribute("data-stand", "true");
           avatar.setAttribute("data-land", "true");
           later(() => avatar.setAttribute("data-land", "false"), 320);
-          setWhisper("我就站在这儿陪你～", 2200);
+          if (!isLocked()) setWhisper("我就站在这儿陪你～", 2200);
         }
       };
       window.addEventListener("pointerup", finishDrag);
       window.addEventListener("pointercancel", finishDrag);
+      kanshanBody.addEventListener("lostpointercapture", event => {
+        if (event.target === kanshanBody) finishDrag(event);
+      });
 
       kanshanBody.addEventListener("click", () => {
         if (isLocked()) return;                       // 已识别过：不做摸头反馈
@@ -3294,6 +3483,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         if (!mascot) return;
         mascot3d = mascot;
         avatar.setAttribute("data-mascot", "3d");
+        if (canvas.dataset?.startPose) play3d(canvas.dataset.startPose);
         let last = typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
         let lastSize = 0;
         // 画布尺寸缓存起来：渲染循环里每帧读 clientWidth，DOM 一脏就是一次强制同步布局。
@@ -3338,7 +3528,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
             const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
             last = now;
             // 看山在头像框里时 3D 画布本来就被 CSS 隐藏，不为不可见画布继续出图。
-            if (avatar.getAttribute("data-home") !== "true") {
+            if (canvas.dataset?.startPose || avatar.getAttribute("data-home") !== "true") {
               // 缓冲按「显示尺寸」给：画布被 CSS 放大时（讲述态 1.4 倍）缓冲不跟上，画面就是被拉伸出来的糊。
               // 缩放过程里按 0.2 一档取整：别每帧重建缓冲（重建一次约 1ms，连着 26 帧会掉帧）。
               const shown = canvasSize || Math.round(canvas.clientWidth);
@@ -3358,7 +3548,11 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
                   setWhisper("唔…我醒啦！", 2400);
                 }, 1700);
               }
-              mascot.setState(readMascot3d());
+              mascot.setState(canvas.dataset?.startPose
+                ? {mood: "ready", speaking: false, busy: false, moving: false, away: false,
+                   dragging: false, facing: "right", view: canvas.dataset.startPose === "point" ? 0.5 : 0.12,
+                   asleep: false, sitting: false}
+                : readMascot3d());
               mascot.step(reduceMotion() ? 0 : dt);   // 减少动态效果：时间不往前走，停在静态站姿
               mascot.render();
             }
@@ -3377,10 +3571,17 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
             frameId = window.requestAnimationFrame(frame);
           }
         };
+        const greetJournal = event => {
+          if (!canvas.dataset?.startPose || reduceMotion()) return;
+          const pose = event.detail?.pose;
+          if (["wave", "happy", "salute"].includes(pose)) play3d(pose);
+        };
+        canvas.addEventListener?.("pointatlas:journal-greet", greetJournal);
         if (typeof document.addEventListener === "function") document.addEventListener("visibilitychange", onVisibility);
         stopLoop = () => {
           if (frameId) window.cancelAnimationFrame(frameId);
           frameId = 0;
+          canvas.removeEventListener?.("pointatlas:journal-greet", greetJournal);
           if (typeof document.removeEventListener === "function") document.removeEventListener("visibilitychange", onVisibility);
           if (stopMascotLoop === stopLoop) stopMascotLoop = null;
         };
@@ -3441,7 +3642,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         index += 1;
         talking = index < spans.length
           ? later(step, hold)
-          : later(() => { stopTalking(); actions(); if (!remoteSpeech && !stayInPlace) mascotHome(); }, 1000);
+          : later(() => { stopTalking(); actions(); if (!remoteSpeech && !stayInPlace && !mascotPinned) mascotHome(); }, 1000);
       };
       step();
     }
@@ -3579,11 +3780,11 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         }
         const answer = document.createElement("p");
         answer.className = "a";
-        answer.textContent = (item.companion ? "第三方 AI 补充 · " : "看山 · ") + item.text;
+        answer.textContent = (isExample() ? "探索示例 · " : item.companion ? "第三方 AI 补充 · " : "看山 · ") + item.text;
         row.append(answer);
         if (item.author) {
           const credit = document.createElement("small");
-          credit.textContent = "知乎作者 · " + item.author;
+          credit.textContent = (isExample() ? "留存资料 · " : "知乎作者 · ") + item.author;
           row.append(credit);
         }
         qaThread.append(row);
@@ -3734,7 +3935,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         for (const t of treasures.slice(0, 6)) {
           const li = document.createElement("li");
           const name = document.createElement("span");
-          name.textContent = "实地找到「" + (t.target || "") + "」";
+          name.textContent = "藏宝图点亮「" + (t.target || "") + "」";
           const route = document.createElement("span");
           route.className = "memory-treasure-route";
           route.textContent = MEMORY_DOMAIN_LABELS[t.route_id] || "自定义宝藏";
@@ -3800,7 +4001,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       retry.hidden = !retryAction;
       surface.disabled = !!inspiration || !(ready || isLive());
       question.disabled = !(ready && point) || busy || transcribing;
-      el("ask").disabled = question.disabled || !question.value.trim();
+      el("ask").disabled = question.disabled || questionComposing || !question.value.trim();
       micButton.disabled = canRecordAsr ? (!ready || busy || transcribing) : question.disabled;
       // 语音条现在长在操作岛上：还没指出要看的地方时不占位置，免得摆一个点不动的入口。
       el("voice-dock").hidden = !point;
@@ -3815,7 +4016,14 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
           ? "放心慢慢说，说完再点一次发给看山"
           : transcribing ? "马上交给刘看山回答" : "直接说出你的好奇，不用打字";
       }
-      el("guide-actions").hidden = el("zoom-detail").hidden && retry.hidden;
+      const offerOffline = !!(call.getAttribute("data-user-mode") === "parent"
+        && !isExample() && homeClient?.openOffline && offlineDiscovery && !busy &&
+        (retryAction || guide.getAttribute("data-offline-offer") === "true"));
+      const offerJournal = !!(isExample() && exampleEntry && !busy && homeClient?.openExampleJournal);
+      if (exampleJournal) exampleJournal.hidden = !offerJournal;
+      if (offlineDiscovery) offlineDiscovery.hidden = !offerOffline;
+      if (offlineHint) offlineHint.hidden = !offerOffline;
+      el("guide-actions").hidden = el("zoom-detail").hidden && retry.hidden && !offerOffline && !offerJournal;
       const shareBtn = el("share-zhihu");
       if (shareBtn) shareBtn.disabled = !(notes.length > 0 || currentLabel);
       const radarBtn = el("radar-btn");
@@ -3841,10 +4049,11 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     function syncTypingForm() {
       const form = el("question-form");
       const hasVoice = !micButton.hidden;
-      const expanded = !hasVoice || typingOpen || editingName || missingName;
+      // 嵌入主页时，麦克风和文字框一直并排。独立页仍支持原来的语音长条。
+      const expanded = !!homeClient || !hasVoice || typingOpen || editingName || missingName;
       form.setAttribute("data-collapsed", String(!expanded));
       if (typingToggle) {
-        typingToggle.hidden = !hasVoice;
+        typingToggle.hidden = !!homeClient || !hasVoice;
         typingToggle.disabled = question.disabled;
         typingToggle.setAttribute("aria-pressed", String(typingOpen || editingName));
       }
@@ -3872,17 +4081,50 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       setWhisper(facing === "user" ? "已切到前置镜头。" : "已切到后置镜头。", 1800);
     }
 
+    // 同一点位默认是追问。检索失败后，单独说出物品名表示纠正识别结果；
+    // 真正的问题和“再试一次”等命令仍需保留当前物品及上次问题。
+    function canReplaceTopic() {
+      return !!homeClient && !isExample() && !inspiration && !!point
+        && (!!guide.getAttribute("data-lookup-outcome") || currentMood === "error");
+    }
+
+    function submitsName(text) {
+      if (editingName) return true;
+      if (!canReplaceTopic()) return false;
+      const term = text.replace(/[。.!！]+$/, "").trim();
+      if (!/^[\u3400-\u9fffA-Za-z0-9０-９· ]{1,17}$/.test(term)) return false;
+      if (/^(?:再|重新|重试|重来|继续|换个|换一|请|帮|给我|我想|告诉|介绍|解释|讲|说|看看|它|他|她|这个|那个|这里|可以|能不能|有没有|还有)/.test(term)) return false;
+      return !/(?:为什么|为啥|什么|怎么|怎样|如何|哪|多少|多大|多久|谁|几种|几岁|有啥|啥用|作用|用途|原理|故事|历史|一下|[吗呢吧呀啊了]$)/.test(term);
+    }
+
     function setNameInput(active) {
       editingName = active;
       el("question-form").setAttribute("data-editing-name", String(active));
-      question.placeholder = active ? "输入你指的物品或部位名称" : "有什么想问看山吗～";
-      el("question-label").textContent = active ? question.placeholder : "关于这个细节，你还想问什么？";
+      const replaceable = canReplaceTopic();
+      const suggestion = homeClient && el("options")?.firstElementChild?.textContent;
+      question.placeholder = active ? "输入你指的物品或部位名称"
+        : replaceable ? "输入新名称，或继续追问" : suggestion ? "试试问：" + suggestion : "有什么想问看山吗～";
+      el("question-label").textContent = active || replaceable ? question.placeholder : "关于这个细节，你还想问什么？";
       el("ask").setAttribute("aria-label", active ? "按这个名称探索" : "发送问题");
       el("name-detail").textContent = missingName ? "填写名称" : active ? "取消改名" : "改名称";
       syncTypingForm();
     }
 
     function clearEvidence() {
+      exampleEntry = null;
+      guide.removeAttribute("data-lookup-outcome");
+      guide.removeAttribute("data-offline-offer");
+      guide.removeAttribute("data-search-access-unavailable");
+      retry.textContent = "再试一次";
+      if (guide.getAttribute("data-point-unclear") === "true") {
+        guide.removeAttribute("data-point-unclear");
+        el("guide-nudge-card").hidden = false;
+        const closeup = el("point-detail");
+        if (closeup && !closeup.hidden) {
+          closeup.hidden = true;
+          closeup.width = 672; // 清掉上一轮的照片像素
+        }
+      }
       chainReset();
       el("options").replaceChildren();
       const nudgeSide = document.querySelector?.(".nudge-side");
@@ -4031,7 +4273,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         stopTalking();
         discardRemoteSpeech();
         actions();
-        mascotHome();
+        if (!mascotPinned) mascotHome();
       };
       const fail = (error) => {
         if (!current()) return;
@@ -4341,6 +4583,8 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     function syncEmpty() {
       const noMedia = mode === "still" && !currentFile && !inspiration && !stream;
       call.setAttribute("data-no-media", String(noMedia));
+      const livePreview = isLive() && stream;
+      homeClient?.showStart?.(noMedia || !!livePreview, livePreview || null);
       const idle = call.getAttribute("data-explored") !== "true" && islandState === "idle";
       emptyEl.hidden = !(noMedia || idle);
       if (!emptyEl.hidden) el("empty-title").textContent = noMedia ? "选张照片，点一点" : "点点画面里好奇的地方";
@@ -4356,7 +4600,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         flipButton.title = flipLabel;
       }
       // 冻结期间始终给出回到实时画面的入口，别让用户猜怎么恢复镜头。
-      const canResume = frozen && frameFromCamera && !!stream;
+      const canResume = frozen && frameFromCamera && !!(stream || (homeClient && cameraApi));
       el("resume-live").hidden = !canResume;
       el("frozen-badge").hidden = !canResume;
       syncEmpty();
@@ -4382,6 +4626,13 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     }
 
     function enterLive() {
+      if (isExample()) {
+        clock.image();
+        imageController?.abort();
+        currentFile = null;
+        ready = false;
+        endExample();
+      }
       if (frozen || point || keyboardPoint) clearFrozenExploration();
       if (inspiration) {
         clock.image();
@@ -4483,7 +4734,19 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       hideMediaGate();
     }
 
-    async function startCamera(switchFacing = false) {
+    // 每次准备开相机都提醒儿童。浏览器记住权限不代表孩子已经站稳。
+    function beforeCamera() {
+      if (homeClient?.beforeCamera) return homeClient.beforeCamera();
+      if (!homeClient && readUserMode() !== "parent" && typeof window.confirm === "function") {
+        return window.confirm("请和大人一起决定。先在安全的地方站稳，只拍物品，避开人脸、姓名和住址。点画面才会拍下并上传这一张照片。准备好打开相机了吗？");
+      }
+      return true;
+    }
+
+    async function startCamera(switchFacing = false, quiet = false) {
+      const previous = cameraAttempt;
+      const allowed = beforeCamera();
+      if (!(typeof allowed === "boolean" ? allowed : await allowed) || previous !== cameraAttempt) return null;
       if (stream && !switchFacing) {
         enterLive();
         return null;
@@ -4514,7 +4777,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         stream = null;
         if (isLive()) setMode("still", false);
         showMedia();
-        toast("摄像头没打开。可以从相册选图。", 5000);
+        if (!quiet) toast("摄像头没打开。可以从相册选图。", 5000);
         return error || new Error("camera");
       } finally {
         if (attempt === cameraAttempt) openingCamera = false;
@@ -4581,8 +4844,15 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     }
 
     // 显式回到实时画面：只有这个入口会恢复镜头，收起讲述不再偷偷恢复。
-    function backToLive() {
+    async function backToLive() {
       if (!frozen) return;
+      // 离页时已释放设备。通过正常开机入口重新提醒，成功后才替换冻结画面。
+      if (!stream && frameFromCamera && homeClient?.controls?.openCamera) {
+        if (!openingCamera) await homeClient.controls.openCamera();
+        return;
+      }
+      const allowed = beforeCamera();
+      if (!(typeof allowed === "boolean" ? allowed : await allowed) || !frozen) return;
       el("resume-live").setAttribute("data-emphasis", "false");
       collapseIsland();
       resumeLive();
@@ -4608,9 +4878,9 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     });
 
     if (flipButton) {
-      flipButton.addEventListener("click", () => {
+      flipButton.addEventListener("click", async () => {
         if (!cameraApi) {
-          el("camera").click?.();
+          if (await beforeCamera()) el("camera").click?.();
           return;
         }
         if (openingCamera) return;
@@ -4789,7 +5059,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         chatUserAction("voice", spoken);
         question.value = spoken;
         if (voicePoint) {
-          explore(voicePoint, spoken, {rename: editingName, emotion});
+          explore(voicePoint, spoken, {rename: submitsName(spoken), emotion});
         } else {
           pendingVoiceAsk = {text: spoken, emotion};
           explore({x: 0.5, y: 0.5});
@@ -4890,7 +5160,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       let timer;
       const timeout = new Promise((_, reject) => {
         timer = later(() => {
-          reject(new Error("等得有点久了，请检查网络，再试一次。"));
+          reject(requestError(408, "等得有点久了，请检查网络，再试一次。"));
           controller?.abort();
         }, ms);
       });
@@ -4999,7 +5269,20 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     }
 
     function showProgress(event, data) {
-      if (event === "stage" && data.stage === "vision_queue") {
+      const node = chainFromEvent(event, data);
+      if (isExample()) {
+        if (!node) return;
+        if (event === "recognized") {
+          setDetail(data.detail || "");
+          currentRegion = validRegion(data.region);
+          mark(point);
+          morphRegion();
+          layoutChanged();
+        }
+        showNote("探索示例", node.label, node.value);
+        setHint("示例 · " + node.label);
+        setWhisper(event === "recognized" ? "一起看看「" + currentLabel + "」吧！" : node.label + "…", 0);
+      } else if (event === "stage" && data.stage === "vision_queue") {
         showNote("等待看图", "你的图片排好队了。", "轮到你时，我会看看你指的地方。");
         setHint("等看山看图");
         setWhisper("你的图片排好队了。", 0);
@@ -5022,18 +5305,21 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         setHint("正在查知乎");
         setWhisper("我在知乎找「" + data.query + "」…", 0);
       } else if (event === "matched") {
-        showNote("正在核对原文", data.title, data.author ? "正在读知乎作者「" + data.author + "」的原文。" : "正在读这篇知乎原文。");
-        setHint("正在核对原文");
+        showNote("正在读原文片段", data.title, data.author ? "正在读知乎作者「" + data.author + "」写的原文片段。" : "正在读这篇知乎文章的片段。");
+        setHint("正在读原文片段");
         setWhisper(data.author ? "我在读" + data.author + "写的文章，看看能不能解答你的问题。" : "我再看看这篇文章能不能解释你的问题。", 0);
       } else if (event === "fallback") {
         showNote("看山小百科", currentLabel, "这次没找到合适的知乎原文，先听听第三方 AI 的补充…");
         setHint("看山小百科补充中");
         setWhisper("知乎里还没找到这段，我先用小百科给你讲讲～", 0);
       } else return;
-      const node = chainFromEvent(event, data);
       if (node) chainPush(node);
       vfProgress(event, data);
       el("guide-status").textContent = el("stage-hint").textContent;
+      // 本地资料通常一帧内全部返回。只把已收到的示例事件依次展示，在线请求不等待。
+      if (isExample() && data.example === "eaves") {
+        return new Promise(resolve => later(resolve, event === "matched" ? 1100 : 860));
+      }
     }
 
     async function requestPoint(options, stamp) {
@@ -5055,6 +5341,19 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       return error instanceof TypeError ? "连接中断了，检查网络后可以再试一次。" : error.message;
     }
 
+    // 弹窗由主页统一处理。只传故障类别，不把图片、用户问题或接口错误带出舞台。
+    function reportServiceIssue(kind) {
+      if (!homeClient || call.getAttribute("data-user-mode") !== "child" || typeof CustomEvent !== "function") return;
+      window.dispatchEvent?.(new CustomEvent("pointatlas:service-issue", {detail: {kind}}));
+    }
+
+    function reportConnectionFailure(error) {
+      // 换图、取消、无效输入和限流都有各自的恢复方法，不当作功能缺失。
+      if (error instanceof TypeError || error.status >= 500 || [401, 403, 404, 405, 408].includes(error.status)) {
+        reportServiceIssue("unreachable");
+      }
+    }
+
     function invalidatePoint() {
       if (pointController) pointController.abort();
       pointController = null;
@@ -5064,8 +5363,108 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       silence();
     }
 
-    async function loadImage(file, restoring = false, fromCamera = restoring && frameFromCamera) {
+    function setExampleTools(active) {
+      if (active) call.setAttribute("data-example", "eaves");
+      else call.removeAttribute("data-example");
+      for (const id of ["exit-example", "example-ready"]) {
+        const node = el(id);
+        if (node) node.hidden = !active;
+      }
+      const original = el("photo-ready");
+      if (original) original.hidden = active;
+    }
+
+    function endExample() {
+      if (!exampleFile) return;
+      bodyWait(false);
+      setWhisper("");
+      exampleFile = previousPhoto = exampleEntry = null;
+      setExampleTools(false);
+    }
+
+    async function startExample() {
+      if (!homeClient || busy || isExample()) return;
+      const before = clock.snapshot();
+      const attempt = cameraAttempt;
+      const res = await fetch("/assets/sample-eaves.jpg");
+      if (!res.ok) throw new Error("sample unavailable");
+      const file = await res.blob();
+      if (imageError(file)) throw new Error("invalid sample");
+      if (!clock.current(before) || attempt !== cameraAttempt || isLive() || homeClient.canStartExample?.() === false) return;
+      if (currentFile && !inspiration) {
+        previousPhoto = {
+          file: currentFile, fromCamera: frameFromCamera, point, draft: question.value, correctedName,
+          chat: Array.from(chatList.children), chatRound, notes, nextNoteOrder, conversation,
+          currentLabel, editingName, missingName, retryAction, mood: currentMood,
+          lookup: guide.getAttribute("data-lookup-outcome"), unclear: guide.getAttribute("data-point-unclear"),
+          searchAccess: guide.hasAttribute("data-search-access-unavailable"),
+          offer: guide.getAttribute("data-offline-offer"), label: el("reply-label").textContent,
+          title: el("peek-title").textContent, body: el("reply").textContent, nudge: el("guide-nudge").textContent
+        };
+      }
+      file.name = "sample-eaves.jpg";
+      exampleFile = file;
+      setExampleTools(true);
+      await loadImage(file);
+    }
+
+    function restorePreviousPhoto(saved) {
+      frameToken = "";
+      releasedFrame = ready = true;
+      notes = saved.notes;
+      nextNoteOrder = saved.nextNoteOrder;
+      chatList.replaceChildren(...saved.chat);
+      chatRound = saved.chatRound;
+      conversation = saved.conversation;
+      point = saved.point;
+      question.value = saved.draft;
+      correctedName = saved.correctedName;
+      setDetail(saved.currentLabel);
+      setMood(saved.mood);
+      renderTrail();
+      layoutFrame();
+      if (!point) { setIslandState("idle"); return; }
+      call.setAttribute("data-explored", "true");
+      if (saved.lookup) {
+        guide.setAttribute("data-lookup-outcome", saved.lookup);
+        retry.textContent = saved.lookup === "unavailable" ? "重新查询" : "再找一次";
+      }
+      if (saved.offer) guide.setAttribute("data-offline-offer", saved.offer);
+      if (saved.unclear) {
+        guide.setAttribute("data-point-unclear", saved.unclear);
+        el("guide-nudge-card").hidden = true;
+        drawPointDetail();
+      }
+      retryAction = saved.retryAction;
+      missingName = saved.missingName;
+      setNameInput(saved.editingName);
+      el("name-detail").hidden = false;
+      setHint("继续探索原来的照片");
+      showGuide(saved.nudge);
+      showNote(saved.label, saved.title, saved.body);
+      if (saved.searchAccess) {
+        guide.setAttribute("data-search-access-unavailable", "true");
+        syncSearchAccessNote();
+      }
+      mark(point);
+      bodyWait(false);
+      showSheet();
+      chatScrollBottom(true);
+    }
+
+    el("exit-example")?.addEventListener("click", () => {
+      if (!isExample()) return;
+      const saved = previousPhoto;
+      if (saved) loadImage(saved.file, false, saved.fromCamera, saved);
+      else homeClient.controls.useSamples();
+    });
+    exampleJournal?.addEventListener("click", () => {
+      if (isExample() && exampleEntry && !busy) homeClient.openExampleJournal({...exampleEntry});
+    });
+
+    async function loadImage(file, restoring = false, fromCamera = restoring && frameFromCamera, resume = null) {
       if (!file) return;
+      if (exampleFile && file !== exampleFile) endExample();
       hideMediaGate();
       const hadDiscoveries = notes.length > 0 || (memoryState?.photo_turns || 0) > 0;
       const stamp = clock.image();
@@ -5119,6 +5518,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       showNote("准备中", "一起看看这张图。", "等图片准备好，就可以指给我看。");
       actions();
       let token;
+      let uploading = false;
       try {
         if (previewUrl && typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(previewUrl);
         previewUrl = "";
@@ -5128,6 +5528,14 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         previewUrl = URL.createObjectURL(file);
         subject.setAttribute("src", previewUrl);
         if (subjectBackdrop) subjectBackdrop.setAttribute("src", previewUrl);
+        if (resume) {
+          // 只恢复本地画面。下一次主动提问才按已有的会话恢复流程重传。
+          if (typeof subject.decode === "function") await subject.decode();
+          if (clock.current(stamp)) restorePreviousPhoto(resume);
+          return;
+        }
+        const imagePath = isExample() ? "/image?example=eaves" : "/image";
+        uploading = true;
         token = await sessionToken();
         if (!clock.current(stamp)) return;
         if (typeof FormData !== "function") throw new Error("这个浏览器无法上传探索图片。");
@@ -5136,16 +5544,18 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         form.append("file", file, file.name);
         let data;
         try {
-          data = await withDeadline(post("/image", {body: form, token, signal}), 25000, uploadController);
+          data = await withDeadline(post(imagePath, {body: form, token, signal}), 25000, uploadController);
         } catch (error) {
           if (error.status !== 401 || !clock.current(stamp)) throw error;
           invalidateSession(token);
           token = await sessionToken();
           if (!clock.current(stamp)) return;
-          data = await withDeadline(post("/image", {body: form, token, signal}), 25000, uploadController);
+          data = await withDeadline(post(imagePath, {body: form, token, signal}), 25000, uploadController);
         }
         if (!clock.current(stamp)) return;
+        uploading = false;
         if (data.version !== stamp.version) throw new Error("这张图还没准备好，请重试。");
+        if (isExample() && data.example !== "eaves") throw new Error("本地服务暂时不支持这张示例，请更新服务后再试。");
         if (typeof subject.decode === "function") {
           try {
             await subject.decode();
@@ -5154,7 +5564,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
           }
         }
         if (!clock.current(stamp)) return;
-        if (hadDiscoveries && !restoring) {
+        if (hadDiscoveries && !restoring && !isExample()) {
           // 同步记忆慢时也能继续点图。超时后忽略迟到的旧记忆。
           const sync = typeof AbortController === "function" ? new AbortController() : null;
           await withDeadline(refreshMemoryAfterSwitch(sync?.signal), 3000, sync).catch(() => {});
@@ -5166,6 +5576,13 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         mark(keyboardPoint || point);
         setMood("ready");
         if (!fromCamera) setIslandState(heroSeen ? "idle" : "intro");
+        if (isExample()) {
+          setHint("点一点屋檐上的小兽");
+          setWhisper("点点屋檐上的小兽吧！", 2800);
+          showNote("示例探索", "点一点屋檐上的小兽", "使用留存资料，不计入个人进度。");
+          if (!restoring) scanHotspots();
+          return;
+        }
         if (!fromCamera) setWhisper(memoryWelcome ? "我记得上次的发现哦，指给我看新图吧！" : "点点你想了解的地方吧！", 2800);
         setHint("点一下画面里好奇的东西");
         showNote("准备好了", "你发现了什么？", memoryWelcome || "拍得歪一点也没关系！点一下画面里让你好奇的地方。");
@@ -5178,6 +5595,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         setHint("可以重试，或换一张图");
         showNote("图片未就绪", "再试着打开这张图。", errorText(error));
         showSheet();
+        if (uploading) reportConnectionFailure(error);
       } finally {
         if (clock.current(stamp)) {
           syncEmpty();
@@ -5213,31 +5631,51 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       if (head && (width || box.hidden)) head.style.setProperty("--source-box-take", width + "px");
     }
 
+    // 唯一允许无链接的来源是本轮屋檐示例内、有作者和片段的留存资料。
+    // 普通照片仍须给出合法的知乎 HTTPS 链接。
+    function responseSources(data) {
+      if (!Array.isArray(data?.sources) || data.mode === "companion") return [];
+      const example = isExample();
+      return data.sources.filter(source => {
+        if (!source?.title) return false;
+        if (!example) return !source.example && !!safeSourceUrl(source.url);
+        return data.example === "eaves" && data.status === "ok" && source.example === "eaves"
+          && String(source.author || "").trim() && citeEvidence(source).trim()
+          && (!source.url || !!safeSourceUrl(source.url));
+      });
+    }
+
     function renderSourceReceipt(source, companion = false) {
       setEvidenceOpen(false);
       const receipt = el("source-receipt");
       if (!receipt) return;
+      const example = source?.example === "eaves";
+      const url = safeSourceUrl(source?.url);
       receipt.hidden = !source && !companion;
-      el("receipt-kind").textContent = companion ? "这次没找到合适的知乎原文，以上由第三方 AI 补充。" : "知乎原文";
+      el("receipt-kind").textContent = example ? "示例 · 留存资料"
+        : companion ? "这次没找到合适的知乎原文，以上由第三方 AI 补充。" : "知乎原文";
       const author = el("receipt-author");
       const title = el("receipt-title");
       author.hidden = !source?.author;
       author.textContent = source?.author ? "@" + source.author : "";
       title.hidden = !source;
-      title.textContent = source ? source.title + " ↗" : "";
+      title.textContent = source ? source.title + (url ? " ↗" : "") : "";
       // 仅在有合法地址时生成可点击的外链，沿用全局儿童提醒和家长确认。
-      if (source?.author) author.href = perspectiveAuthorHomeUrl(source);
-      else author.removeAttribute("href");
-      if (source) title.href = safeSourceUrl(source.url);
-      else title.removeAttribute("href");
+      const authorUrl = example ? safeSourceUrl(source.author_url) : perspectiveAuthorHomeUrl(source);
+      for (const [link, href] of [[author, source?.author && authorUrl], [title, url]]) {
+        if (href) link.href = href;
+        else link.removeAttribute("href");
+        // 复用原卡片中的 a 元素；无链接的留存信息用普通文字，换回实时结果时恢复链接样式。
+        link.style.textDecoration = example && !href ? "none" : "";
+        link.style.color = example && !href ? "inherit" : "";
+      }
       el("receipt-toggle").hidden = !source;
     }
 
     function showSources(data) {
       const rows = el("sources");
       rows.replaceChildren();
-      const validSources = (data.mode !== "companion" && Array.isArray(data.sources) ? data.sources : [])
-        .filter(source => source && safeSourceUrl(source.url) && source.title);
+      const validSources = responseSources(data);
       citeSources = validSources;
       renderSourceReceipt(validSources[0], data.mode === "companion");
       // 只有真的找到了知乎原文才展开这张便签；只翻到检索词就不占地方了。
@@ -5262,24 +5700,41 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       };
       for (const source of validSources) {
         index += 1;
-        const link = document.createElement("a");
-        link.href = safeSourceUrl(source.url);
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        link.textContent = source.title + " ↗";
-        rows.append(tag(link));
+        const url = safeSourceUrl(source.url);
+        if (url) {
+          const link = document.createElement("a");
+          link.href = url;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.textContent = source.title + " ↗";
+          rows.append(tag(link));
+        } else {
+          tag(addText(source.title));
+        }
         tag(addText(source.author ? "作者 · " + source.author : "作者信息未提供"));
-        if (source.excerpt || source.evidence) tag(addText("原文线索 · " + (source.excerpt || source.evidence)));
+        if (source.excerpt || source.evidence) {
+          tag(addText((source.example ? "留存片段 · " : "原文线索 · ") + (source.excerpt || source.evidence)));
+        }
       }
-      if (validSources.length && data.narration === "zhida") {
-        addText("这段讲述由知乎直答根据原文生成。");
+      const first = validSources[0];
+      if (first.example === "eaves") {
+        addText("本示例依据项目留存的知乎截图整理。" + (safeSourceUrl(first.url) ? "" : "原帖链接尚未核实。"));
+        if (["eaves-name.png", "eaves-use.png"].includes(first.snapshot)) {
+          const proof = document.createElement("img");
+          proof.className = "example-proof";
+          proof.alt = first.author + "《" + first.title + "》留存截图";
+          proof.loading = "lazy";
+          proof.src = "/assets/" + first.snapshot;
+          rows.append(proof);
+        }
+      } else if (validSources.length && data.narration === "zhida") {
+        addText("这段讲述由知乎直答根据所列原文片段生成。");
       } else if (validSources.length && data.narration === "qwen") {
-        addText("这段追问对话由刘看山结合知乎原文生成。");
+        addText("这段追问回复由 AI 结合所列原文片段生成。");
       } else if (validSources.length && data.narration === "excerpt") {
         addText("本次讲述采用原文摘述。");
       }
-      const first = validSources[0];
-      el("source-credit").textContent = first ? ["知乎原文", first.author].filter(Boolean).join(" · ") : "";
+      el("source-credit").textContent = [first.example ? "留存资料" : "知乎原文", first.author].filter(Boolean).join(" · ");
       el("source-heading").textContent = first ? first.title : "查看本次检索词";
       syncSourceBox();
       refreshChainSummaryRow();   // 出处比收拢晚到时，按新出处把来源行重画一遍
@@ -5318,7 +5773,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
 
     function renderResponseOptions(data, detail) {
       el("options").replaceChildren();
-      function addOption(label, questionText) {
+      function addOption(label, questionText, spot) {
         // 首屏的标签最多 3 颗：再多这一行就得滚动，一滚动就会克隆出第二份、左边那颗还会被裁掉半截。
         const box = el("options");
         if (box.children.length >= 3) return;
@@ -5327,8 +5782,13 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         button.className = "pill small";
         button.textContent = label;
         button.addEventListener("click", () => {
-          chatUserAction("followup", button.textContent);
-          explore(point, questionText);
+          if (spot) {
+            chatUserAction("point", button.textContent);
+            explore({x: spot.x, y: spot.y});
+          } else {
+            chatUserAction("followup", button.textContent);
+            explore(point, questionText);
+          }
         });
         box.append(button);
       }
@@ -5348,13 +5808,18 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       if (data.sub_detail && (data.status === "ok" || data.status === "no_match")) {
         addDrillOption(data.sub_detail, data.sub_detail_query || data.sub_detail);
       }
-      if (data.status === "ok") {
+      if (isExample() && Array.isArray(data.followups)) {
+        data.followups.forEach((item, i) => addOption(item, item, data.hotspots?.[i]));
+      } else if (data.status === "ok") {
         const followups = Array.isArray(data.followups) && data.followups.length
           ? data.followups
           : [data.mode === "story" ? "它有什么用？" : "有人讲过它的故事吗？"];
         for (const item of followups) addOption(item, item);
       }
-      pickRestTag();
+      if (homeClient) {
+        // 主页的建议放在输入框里，保留原按钮的换点和改名行为。
+        setNameInput(editingName);
+      } else pickRestTag();
     }
 
     function showGuide(text) {
@@ -5364,25 +5829,103 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       guideNudge.hidden = !responseGuide;
     }
 
-    function present(data, questionText, memEpoch) {
+    // 只从当前已定格的照片取局部，帮助孩子描述自己指到的细节。离图边近时移动取景框，保留真实指点位置。
+    function drawPointDetail() {
+      const canvas = el("point-detail");
+      if (!canvas?.getContext || !point || !subject.naturalWidth || !subject.naturalHeight || inspiration) return;
+      canvas.hidden = true;
+      const {width: w, height: h} = canvas;
+      const {naturalWidth: iw, naturalHeight: ih} = subject;
+      const scale = Math.min(iw / w, ih / h) * 0.48;
+      const sx = Math.max(0, Math.min(iw - w * scale, point.x * iw - w * scale / 2));
+      const sy = Math.max(0, Math.min(ih - h * scale, point.y * ih - h * scale / 2));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      try {
+        ctx.drawImage(subject, sx, sy, w * scale, h * scale, 0, 0, w, h);
+        ctx.beginPath();
+        ctx.arc((point.x * iw - sx) / scale, (point.y * ih - sy) / scale, 33, 0, 2 * Math.PI);
+        ctx.strokeStyle = "rgba(14, 42, 67, .5)";
+        ctx.lineWidth = 9;
+        ctx.stroke();
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = "#fff";
+        ctx.stroke();
+        canvas.hidden = false;
+      } catch { /* 切换照片时图片可能已卸载，仍保留文字与输入。 */ }
+    }
+
+    function visionUnavailable(data) {
+      if (data?.status !== "unclear") return false;
+      if (typeof data.vision_unavailable === "boolean") return data.vision_unavailable;
+      // 兼容尚未带错误码的服务端。这两种情况均不能靠放大或重拍解决。
+      return /^(?:这台设备的本机识图功能|设备上的细节识别模型)暂时不可用。/.test(data.text || "");
+    }
+
+    function searchAccessBody() {
+      return call.getAttribute("data-user-mode") === "parent"
+        ? "当前服务无法验证知乎搜索授权。恢复授权后，可以重新查询。"
+        : "知乎搜索暂时无法使用，请家长帮忙看看。";
+    }
+
+    function syncSearchAccessNote() {
+      if (!guide.hasAttribute("data-search-access-unavailable")) return;
+      const heading = call.getAttribute("data-user-mode") === "parent" ? "先体验完整示例吧" : "请家长帮忙看看";
+      el("peek-title").textContent = el("reply-heading").textContent = heading;
+      el("reply").textContent = peekText.textContent = responseText = searchAccessBody();
+    }
+
+    function present(data, questionText, memEpoch, renamed = false) {
       const detail = data.detail || "这个细节";
-      const unclearHeading = data.photo_quality === "dark" ? "光线有点暗"
+      const rejectedName = homeClient && renamed && data.status === "unclear";
+      const noVision = visionUnavailable(data);
+      const needsName = rejectedName || noVision;
+      const unclearHeading = isExample() ? "点一下屋檐上的小兽" : data.photo_quality === "dark" ? "光线有点暗"
         : data.photo_quality === "blurry" ? "画面有点模糊" : "可以再指近一点";
-      const okLabel = data.mode === "story" ? "知乎 · 亲历故事"
+      const okLabel = isExample() ? "探索示例 · 留存资料" : data.mode === "story" ? "知乎 · 亲历故事"
         : data.mode === "companion" ? "看山小百科 · 第三方 AI 补充"
         : "知乎 · 知识发现";
       const labels = {
         ok: [okLabel, detail],
-        unclear: ["还没看清", unclearHeading],
+        unclear: rejectedName ? ["没认出这个名称", "换个物品名试试"]
+          : needsName ? ["识图暂不可用", "告诉我它叫什么"] : ["还没看清", unclearHeading],
         no_match: ["暂无合适出处", detail],
         unavailable: ["检索暂时不可用", detail]
       };
       if (!labels[data.status]) throw new Error("这次探索未能完成，可以再试一次。");
       // 识别不到（提示「再指近一点 / 光线有点暗 / 画面有点模糊」）时不用再「收卡 → 跳回框里」：
       // 讲稿纸原地展开，看山留在画面上。正常识别出来的流程照旧要收回去。
-      stayInPlace = !!inspiration || data.status === "unclear";
+      const lookupIssue = !!homeClient && !isExample() && (data.status === "unavailable" || data.status === "no_match");
+      if (needsName || lookupIssue) guide.setAttribute("data-offline-offer", "true");
+      stayInPlace = !!inspiration || data.status === "unclear" || lookupIssue;
       let displayBody = cleanDisplayText(data.text || "", data);
-      showGuide(data.guide);
+      showGuide(needsName || lookupIssue ? "" : data.guide);
+      // 区分服务不可用和已经检索但无匹配。保留超时、问题范围等确切原因，不把技术提示当作答主发言。
+      if (lookupIssue) {
+        const failed = data.status === "unavailable";
+        // 追问返回的 detail 仍是原点位的物品名。仅在本轮确实按该名称查询时引用它。
+        const named = !questionText && !pointPlaceholder(data.detail)
+          && (!renamed || correctedName.includes(data.detail));
+        const subjectName = named ? "「" + data.detail + "」" : "这次提问";
+        guide.setAttribute("data-lookup-outcome", data.status);
+        retry.textContent = failed ? "重新查询" : "再找一次";
+        if (failed && data.search_access_unavailable) {
+          guide.setAttribute("data-search-access-unavailable", "true");
+          displayBody = searchAccessBody();
+        } else if (failed && (!displayBody || displayBody.includes("暂时连不上知乎"))) {
+          displayBody = named ? "暂时没能从知乎取回" + subjectName + "的资料。稍后可以直接重试。"
+            : "这次没能从知乎取回资料。可以稍后重试，或换个问法。";
+        } else if (!failed && (!displayBody || GENERIC_FALLBACKS.some(line => displayBody.includes(line)))) {
+          displayBody = "还没有找到能解释" + subjectName + "的知乎原文。可以改个名字，或在下方换个问法。";
+        }
+      }
+      // 初次点图没有识别出物体时，只显示结果卡。保留原引导供朗读及下一轮回看。
+      const pointUnclear = homeClient && chatPendingPoint && !questionText && data.status === "unclear";
+      if (pointUnclear) {
+        guide.setAttribute("data-point-unclear", "true");
+        el("guide-nudge-card").hidden = true;
+        drawPointDetail();
+      }
       // 没有合适出处时，后端会同时给一句通用兜底和一句看山想问，两句话意思重复：
       // 只留更具体的那句看山的话，避免同一块区域说两遍。
       if (data.status !== "ok" && responseGuide
@@ -5390,7 +5933,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         displayBody = "";
       }
       // 紧凑手机视图没有独立的「看山想问」，仍需一条可读的失败提示。
-      showNote(...labels[data.status], displayBody || (isMobileViewport() ? responseGuide : ""));
+      showNote(...labels[data.status], displayBody || (pointUnclear || isMobileViewport() ? responseGuide : ""));
       responseText = displayBody;
       vfComplete(data);
       chainSeal(data);            // 答案到手：补上缺拍（原文 / 证据），封口等收拢
@@ -5412,18 +5955,24 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       if (currentLabel && (data.status === "ok" || data.status === "no_match")) {
         recordTurn(questionText, source?.author, data.mode === "companion");
       }
-      missingName = data.status === "unclear";
+      missingName = !isExample() && data.status === "unclear";
       setNameInput(missingName);
       chatFinalizePointName();
-      el("name-detail").hidden = !!inspiration;
-      el("zoom-detail").hidden = !missingName || zoomed;
+      if (lookupIssue) {
+        const heading = data.status === "unavailable" ? "这次没查完" : "没找到合适的原文";
+        el("peek-title").textContent = heading;
+        el("reply-heading").textContent = heading;
+        syncSearchAccessNote();
+      }
+      el("name-detail").hidden = !!inspiration || isExample();
+      el("zoom-detail").hidden = !missingName || needsName || zoomed;
       // 「换个角度重拍」不再单独占一行：需要重拍时强调底部操作岛里的「实时」按钮。
-      const suggestRetake = missingName || data.status === "no_match"
-        || data.photo_quality === "dark" || data.photo_quality === "blurry";
+      const suggestRetake = !needsName && (missingName || data.status === "no_match"
+        || data.photo_quality === "dark" || data.photo_quality === "blurry");
       el("resume-live").setAttribute("data-emphasis", String(!!suggestRetake));
       renderResponseOptions(data, detail);
       // 先接收本轮记忆，再由 recordAtlasEntry 发出新发现，避免覆盖刚点亮的足迹。
-      if (memEpoch === undefined || memEpoch === memoryEpoch) {
+      if (!isExample() && (memEpoch === undefined || memEpoch === memoryEpoch)) {
         if (data.memory) {
           renderMemory(data.memory);
           writeStoredMemory(data.memory);
@@ -5431,38 +5980,59 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
           refreshMemoryAfterSwitch();
         }
       }
+      const flyToAnswer = homeClient && !isMobileViewport() && !inspiration &&
+        data.status === "ok" && !stayInPlace && mascotAway && frameEl();
       if (data.status === "ok") {
         lastExploreMode = data.mode || "science";
         const isCompanion = data.mode === "companion";
         setMood(isCompanion ? "companion" : data.mode === "story" ? "story" : "science");
-        triggerHop();
-        play3d("happy");
-        setWhisper(
-          data.mode === "story" ? "找到一段知乎故事！"
-            : isCompanion ? "没找到合适的原文，我先用小百科讲给你听～"
-            : "发现一条有趣知识！",
-          2800
-        );
-        rememberNote(data, source);
-        recordAtlasEntry(detail, source, false);
+        // 飞行已经包含起跳。再叠加模型内部的跳跃会把头顶抬出 WebGL 画布。
+        if (!flyToAnswer) {
+          triggerHop();
+          play3d("happy");
+          setWhisper(
+            isExample() ? "可以点「看依据」对照示例资料。" : data.mode === "story" ? "找到一段知乎故事！"
+              : isCompanion ? "没找到合适的原文，我先用小百科讲给你听～"
+              : "发现一条有趣知识！",
+            2800
+          );
+        }
+        if (isExample()) {
+          exampleEntry = {
+            example: "eaves", label: detail, ts: Date.now(), summary: responseText,
+            author: source?.author || "", title: source?.title || "", excerpt: source?.excerpt || source?.evidence || "",
+            thumb: "/assets/sample-eaves.jpg", question: questionText || "", quizPassed: false
+          };
+        } else {
+          rememberNote(data, source);
+          recordAtlasEntry(detail, source, false);
+        }
         if (source) addQuizButton();
         else if (isCompanion) showZhihuAskOnly();
       } else if (data.status === "no_match") {
         setMood("curious");
         play3d("encourage");
-        setWhisper(inspiration ? "还没找到合适的原文，可以换个问法哦。" : "换个角度拍拍全身，或把这个问题带去知乎问问大家～", 3000);
-        showZhihuAskOnly();
+        setWhisper(isExample() ? "试试下面的追问吧。" : inspiration ? "还没找到合适的原文，可以换个问法哦。" : "换个角度拍拍全身，或把这个问题带去知乎问问大家～", 3000);
+        if (!isExample()) showZhihuAskOnly();
       } else if (data.status === "unavailable") {
         setMood("error");
-        setWhisper("知乎暂时连不上啦…", 2600);
+        if (data.search_access_unavailable) el("guide-status").textContent = "知乎搜索暂时无法使用";
+        setWhisper(data.search_access_unavailable ? "知乎搜索暂时无法使用。" : "知乎暂时连不上啦…", 2600);
       } else {
         setMood("curious");
         play3d("encourage");
-        setWhisper(data.photo_quality === "dark" ? "光线有点暗，换亮一点重拍吧～"
+        setWhisper(needsName ? "填个名字，我们接着找故事吧。"
+          : data.photo_quality === "dark" ? "光线有点暗，换亮一点重拍吧～"
           : data.photo_quality === "blurry" ? "画面有点糊，稳住镜头重拍吧～"
           : missingName ? "换个角度重拍，或放大再指吧～" : "换个角度拍拍全身，或换一处点点看～", 3000);
       }
-      setHint(inspiration ? "可以接着问，也可以换个问题" : idleHint("也可以指指别的细节"));
+      setHint(needsName ? "填写物品或部位的名字" : inspiration ? "可以接着问，也可以换个问题" : idleHint("也可以指指别的细节"));
+      if (!isExample() && noVision) reportServiceIssue("vision");
+      else if (lookupIssue && data.status === "unavailable") {
+        // 整轮超时也会返回 unavailable；尚未认出物品时，检索还没有开始。
+        const visionTimeout = !data.detail && !data.query && data.text?.startsWith("这次识别等得有点久。");
+        reportServiceIssue(visionTimeout ? "vision" : "zhihu");
+      }
       if (pendingVoiceAsk) {
         const queued = pendingVoiceAsk;
         pendingVoiceAsk = null;
@@ -5482,6 +6052,13 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         showSheet();
         revealBody();
         if (!stayInPlace && mascotAway) mascotHome();
+      } else if (flyToAnswer) {
+        // 双栏照片先排好完整回答，头像保持在最终位置，避免落地后整张卡再从底部弹起。
+        pendingReveal = null;
+        showSheet();
+        revealBody();
+        chatScrollBottom(true);
+        mascotHome();
       } else if (mascotAway && frameEl()) {
         cancelLater(homeTimer);
         homeTimer = 0;
@@ -5538,7 +6115,9 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       // 新指一处时岛先收成进度卡，让画面重新露出来；冻结帧保持不动。
       // 但要是他正窝在头像框里，得先让他从框里「长出来」跑掉，再收卡——不然框先没了就看不到出门动作。
       stopTalking();
-      const fromFrame = mascotInFrame;
+      const appearAtPoint = homeClient && twoColumns?.matches && !inspiration &&
+        (call.getAttribute("data-explored") === "false" || mascotInFrame);
+      const fromFrame = !appearAtPoint && mascotInFrame && !diving && !reduceMotion();
       // 他正窝在头像框里：先让「2D 沉下去 → 3D 顶上来」这一整段演完（约 820ms），再收卡
       if (fromFrame) busyTimer = later(() => {
         busyTimer = 0;
@@ -5553,13 +6132,13 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       call.setAttribute("data-explored", "true");
       heroSeen = true;
       syncEmpty();              // 第一次识别开始：待机引导与轮播收起来
-      markExplored();            // 第一次识别开始：看山回到工作状态（不再可拖拽、不再做摸头反馈）
+      markExplored();            // 新点选重置上一次手动拖放的位置
       mark(point);
       const spot = pointToClient(position);
-      if (spot) mascotGoTo(spot.x, spot.y);
+      if (spot) mascotGoTo(spot.x, spot.y, appearAtPoint);
       layoutChanged();
       setMood("looking");
-      setWhisper(message || inspiration ? "让我查查这个问题…" : "我飞过来仔细瞧瞧…", 0);
+      setWhisper(message || inspiration ? "让我查查这个问题…" : "让我仔细瞧瞧…", 0);
       question.value = "";
       busy = true;
       pointController = typeof AbortController === "function" ? new AbortController() : null;
@@ -5573,7 +6152,8 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       if (frameFromCamera) body.live_capture = true;
       setHint(inspiration ? "看山正在找答案…" : "看山正在细看这里…");
       bodyWait(true);              // 先把他要讲的那段收起来，等他归位再显形
-      if (inspiration) showNote("探索中", message || inspiration, "我去知乎找找答案。");
+      if (isExample()) showNote("示例探索", message || "让我看看。", "我来翻翻留存的知乎资料。");
+      else if (inspiration) showNote("探索中", message || inspiration, "我去知乎找找答案。");
       else showNote("探索中", "让我看看。", "我先看你指的位置，再找能解释它的知乎内容。");
       actions();
       const slowTimer = later(() => {
@@ -5582,6 +6162,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         setHint("还在查找，可以停止或换一处");
       }, 8000);
       let token;
+      let awaitingPoint = true;
       try {
         token = await sessionToken();
         if (!clock.current(stamp)) return;
@@ -5590,13 +6171,15 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
           return restorePoint(stamp.version, position, nameToRestore, message, rename);
         }
         const data = await withDeadline(requestPoint({body, token, signal}, stamp), 25000, controller);
+        awaitingPoint = false;
         if (!clock.current(stamp)) return;
         if (data.version !== stamp.version || data.selection !== stamp.selection) throw new Error("这次没能对上你指的位置，请重试。");
         if (rename) correctedName = data.status === "unclear" ? "" : message;
-        if (data.status === "unavailable" || data.status === "no_match") {
+        if (isExample() && data.example !== "eaves") throw new Error("示例响应不匹配，请重试。");
+        if (data.status === "unavailable" || (!isExample() && data.status === "no_match")) {
           retryAction = () => explore(position, message, {rename, emotion});
         }
-        present(data, rename ? "" : message || inspiration, memEpoch);
+        present(data, rename ? "" : message || inspiration, memEpoch, rename);
       } catch (error) {
         if (!clock.current(stamp)) return;
         cancelLater(slowTimer);
@@ -5619,9 +6202,11 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         }
         setMood("error");
         play3d("encourage");
+        if (homeClient && ready && !inspiration) setNameInput(false);
         setHint(inspiration ? "可以重试，或换个问题" : idleHint("可以重试，或指一处新细节"));
         setWhisper(error.status === 409 ? "这个位置变了，再指给我看吧～" : "这次没查完，再试一次吧～", 2600);
         showNote("未能完成", "再找一次？", errorText(error));
+        if (awaitingPoint) reportConnectionFailure(error);
         chainReset();              // 这次没走完的链直接撤掉
         vfCancelPlayback();
         bodyWait(false);           // 这次不走「归位再弹卡」：正文直接给出来
@@ -5710,6 +6295,11 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         : actualArea();
       const position = keyboardClick ? (keyboardPoint || point || {x: 0.5, y: 0.5}) : imagePoint(area, event.clientX, event.clientY);
       if (!position) return;
+      return pointAtPosition(position);
+    }
+
+    async function pointAtPosition(position) {
+      if (capturing) return;
       if (isLive()) {
         capturing = true;
         try {
@@ -5771,8 +6361,13 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       mark(keyboardPoint || point);
       if (vfActive) vfPosition();
       // 画面上移 / 回位时，点击处跟着挪，刘看山才不会站在原地发呆。
-      if (panDelta && mascotAway && !mascotPinned && mascotTarget) {
-        mascotTarget = {x: mascotTarget.x, y: mascotTarget.y - panDelta};
+      if (mascotAway && !mascotPinned && mascotTarget) {
+        const focus = homeClient && !tipAway && point && pointToClient(point);
+        if (focus) {
+          mascotTarget = focus;
+        } else if (panDelta) {
+          mascotTarget = {x: mascotTarget.x, y: mascotTarget.y - panDelta};
+        }
       }
       relocateMascot();
       publishPhotoRect();   // 画面区挪了位置：主页的寻宝胶囊要跟着贴到画面上方
@@ -5866,21 +6461,43 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       el("drag-indicator").hidden = true;
       chooseImage(event.dataTransfer.files[0]);
     });
+    question.addEventListener("compositionstart", () => {
+      questionComposing = true;
+      actions();
+    });
+    question.addEventListener("compositionend", () => {
+      questionComposing = false;
+      actions();
+    });
     question.addEventListener("input", () => {
       cancelPerspectiveAutoplay();
       actions();
     });
-    el("question-form").addEventListener("submit", event => {
-      event.preventDefault();
+    function submitQuestion() {
+      if (questionComposing) return;
       const value = question.value.trim();
       if (value && !question.disabled) {
-        const rename = editingName;
+        const rename = submitsName(value);
         const chatKind = chatVoiceDraft ? "voice" : "type";
         chatVoiceDraft = false;
         chatUserAction(chatKind, value);
         typingOpen = false;
         explore(point, value, {rename});
       }
+    }
+    el("question-form").addEventListener("submit", event => {
+      event.preventDefault();
+      if (!event.isComposing) submitQuestion();
+    });
+    question.addEventListener("keydown", event => {
+      if (!homeClient || event.key !== "Enter") return;
+      // 中文选词的回车留给输入法。部分浏览器先触发 compositionend，仍报告 229。
+      if (questionComposing || event.isComposing) return;
+      event.preventDefault();
+      if (event.keyCode === 229 || event.repeat) return;
+      const form = el("question-form");
+      if (typeof form.requestSubmit === "function") form.requestSubmit(el("ask"));
+      else submitQuestion();
     });
     if (typingToggle) {
       typingToggle.addEventListener("click", () => {
@@ -5895,6 +6512,11 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       });
     }
     retry.addEventListener("click", () => { if (retryAction) retryAction(); });
+    offlineDiscovery?.addEventListener("click", () => {
+      if (offlineDiscovery.hidden || call.getAttribute("data-user-mode") !== "parent") return;
+      silence();
+      homeClient?.openOffline?.();
+    });
 
     // ── 语音提问（优先 Qwen ASR，降级浏览器 SpeechRecognition） ──
     const mic = micButton;
@@ -5902,6 +6524,10 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     syncTypingForm();
     let recognition = null;
     function enterTextFromMicTap() {
+      if (homeClient) {
+        if (!question.disabled) question.focus();
+        return;
+      }
       if (editingName || missingName) return;
       typingOpen = !typingOpen;
       actions();
@@ -6076,7 +6702,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
           avatar.setAttribute("data-home", "true");
           return;
         }
-        followTalk(talkBigW, true);
+        followTalk(true);
         return;
       }
       if (!hold.inFrame) {
@@ -6932,7 +7558,9 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
           ? "宝藏图谱 " + visitedHotspots.size + "/" + photoHotspots.length
           : "找宝藏点";
       // 跑马灯里还有一份克隆，这一份的文案要一起跟上；前置快捷浮标同步更新
-      for (const label of document.querySelectorAll(".nudge-track .radar-label")) label.textContent = text;
+      for (const label of document.querySelectorAll(".nudge-track .radar-label")) {
+        label.textContent = homeClient && !hotspotRequest ? "找宝藏点" : text;
+      }
       const quickLabel = el("radar-quick-label");
       if (quickLabel) quickLabel.textContent = text;
     }
@@ -7031,9 +7659,11 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     el("radar-btn")?.addEventListener("click", scanHotspots);
     el("radar-quick-btn")?.addEventListener("click", scanHotspots);
 
+    const quizPrompt = homeClient ? "考考我" : "考考我 · 猜猜看";
+    const quizCollapse = homeClient ? "收起题目" : "收起猜猜看";
     function resetQuiz() {
       const qTrig = el("quiz-trigger");
-      if (qTrig) { qTrig.hidden = true; qTrig.disabled = false; qTrig.textContent = "考考我 · 猜猜看"; }
+      if (qTrig) { qTrig.hidden = true; qTrig.disabled = false; qTrig.textContent = quizPrompt; }
       const qCard = el("quiz-card");
       if (qCard) { qCard.replaceChildren(); qCard.hidden = true; }
       activeQuiz = null;
@@ -7043,8 +7673,8 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     function addQuizButton() {
       const qTrig = el("quiz-trigger");
       const askTrig = el("ask-zhihu-trigger");
-      if (qTrig) { qTrig.hidden = false; qTrig.disabled = false; qTrig.textContent = "考考我 · 猜猜看"; }
-      if (askTrig) { askTrig.hidden = false; askTrig.textContent = "去知乎发问"; askTrig.setAttribute("data-highlight", "false"); }
+      if (qTrig) { qTrig.hidden = false; qTrig.disabled = false; qTrig.textContent = quizPrompt; }
+      if (askTrig) { askTrig.hidden = isExample(); askTrig.textContent = "去知乎发问"; askTrig.setAttribute("data-highlight", "false"); }
     }
     function showZhihuAskOnly() {
       const qTrig = el("quiz-trigger");
@@ -7201,7 +7831,8 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       if (!card) return;
       if (activeQuiz) {
         card.hidden = !card.hidden;
-        if (triggerBtn) triggerBtn.textContent = card.hidden ? "考考我 · 猜猜看" : "收起猜猜看";
+        if (triggerBtn) triggerBtn.textContent = card.hidden ? quizPrompt : quizCollapse;
+        if (!card.hidden) card.scrollIntoView?.({block: "nearest", behavior: "smooth"});
         return;
       }
       const stamp = clock.snapshot();
@@ -7223,13 +7854,13 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         }
         activeQuiz = data;
         renderQuiz(data);
-        // 按钮挪到「看山想问」卡上了，题目还在下面：出题后把题目滚进视线里
-        if (card.scrollIntoView) card.scrollIntoView({block: "nearest", behavior: "smooth"});
-        if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = "收起猜猜看"; }
+        if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = quizCollapse; }
+        // 先让下方的按钮完成换行，再按剩余可见高度定位题目。
+        card.scrollIntoView?.({block: "nearest", behavior: "smooth"});
       } catch {
         if (current()) {
           toast("小挑战暂时没加载出来，可以再试一次。");
-          if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = "考考我 · 猜猜看"; }
+          if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = quizPrompt; }
         }
       } finally {
         if (quizRequest === stamp) quizRequest = null;
@@ -7276,8 +7907,10 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
           resultBox.replaceChildren();
           const lead = document.createElement("strong");
           lead.textContent = correct ? "答对啦！ " : "差一点点！ ";
-          resultBox.append(lead, quiz.explanation + (quiz.source_author ? ("（来自知乎答主 @" + quiz.source_author + "）") : ""));
+          const credit = isExample() ? "（示例留存资料 · " : "（来自知乎答主 @";
+          resultBox.append(lead, quiz.explanation + (quiz.source_author ? credit + quiz.source_author + "）" : ""));
           resultBox.hidden = false;
+          if (homeClient) resultBox.scrollIntoView?.({block: "nearest", behavior: "smooth"});
           if (correct) {
             triggerHop();
             play3d("happy");
@@ -7286,7 +7919,8 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
               celebrateTimer = 0;
               play3d("celebrate");
             }, 700);
-            setWhisper("太厉害了！通关印章已收进万象图鉴～", 3200);
+            if (isExample() && exampleEntry) exampleEntry.quizPassed = true;
+            setWhisper(isExample() ? "答对啦！可以翻开示例手记看看。" : "太厉害了！通关印章已收进万象图鉴～", 3200);
             recordAtlasEntry(currentLabel, {author: quiz.source_author, title: quiz.source_title, url: quiz.source_url}, true);
           } else {
             play3d("encourage");
@@ -7367,17 +8001,29 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     }
 
     function recordAtlasEntry(label, source, quizPassed) {
+      if (isExample()) return;
       const cleanLabel = String(label || "").trim();
       if (!cleanLabel) return;
-      const author = String(source?.author || "").trim();
       const existing = atlasItems.find(item => item.label === cleanLabel);
-      const thumb = existing?.thumb || capturePointThumb();
+      // 内置样图来自 fetch 的 Blob。相册里即使有同名 File，仍属于上传。
+      const sample = currentFile && !(typeof File === "function" && currentFile instanceof File)
+        && ["sample-coffee.png", "sample-ticket.png", "sample-eaves.jpg", "sample-cat.png",
+            "sample-astronaut.png"].includes(currentFile.name);
+      const captureKind = inspiration ? "inspiration" : frameFromCamera ? "camera"
+        : sample ? "sample" : currentFile ? "upload" : "unknown";
+      // 同名只继承成长进度。讲述、配图、署名必须来自本轮，答题时沿用当前讲述的原文片段。
+      const current = quizPassed ? citeSources[0] : source;
+      const cited = lastExploreMode !== "companion" && current && safeSourceUrl(current.url) ? current : null;
       const entry = {
         label: cleanLabel,
-        author: author || existing?.author || "",
-        title: String(source?.title || existing?.title || ""),
-        url: String(source?.url || existing?.url || ""),
-        thumb,
+        captureKind,
+        mode: cited ? lastExploreMode : "companion",
+        author: String(cited?.author || "").trim(),
+        title: String(cited?.title || ""),
+        url: String(cited?.url || ""),
+        excerpt: String(cited?.excerpt || cited?.evidence || "").trim().slice(0, 180),
+        summary: String(responseText || "").trim().slice(0, 420),
+        thumb: inspiration ? "" : capturePointThumb(),
         quizPassed: !!(existing?.quizPassed || quizPassed),
         ts: Date.now()
       };
@@ -7389,19 +8035,11 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         if (typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
           window.dispatchEvent(new CustomEvent("pointatlas:discovered", {
             detail: {
-              label: cleanLabel,
-              author,
-              title: entry.title,
-              url: entry.url,
-              thumb,
-              photo: captureJournalPhoto(),
-              summary: String(responseText || "").trim().slice(0, 420),
-              mode: lastExploreMode || (source && source.url ? "science" : "companion"),
+              ...entry,
+              photo: inspiration ? "" : captureJournalPhoto(),
               question: String(lastChildQuestion || "").trim(),
-              excerpt: String(source?.excerpt || source?.evidence || "").trim().slice(0, 180),
               quizPassed: !!quizPassed,
-              ts: entry.ts,
-              needsBounty: !(source && source.url)
+              needsBounty: !cited
             }
           }));
         }
@@ -7467,9 +8105,9 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         return "和孩子一起观察「" + label + "」时，孩子很好奇：" + lastChildQuestion + " 各位知乎答主能用孩子听得懂的方式讲讲吗？ #指间万象";
       }
       if (lastZhihuQuestion) {
-        return "和孩子在现实里拍到了「" + label + "」，刚听完知乎答主" + (lastSourceAuthor ? (" @" + lastSourceAuthor) : "") + "的分享，关于「" + lastZhihuQuestion + "」大家还有哪些有趣的故事或冷知识？ #指间万象";
+        return "和孩子一起了解「" + label + "」时，读到了知乎答主" + (lastSourceAuthor ? (" @" + lastSourceAuthor) : "") + "的分享，关于「" + lastZhihuQuestion + "」大家还有哪些有趣的故事或冷知识？ #指间万象";
       }
-      return "和孩子一起拍到了「" + label + "」，它背后有什么有趣的故事或设计原理？求知乎上的行家和亲历者讲给孩子听！ #指间万象";
+      return "和孩子一起发现了「" + label + "」，它背后有什么有趣的故事或设计原理？求知乎上的行家和亲历者讲给孩子听！ #指间万象";
     }
 
     function openZhihuAskCard(fromSettings = false) {
@@ -7622,6 +8260,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
 
     function exploreInspiration(title) {
       if (!title || (busy && inspiration === title)) return;
+      endExample();
       clock.image();
       imageController?.abort();
       hideMediaGate();
@@ -7814,6 +8453,85 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     }
     el("try-coffee").addEventListener("click", event => tryBuiltInSample("sample-coffee.png", event.pointatlasExploreSample === true));
     el("try-ticket").addEventListener("click", () => tryBuiltInSample("sample-ticket.png"));
+
+    // The home photo is a real sample. Only a deliberate tap uploads it, at the
+    // position the child picked. A newer image or camera action wins the race.
+    if (homeClient?.controls) {
+      homeClient.controls.greet = play3d;
+      homeClient.controls.choose = chooseImage;
+      // 与独立探索页共用一个相机流。首页只能请求视频，按下画面才抓取单帧。
+      homeClient.controls.pauseCamera = () => {
+        if (isLive()) return homeClient.controls.useSamples();
+        if (!stream && !openingCamera) return;
+        // 冻结帧仍可点选和追问。只停流及尚未完成的设备请求，不清空图片和探索记录。
+        stopCamera();
+        showMedia();
+      };
+      homeClient.controls.useSamples = () => {
+        endExample();
+        stopCamera();
+        hideMediaGate();
+        if (currentFile || inspiration || ready || busy) {
+          clock.image();
+          imageController?.abort();
+          clearFrozenExploration();
+          setInspiration("");
+          currentFile = null;
+          ready = frameFromCamera = false;
+          if (previewUrl) URL.revokeObjectURL(previewUrl);
+          previewUrl = "";
+          subject.removeAttribute("src");
+          subjectBackdrop?.removeAttribute("src");
+          notes = [];
+          nextNoteOrder = 1;
+          renderTrail();
+          collapseIsland();
+          mascotHome();
+          setIslandState("intro");
+        }
+        setMode("still", false);
+        actions();
+      };
+      homeClient.controls.openCamera = async (flip = false) => {
+        if (!cameraApi) {
+          homeClient.cameraUnavailable?.("NotSupportedError");
+          return false;
+        }
+        if (openingCamera) return false;
+        if (flip && stream) facing = facing === "environment" ? "user" : "environment";
+        const error = await startCamera(flip, true);
+        if (error) homeClient.cameraUnavailable?.(error.name);
+        if (error || !stream || !isLive()) return false;
+        const active = stream;
+        for (const track of active.getVideoTracks?.() || []) {
+          track.addEventListener?.("ended", () => {
+            if (active !== stream || !isLive()) return;
+            homeClient.cameraUnavailable?.("NotReadableError");
+            homeClient.controls.useSamples();
+          }, {once: true});
+        }
+        return true;
+      };
+      homeClient.controls.pointCamera = position => {
+        if (isLive() && stream) return pointAtPosition(position);
+      };
+      homeClient.controls.startExample = startExample;
+      homeClient.controls.pointSample = async (filename, position) => {
+        const before = clock.snapshot();
+        const attempt = cameraAttempt;
+        const res = await fetch("/assets/" + filename);
+        if (!res.ok) throw new Error("sample unavailable");
+        const blob = await res.blob();
+        if (!clock.current(before) || cameraAttempt !== attempt) return;
+        if (imageError(blob)) throw new Error("invalid sample");
+        blob.name = filename;
+        await loadImage(blob);
+        if (!ready || currentFile !== blob || isLive()
+          || !clock.current({version: before.version + 1, selection: 0})) return;
+        chatUserAction("point", "");
+        await explore(position);
+      };
+    }
 
     // ── 知乎黑客松可选 OAuth 登录（Token 仅留服务端 HttpOnly Cookie） ────
     let zhihuUser = null;
@@ -8039,6 +8757,8 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       syncSoloModeButton(next);
       if (next !== "parent" && vfActive) vfCancelPlayback();
       if (previousUserMode && previousUserMode !== next) {
+        syncSearchAccessNote();
+        actions();
         play3d("salute");
         setWhisper(next === "parent" ? "切换到家长模式～" : "切换到儿童模式～", 2400);
       }
@@ -8159,10 +8879,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       document.addEventListener("auxclick", onExternalLink, true);
     }
 
-    // ── 独立探索页模式钮：家长门禁（长按 3 秒 + 一道加法）──────────────────────
-    // 规则照 pointatlas-home/src/components/ParentGate.vue 实现：
-    // 第一步按住圆圈 3000ms（进度环；松手清零并提示「要按住不放，数到三哦」），
-    // 第二步加法 a=6..9、b=5..9，三个选项含正确答案；答错换题并提示「再算一下～」。
+    // 独立探索页同 ParentGate.vue，连续按住 3 秒后解一道方程。
     // 「先不用，返回儿童模式」/ × / Esc 均可取消；门禁未通过时模式绝不改变。
     const SOLO_GATE_HOLD_MS = 3000;
     const SOLO_GATE_RADIUS = 26;
@@ -8170,17 +8887,17 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     let soloGate = null;
     let soloGateState = null;
 
-    function makeSoloQuiz() {
-      const a = 6 + Math.floor(Math.random() * 4);   // 6..9
-      const b = 5 + Math.floor(Math.random() * 5);   // 5..9
-      const answer = a + b;
-      const options = new Set([answer]);
-      while (options.size < 3) {
-        const delta = [1, -1, 2, -2, 3][Math.floor(Math.random() * 5)];
-        const candidate = answer + delta;
-        if (candidate > 0) options.add(candidate);
-      }
-      return { a, b, answer, options: [...options].sort((x, y) => x - y) };
+    function makeSoloQuiz(previous) {
+      const pick = limit => Math.floor(Math.random() * limit);
+      const pool = Array.from({ length: 12 }, (_, i) => i + 3);
+      const options = Array.from({ length: 4 }, () => pool.splice(pick(pool.length), 1)[0]).sort((a, b) => a - b);
+      const c = 2 + pick(3);
+      const a = c + 2 + pick(4);
+      let b = 3 + pick(10);
+      if (b === previous?.b) b = b === 12 ? 3 : b + 1;
+      // a > c 保证唯一解。题面仅保留系数和候选项，提交时直接代入验证。
+      const d = (a - c) * options[pick(options.length)] + b;
+      return { a, b, c, d, options };
     }
 
     function ensureSoloGate() {
@@ -8197,7 +8914,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
           '<button type="button" class="solo-gate-x" data-gate="cancel" aria-label="取消">×</button>' +
           '<div class="solo-gate-step" data-step="hold">' +
             '<strong class="solo-gate-title">家长确认</strong>' +
-            '<p class="solo-gate-note">这一步是给家长准备的：按住下面的圆圈三秒，再回答一道加法。</p>' +
+            '<p class="solo-gate-note">请家长按住圆圈 3 秒，再解一道方程。</p>' +
             '<button type="button" class="solo-gate-hold" data-gate="hold" aria-label="按住三秒">' +
               '<svg class="solo-gate-ring" viewBox="0 0 64 64" aria-hidden="true">' +
                 '<circle class="solo-gate-ring-track" cx="32" cy="32" r="' + SOLO_GATE_RADIUS + '"></circle>' +
@@ -8208,8 +8925,8 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
             '</button>' +
           '</div>' +
           '<div class="solo-gate-step" data-step="quiz" hidden>' +
-            '<strong class="solo-gate-title">再答一道题</strong>' +
-            '<p class="solo-gate-quiz" data-gate="quiz-text"></p>' +
+            '<strong class="solo-gate-title">请选择 x 的值</strong>' +
+            '<p class="solo-gate-quiz" data-gate="quiz-text" aria-live="polite"></p>' +
             '<div class="solo-gate-options" data-gate="options"></div>' +
           '</div>' +
           '<p class="solo-gate-hint" data-gate="hint" role="status" hidden></p>' +
@@ -8238,13 +8955,14 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       }
       function renderQuiz() {
         if (!state.quizText || !state.options) return;
-        state.quizText.textContent = state.quiz.a + " + " + state.quiz.b + " = ?";
+        const { a, b, c, d } = state.quiz;
+        state.quizText.textContent = a + "x + " + b + " = " + c + "x + " + d;
         state.options.replaceChildren();
         state.quiz.options.forEach(value => {
           const b = document.createElement("button");
           b.type = "button";
           b.className = "solo-gate-option";
-          b.textContent = String(value);
+          b.textContent = "x = " + value;
           b.addEventListener("click", () => chooseAnswer(value));
           state.options.appendChild(b);
         });
@@ -8256,7 +8974,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         }
       }
       // 长按完成：rAF 只负责进度环的视觉推进；真正的 3 秒到点由 wall-clock 定时器兜底，
-      // 即使后台标签 / 无头浏览器冻结 rAF，也一定进入加法步，不会卡在按住态。
+      // 即使后台标签 / 无头浏览器冻结 rAF，也一定进入解题步骤，不会卡在按住态。
       function completeHold() {
         if (!state.holding) return;
         state.holding = false;
@@ -8293,23 +9011,19 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         if (state.holdTimer) clearTimeout(state.holdTimer);
         state.holdTimer = 0;
         setProgress(0);
-        setHint("要按住不放，数到三哦");
+        setHint("请连续按住 3 秒。");
       }
       function chooseAnswer(value) {
         if (state.step !== "quiz") return;
-        if (value === state.quiz.answer) {
+        const { a, b, c, d } = state.quiz;
+        if (a * value + b === c * value + d) {
           closeSoloGate();
           onSoloGateUnlocked();
           return;
         }
-        setHint("再算一下～");
-        state.quiz = makeSoloQuiz();   // 答错换一道，不给反复试同一道的机会
+        setHint("答案不对，已换一道新题。");
+        state.quiz = makeSoloQuiz(state.quiz);
         renderQuiz();
-        const first = state.options && state.options.querySelector(".solo-gate-option");
-        if (first) {
-          first.classList.add("is-wrong");
-          setTimeout(() => first.classList.remove("is-wrong"), 400);
-        }
       }
       function resetGate() {
         state.holding = false;
@@ -8331,13 +9045,23 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
 
       state.holdBtn.addEventListener("pointerdown", event => {
         event.preventDefault();
-        startHold();
+        if (!event.button) startHold();
       });
+      state.holdBtn.addEventListener("keydown", event => {
+        if (event.key !== " " && event.key !== "Enter") return;
+        event.preventDefault();
+        if (!event.repeat) startHold();
+      });
+      state.holdBtn.addEventListener("keyup", event => {
+        if (event.key === " " || event.key === "Enter") stopHold();
+      });
+      state.holdBtn.addEventListener("blur", stopHold);
       state.holdBtn.addEventListener("pointerleave", stopHold);
       state.holdBtn.addEventListener("contextmenu", event => event.preventDefault());
       // 松手 / 指针取消都视为提前松手：进度清零并提示（与 ParentGate.vue 一致）。
       window.addEventListener("pointerup", stopHold);
       window.addEventListener("pointercancel", stopHold);
+      window.addEventListener("blur", stopHold);
       gate.addEventListener("click", event => {
         const cancelBtn = event.target && event.target.closest ? event.target.closest('[data-gate="cancel"]') : null;
         if (cancelBtn) closeSoloGate();
@@ -8363,40 +9087,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       if (soloGateState && soloGateState.reset) soloGateState.reset();
     }
 
-    // ── 切换前的内容过滤机制动画（1.5–2.5s，播完必切换；非模态，不挡探索页已有功能）──────
-    // 优先 GET /api/safety/rules 的真实数据（16 个分类的硬阻断/软命中词数、age_range、五种处置）；
-    // 接口不可达时回退与 backend/agents/content_safety.py rules_snapshot() 一致的示意数据，
-    // 并在界面上明确标注「示意」。动画只展示分类名与数量，不出现任何具体违规词。
-    const SOLO_SAFETY_FALLBACK = {
-      age_range: [5, 12],
-      categories: [
-        { id: "sexual", label: "性暗示、性挑逗、色情", hard_terms: 17, soft_terms: 6 },
-        { id: "abuse", label: "性侵害 / 不当触碰", hard_terms: 5, soft_terms: 0 },
-        { id: "self_harm", label: "自杀、自残、轻生", hard_terms: 10, soft_terms: 5 },
-        { id: "violence", label: "暴力、血腥、伤害", hard_terms: 10, soft_terms: 21 },
-        { id: "horror", label: "恐怖、惊悚、灵异", hard_terms: 9, soft_terms: 15 },
-        { id: "dangerous_imitation", label: "危险动作 / 危险手工", hard_terms: 11, soft_terms: 7 },
-        { id: "substance", label: "烟酒、毒品、滥用药物", hard_terms: 9, soft_terms: 8 },
-        { id: "gambling", label: "赌博、抽奖投机", hard_terms: 7, soft_terms: 4 },
-        { id: "hate", label: "歧视、仇恨、网络暴力", hard_terms: 10, soft_terms: 7 },
-        { id: "profanity", label: "低俗辱骂", hard_terms: 5, soft_terms: 2 },
-        { id: "bad_values", label: "不良价值观 / 校纪违规", hard_terms: 4, soft_terms: 14 },
-        { id: "pseudoscience", label: "伪科学、迷信", hard_terms: 4, soft_terms: 8 },
-        { id: "privacy", label: "未成年人个人信息", hard_terms: 5, soft_terms: 0 },
-        { id: "consumption", label: "诱导充值、打赏、消费", hard_terms: 4, soft_terms: 7 },
-        { id: "advertising", label: "商业广告 / 导流", hard_terms: 4, soft_terms: 3 },
-        { id: "terror", label: "极端主义、爆炸物", hard_terms: 5, soft_terms: 0 }
-      ],
-      actions: {
-        pass: "通过",
-        review: "需语境复核（不直接拦截）",
-        block: "阻断并重新生成/换兜底",
-        care: "求助信号，转成人介入话术",
-        privacy: "个人信息，提醒不要透露"
-      }
-    };
-    const SOLO_ACTION_ORDER = ["pass", "review", "block", "care", "privacy"];
-    const SOLO_ACTION_SHORT = { pass: "通过", review: "复核", block: "阻断", care: "求助", privacy: "隐私" };
+    // 独立探索页用非模态卡片说明相同的四步，保留原有定时切换和规则查询。
     let safetyAnim = null;
 
     function ensureSafetyAnim() {
@@ -8405,138 +9096,49 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       overlay.className = "safety-anim";
       overlay.id = SAFETY_ANIM_ID;
       overlay.setAttribute("role", "status");
-      overlay.setAttribute("aria-live", "polite");
       overlay.hidden = true;
       overlay.innerHTML =
         '<div class="safety-anim-card">' +
-          '<div class="safety-anim-head">' +
-            '<strong>看山的内容过滤机制</strong>' +
-            '<span class="safety-anim-badge" data-sa="badge" hidden>示意</span>' +
-          '</div>' +
-          '<p class="safety-anim-sub" data-sa="sub"></p>' +
+          '<div class="safety-anim-head"><strong>内容过滤机制</strong><span data-sa="target"></span></div>' +
           '<ol class="safety-anim-layers">' +
-            '<li class="sa-layer" style="--li:0"><span class="sa-layer-no">1</span><div><b>快速规则层</b><small>词表匹配 + 个人信息正则</small></div></li>' +
-            '<li class="sa-layer" style="--li:1"><span class="sa-layer-no">2</span><div><b>年龄适配层</b><small>只提示，不直接拦截</small></div></li>' +
-            '<li class="sa-layer" style="--li:2"><span class="sa-layer-no">3</span><div><b>语境复核</b><small>LLM 结合上下文判断</small></div></li>' +
+            '<li class="sa-layer" style="--li:0"><span class="sa-layer-no">1</span><div><b>规则检查</b><small data-sa="rules"></small></div></li>' +
+            '<li class="sa-layer" style="--li:1"><span class="sa-layer-no">2</span><div><b>年龄适配</b><small data-sa="ages"></small></div></li>' +
+            '<li class="sa-layer" style="--li:2"><span class="sa-layer-no">3</span><div><b>语境复核</b><small>结合前后文判断</small></div></li>' +
+            '<li class="sa-layer" style="--li:3"><span class="sa-layer-no">4</span><div><b>结果处理</b><small>必要时换个说法</small></div></li>' +
           '</ol>' +
-          '<p class="safety-anim-age" data-sa="age"></p>' +
-          '<div class="safety-anim-cats" data-sa="cats"></div>' +
-          '<ul class="safety-anim-actions" data-sa="actions"></ul>' +
-          '<p class="safety-anim-foot" data-sa="foot"></p>' +
         '</div>';
       document.body.appendChild(overlay);
       safetyAnim = overlay;
       return overlay;
     }
 
-    function loadSafetyRules() {
-      if (typeof fetch !== "function" || typeof AbortController !== "function") {
-        return Promise.resolve({ data: SOLO_SAFETY_FALLBACK, demo: true });
-      }
-      const controller = new AbortController();
-      const timer = setTimeout(() => { try { controller.abort(); } catch {} }, SAFETY_FETCH_MS);
-      return fetch(SAFETY_RULES_URL, { cache: "no-store", signal: controller.signal })
-        .then(res => {
-          if (!res.ok) throw new Error("safety rules unavailable");
-          return res.json();
-        })
+    async function playSafetyFilterAnimation(targetMode) {
+      const overlay = ensureSafetyAnim();
+      const rules = overlay.querySelector('[data-sa="rules"]');
+      const ages = overlay.querySelector('[data-sa="ages"]');
+      overlay.querySelector('[data-sa="target"]').textContent =
+        targetMode === "parent" ? "正在切换到家长模式" : "正在切回儿童模式";
+      rules.textContent = "检查个人隐私等内容";
+      ages.textContent = "按孩子年龄给出提示";
+      overlay.hidden = false;
+      overlay.classList.add("is-playing");
+      const controller = typeof AbortController === "function" ? new AbortController() : null;
+      const timeout = setTimeout(() => controller?.abort(), SAFETY_FETCH_MS);
+      Promise.resolve().then(() => fetch(SAFETY_RULES_URL, { cache: "no-store", signal: controller?.signal }))
+        .then(res => res.ok ? res.json() : null)
         .then(data => {
-          if (!data || !Array.isArray(data.categories) || !data.categories.length) {
-            throw new Error("safety rules shape invalid");
+          if (!data || controller?.signal.aborted || overlay.hidden) return;
+          if (Array.isArray(data.categories) && data.categories.length) {
+            rules.textContent = "检查隐私等 " + data.categories.length + " 类内容";
           }
-          return { data, demo: false };
-        })
-        .catch(() => ({ data: SOLO_SAFETY_FALLBACK, demo: true }))
-        .finally(() => clearTimeout(timer));
-    }
-
-    function renderSafetyAnim(data, demo, targetMode) {
-      if (!safetyAnim) return;
-      const badge = safetyAnim.querySelector('[data-sa="badge"]');
-      if (badge) {
-        badge.hidden = !demo;
-        badge.textContent = "示意";
-      }
-      const sub = safetyAnim.querySelector('[data-sa="sub"]');
-      if (sub) {
-        sub.textContent = targetMode === "parent"
-          ? "家长解锁：切换前先看一眼内容是怎么被过滤的"
-          : "切回儿童模式前，再看一眼内容过滤机制";
-      }
-      const range = Array.isArray(data.age_range) && data.age_range.length === 2
-        ? data.age_range : SOLO_SAFETY_FALLBACK.age_range;
-      const age = safetyAnim.querySelector('[data-sa="age"]');
-      if (age) age.textContent = "适配年龄 " + range[0] + "–" + range[1] + " 岁 · 共 " + (data.categories || []).length + " 个分类";
-      const cats = safetyAnim.querySelector('[data-sa="cats"]');
-      if (cats) {
-        cats.replaceChildren();
-        (data.categories || []).forEach((cat, index) => {
-          const chip = document.createElement("span");
-          chip.className = "sa-cat";
-          chip.style.setProperty("--i", String(index));
-          const name = document.createElement("b");
-          name.className = "sa-cat-name";
-          name.textContent = cat.label || cat.id || "";
-          const nums = document.createElement("small");
-          nums.className = "sa-cat-nums";
-          nums.textContent = "硬阻断 " + (Number(cat.hard_terms) || 0) + " · 软命中 " + (Number(cat.soft_terms) || 0);
-          chip.append(name, nums);
-          cats.appendChild(chip);
-        });
-      }
-      const actions = safetyAnim.querySelector('[data-sa="actions"]');
-      if (actions) {
-        actions.replaceChildren();
-        const acts = data.actions || SOLO_SAFETY_FALLBACK.actions;
-        SOLO_ACTION_ORDER.forEach((key, index) => {
-          if (!acts[key]) return;
-          const li = document.createElement("li");
-          li.className = "sa-action sa-action-" + key;
-          li.style.setProperty("--ai", String(index));
-          const tag = document.createElement("b");
-          tag.textContent = SOLO_ACTION_SHORT[key] || key;
-          const text = document.createElement("span");
-          text.textContent = acts[key];
-          li.append(tag, text);
-          actions.appendChild(li);
-        });
-      }
-      const foot = safetyAnim.querySelector('[data-sa="foot"]');
-      if (foot) {
-        foot.textContent = demo
-          ? "接口暂不可达，当前为与后端一致的示意数据；只展示分类名与数量，不展示具体违规词。"
-          : "数据来自 GET /api/safety/rules 真实规则概览；只展示分类名与数量，不展示具体违规词。";
-      }
-    }
-
-    // 播放动画并在固定时长后 resolve；无论接口成败、渲染是否异常，到点一定结束，绝不把用户卡在动画里。
-    function playSafetyFilterAnimation(targetMode) {
-      return new Promise(resolve => {
-        const overlay = ensureSafetyAnim();
-        let finished = false;
-        const finish = () => {
-          if (finished) return;
-          finished = true;
-          clearTimeout(guard);
-          overlay.hidden = true;
-          overlay.classList.remove("is-playing");
-          resolve();
-        };
-        const guard = setTimeout(finish, SAFETY_ANIM_MS);
-        overlay.hidden = false;
-        overlay.classList.remove("is-playing");
-        void overlay.offsetWidth;   // 强制重排，让入场动画从头播放
-        overlay.classList.add("is-playing");
-        loadSafetyRules()
-          .then(({ data, demo }) => {
-            try { renderSafetyAnim(data, demo, targetMode); } catch {
-              try { renderSafetyAnim(SOLO_SAFETY_FALLBACK, true, targetMode); } catch {}
-            }
-          })
-          .catch(() => {
-            try { renderSafetyAnim(SOLO_SAFETY_FALLBACK, true, targetMode); } catch {}
-          });
-      });
+          if (Array.isArray(data.age_range) && data.age_range.length === 2 && data.age_range.every(Number.isInteger)) {
+            ages.textContent = "面向 " + data.age_range.join("–") + " 岁孩子";
+          }
+        }).catch(() => {}).finally(() => clearTimeout(timeout));
+      await new Promise(resolve => setTimeout(resolve, SAFETY_ANIM_MS));
+      controller?.abort();
+      overlay.hidden = true;
+      overlay.classList.remove("is-playing");
     }
 
     // 真正提交模式：写同一份 localStorage 偏好（保留其它字段）、写 <html> 与 #call 属性、
@@ -8590,8 +9192,10 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     renderSpeechToggle();
     renderFloatToggle();
     initFloating();
-    // Paint the lightweight mascot first. Defer Three.js on slow links until interaction.
-    if (typeof window.requestIdleCallback === "function") {
+    // The Vue home shows the model on entry. The standalone page can defer it.
+    if (homeClient?.controls && !window.navigator?.connection?.saveData) {
+      startMascot3d();
+    } else if (typeof window.requestIdleCallback === "function") {
       const connection = window.navigator?.connection;
       if (connection?.saveData || /^(slow-2g|2g|3g)$/.test(connection?.effectiveType || "")) {
         window.addEventListener("pointerdown", startMascot3d, {once: true});

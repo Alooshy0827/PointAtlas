@@ -42,6 +42,19 @@ test("模式切换与教程重看都在设置里，且儿童态不显示教程�
   assert.match(dialog, /<section class="panel" data-parent-only>[\s\S]{0,200}新手教程/);
 });
 
+test("设置分隔线放在下一组控件前，说明与各自控件关联，窄屏保留间距", () => {
+  assert.match(dialog, /\.settings-sheet \.row \+ \.row,\s*\.settings-sheet \.note-fallback \+ \.row\s*\{[^}]*border-top: 1px solid[^}]*padding-top: var\(--row-space\)/);
+  assert.match(dialog, /@container settings \(max-width: 590px\)[\s\S]*?--row-space: 14px/);
+  const ids = [...dialog.matchAll(/aria-describedby="(settings-[^"]+)"/g)].map(match => match[1]);
+  assert.equal(ids.length, 5);
+  for (const id of ids) {
+    const after = dialog.split('aria-describedby="' + id + '"')[1].split('<div class="row')[0];
+    assert.ok(after.includes('id="' + id + '"'), id);
+  }
+  assert.match(dialog, /长按 3 秒，再解一道方程/);
+  assert.doesNotMatch(dialog, /加法题/);
+});
+
 test("朗读开关即时生效并写回同一份偏好", () => {
   assert.match(dialog, /getElementById\('read-aloud'\)/);
   assert.match(dialog, /btn\.click\(\)/);

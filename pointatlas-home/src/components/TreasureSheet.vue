@@ -1,5 +1,5 @@
 <script setup>
-// 宝藏线索卡弹窗：展示真实知乎原帖线索、出门观察任务、实地回执卡（反哺答主）与迷雾悬赏发问。
+// 宝藏线索卡弹窗：知乎原帖线索、照片观察任务、发现回执和提问草稿。
 import { ref, computed, watch } from 'vue'
 import {
   state,
@@ -17,6 +17,7 @@ import {
 import { formatAgo } from '../lib/format.js'
 import { useEscape } from '../lib/useEscape.js'
 import {
+  discoveryLabel,
   buildReceiptText,
   buildBountyText,
   renderReceiptCanvas,
@@ -59,12 +60,15 @@ const memoryReason = computed(() => {
 
 watch(item, () => {
   childNote.value = ''
+})
+
+watch([item, progress, childNote], () => {
   receiptPreview.value = ''
 })
 
 async function copyReceipt() {
   const ok = await copyText(receiptText.value)
-  toast(ok ? '已复制实地回执文案，去原帖评论区交作业吧 ✓' : '请手动复制上方文案')
+  toast(ok ? '已复制发现回执，分享前请先检查内容 ✓' : '请手动复制上方文案')
 }
 
 async function copyBounty() {
@@ -73,13 +77,17 @@ async function copyBounty() {
 }
 
 async function downloadReceipt() {
-  if (!item.value || receiptBusy.value) return
+  if (!item.value || !progress.value || receiptBusy.value) return
+  const target = item.value
+  const record = progress.value
+  const note = childNote.value
   receiptBusy.value = true
   try {
-    const dataUrl = await renderReceiptCanvas(item.value, progress.value, childNote.value)
+    const dataUrl = await renderReceiptCanvas(target, record, note)
+    if (!dataUrl || item.value !== target || progress.value !== record || note !== childNote.value) return
     receiptPreview.value = dataUrl
-    downloadDataUrl(dataUrl, `pointatlas-实地回执-${item.value.target}.png`)
-    toast('已生成并下载手绘实地回执卡 ✓')
+    downloadDataUrl(dataUrl, `pointatlas-发现回执-${target.target}.png`)
+    toast('已生成发现回执卡，分享前请检查照片和文字 ✓')
   } catch {
     toast('回执图片合成失败，可以直接复制文案发回知乎。')
   } finally {
@@ -142,10 +150,10 @@ function deleteCustom() {
               </span>
             </div>
             <p v-if="found && progress" class="muted">
-              实景打卡：{{ formatAgo(progress.foundAt) }} · 识别为「{{ progress.label || item.target }}」
+              {{ discoveryLabel(progress) }} · {{ formatAgo(progress.foundAt) }} · 「{{ progress.label || item.target }}」
             </p>
             <p v-else class="muted">
-              拍到实物并点选识别，即可点亮这处藏宝坐标。
+              拍照或选图，点中目标并认出它，就能点亮这一关。
             </p>
             <button v-if="item.custom" type="button" class="tsheet-remove" @click="deleteCustom">
               移出自定义藏宝
@@ -190,7 +198,7 @@ function deleteCustom() {
 
         <section v-else class="panel">
           <p class="panel-label">知乎原帖线索</p>
-          <p class="muted">当前暂未拉取到在线知乎原帖，可先按下方线索出门探索。</p>
+          <p class="muted">暂时没找到知乎原帖，可以先按下方线索观察照片。</p>
           <div class="tsheet-inline-actions">
             <button type="button" class="h-chip" :disabled="state.treasureBusy" @click="loadTreasureMap(true)">
               {{ state.treasureBusy ? '拉取中…' : '重试拉取知乎原帖' }}
@@ -199,11 +207,11 @@ function deleteCustom() {
         </section>
         </div>
 
-        <!-- 右栏：出门实地验证（去哪找 / 怎么看 / 刘看山引语 / 记忆联结）与已点亮后的回执卡 -->
+        <!-- 右栏：观察任务与已点亮后的回执卡 -->
         <div class="tsheet-col is-right">
-        <!-- 板块 2：根据知乎原帖发起的出门实地验证任务 -->
+        <!-- 板块 2：观察任务 -->
         <section class="panel tsheet-mission">
-          <p class="panel-label">出门实地验证「{{ item.target }}」</p>
+          <p class="panel-label">一起观察「{{ item.target }}」</p>
           <ul class="tsheet-clues">
             <li><b>去哪找</b><span>{{ item.where_to_find }}</span></li>
             <li><b>怎么看</b><span>{{ item.spot_tip }}</span></li>
@@ -212,34 +220,34 @@ function deleteCustom() {
           <p v-if="!found && memoryReason && state.userMode !== 'child'" class="tsheet-memory-note">★ 记忆联结：{{ memoryReason }}</p>
         </section>
 
-        <!-- 板块 3：已点亮后专属 — 知乎实地回执卡（反哺原帖答主） -->
+        <!-- 板块 3：照片发现回执 -->
         <section v-if="found" class="panel tsheet-receipt" data-parent-only>
-          <p class="panel-label"><i>知</i> 实地寻宝回执卡 · 反哺原帖答主</p>
+          <p class="panel-label"><i>知</i> 照片发现回执卡</p>
           <p class="muted">
-            把孩子在现实中拍到的发现或冒出的新问题写下来，家长确认后去原帖评论区给答主交作业！
+            记下孩子看照片时的发现或问题。请家长检查照片和文字后再决定是否分享。
           </p>
           <input
             v-model="childNote"
             type="text"
             class="tmap-input"
             maxlength="80"
-            placeholder="补充一句孩子的现场发现或新问题（可选）…"
+            placeholder="补充一句孩子的发现或新问题（可选）…"
           />
           <textarea
             class="tmap-textarea"
             rows="3"
             readonly
             :value="receiptText"
-            aria-label="知乎实地回执文案"
+            aria-label="照片发现回执文案"
           ></textarea>
-          <img v-if="receiptPreview" :src="receiptPreview" alt="实地回执卡预览" class="tsheet-receipt-preview" />
+          <img v-if="receiptPreview" :src="receiptPreview" alt="照片发现回执卡预览" class="tsheet-receipt-preview" />
           <div class="tsheet-inline-actions">
             <button type="button" class="h-chip" @click="copyReceipt">复制回执文案</button>
             <button type="button" class="h-chip" :disabled="receiptBusy" @click="downloadReceipt">
               {{ receiptBusy ? '绘图中…' : '下载手绘回执卡' }}
             </button>
             <a class="h-chip is-blue" :href="zhihuTargetUrl" target="_blank" rel="noopener noreferrer">
-              {{ item.zhihu_ready ? '去原帖交作业 ↗' : '去知乎分享 ↗' }}
+              {{ item.zhihu_ready ? '去看原帖 ↗' : '去知乎分享 ↗' }}
             </a>
           </div>
         </section>
@@ -250,9 +258,9 @@ function deleteCustom() {
         <button v-if="isActive" type="button" class="h-pill" @click="cancelQuest">取消任务</button>
         <button v-else type="button" class="h-pill" @click="closeOverlay">收起</button>
         <button type="button" class="cta" @click="goExploreNow">
-          <template v-if="found">再去拍一张对比</template>
-          <template v-else-if="isActive">继续去拍</template>
-          <template v-else>领任务，出发去拍！</template>
+          <template v-if="found">再找一张对比</template>
+          <template v-else-if="isActive">继续找找</template>
+          <template v-else>领任务，去找找！</template>
         </button>
       </div>
     </div>

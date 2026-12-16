@@ -21,7 +21,7 @@ _BUCKETS = {
     ("POST", "/api/safety/check"): ("safety", 90),
     ("GET", "/api/safety/rules"): ("rules", 90),
 }
-for endpoint in ("topic/classify", "journal/related", "treasure-map/discover",
+for endpoint in ("topic/classify", "topic/explain", "journal/related", "treasure-map/discover",
                  "hotspots", "perspective", "quiz", "asr", "speech"):
     _BUCKETS["POST", "/api/explore/" + endpoint] = (endpoint, 180 if endpoint == "speech" else 60)
 

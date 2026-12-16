@@ -4,8 +4,8 @@
 
 ![指间万象 · PointAtlas 封面](docs/competition/assets/project_cover_16x9.png)
 
-> 面向 **7–11 岁有好奇心的探索者**（平视、自然、不低幼、不堆砌晦涩参数）：
-> 拍下眼前的一件实物，或上传一张好奇的照片，只需要伸手点一点看不懂的地方——哪怕叫不出名字——身旁的 **3D 刘看山** 就会跑过去看清那一处，点亮暖金浮起轮廓，先从**知乎社区**找到写过它的真实答主与原文，用孩子听得懂的口吻讲一段真实经历或有趣原理，并把多视角圆桌、冷知识猜猜看、印章星球与「去知乎发问」反哺闭环融为一体。
+> 面向有 **6–12 岁孩子的亲子家庭**，重点打磨 7–11 岁孩子的交互体验。
+> 点一下照片里好奇的细节，刘看山会走到你指的位置。找到匹配的知乎原文时，可以听讲解、看答主和原文片段。识图不可用时可以手动填名。检索未完成、没有合适的原文、第三方 AI 补充会分别标明。
 
 [项目简介](docs/项目简介.md) · [前端功能与交互接口清单](docs/前端功能与交互接口清单.md) · [产品说明计划书（PDF）](docs/competition/指间万象-产品说明计划书.pdf) · [产品介绍（Markdown）](docs/competition/产品介绍.md) · [本届官方指南](https://hackathon-s3.event.zhihu.com/)
 
@@ -15,7 +15,9 @@
 
 ### 1. 界面与交互体验
 - **双入口融合架构（Vue 3 新主页 `/home/` + 独立探索页 `/`）**：
-  - `/home/`（[pointatlas-home/](pointatlas-home/) → [frontend/home/](frontend/home/)）：蓝色暖绒感 + 液态玻璃材质统一视觉，同文档内嵌探索舞台、顶部「我的收藏」（印章库 + 主题星球）、看山头顶动态消息栈与「今天有什么」今日灵感卡片窗。
+  - `/home/` 进入全屏取景。儿童每次开相机前先看安全提醒并确认，拒绝权限或没有相机时展示示例图。可直接打开 `/home/?view=sample` 或从家长设置进入演示首页。
+  - 识图或检索不可用时，选「体验完整示例」。也能从家长设置或 `/home/?view=offline` 打开。在原探索页点屋脊兽，追问“它有什么用？”，再点「看依据」、猜猜看和示例手记。示例需要本地探索服务和有效会话。服务端核对示例图后，按点位和问题匹配项目留存的两份知乎资料，无需在线识图或实时检索。资料未附原帖地址，保留作者、标题和摘录。示例不计入个人手记和进度。
+  - 打开 `/home/?page=journal` 可看手记、邮票与发现星图。空手记支持只读示例。星图点主题展开答主和发现。打开 `/home/?page=map` 可看寻宝路线，灵感卡只提供线索。
   - `/`（[frontend/explore.html](frontend/explore.html)）：保留轻量独立探索页与知乎 OAuth 根路径回调（`/?authorization_code=...`），与 `/home/` 共享同一套 `localStorage` 与后端会话接口。
 - **暖金流光主体浮起**。安装[可选抠图资源](#浏览器抠图资源可选)后，首次点选照片或扫描时，浏览器按需加载模型，在本地分割主体并显示暖金光晕。缺少资源或超时时仍可点选探索。
 - **3D / 线稿双态刘看山**：支持待命呼吸、跑向落点、跳回头像框讲述、设置面板坐姿等完整状态机；浏览器缺少 WebGL 时自动无感降级为手绘线稿。
@@ -23,7 +25,7 @@
 - **实景拍摄 vs 照片上传差异化引导**：实时摄像头冻结帧模式鼓励近距离安全观察；相册上传照片模式严格拦截「闻一闻 / 摸一摸 / 拿起来」等脱离实物的现实动作提示，仅引导观察画面细节与联想原理。
 
 ### 2. 知乎深度联动与社区反哺
-- **检索证据链与原文角标**：SSE 实时呈现「看图 → 认出 → 检索 ①/② → 找到原文 → 读原文」每一步真实进度（缓存命中如实标明「命中记忆」），讲稿正文每句挂可点击角标，一键展开并高亮知乎原文依据。
+- **检索进度与原文角标**　检索时可以查看过程。角标帮助定位对应的知乎出处，部分关联由文本相似度计算，阅读时请对照原文片段。
 - **知乎多答主视角圆桌**：一次检索最多呈现 **3 位真实知乎答主**的不同视角（亲历故事 / 行家拆解 / 冷知识），后台预热讲稿、一键秒切。
 - **知乎同款提问 & 冷知识猜猜看**：自动提取真实知乎高相关问题标题，并基于当前知乎原文实时生成 3 选 1 互动小挑战。
 - **家长确认制「去知乎发问」反哺闭环**：无论知乎已命中还是暂未收录，均可一键生成好奇提问草稿并下载带框选的配图，由家长确认后前往知乎发布，绝不自动公开发帖，守护孩子隐私。
@@ -144,6 +146,8 @@ POINTATLAS_VISION_PROVIDER=local .venv/bin/python tools/check_deploy.py --deep -
 
 `--deep` 在本机识图模式下需要可用的模型和独立进程所需的内存，结束时关闭此次启动的进程。云端识图仅检查配置，不发送图片。CLI 版本检测不能验证登录和检索额度。服务运行后可访问 `GET /api/explore/health` 查看当前识图和检索通道状态。
 
+进入首页时会自动检查识图和知乎搜索状态。儿童模式遇到功能故障时弹出「请家长来帮忙」，家长仍须长按 3 秒并解题才能切换模式。家长模式会说明原因，并提供「查看示例图」和「重新检查」。自检只读取本地状态，不上传照片或发起知乎搜索，无法验证远端连通性、授权有效期和剩余额度。CLI 状态最多缓存 30 秒。
+
 独立入口与 `uvicorn backend.explore_web:app --env-file .env --workers 1` 共用本机模型生命周期。会话保存在单个进程里，重启会清空当前会话。已就绪的本机模型意外退出后，服务会在约 15 秒内尝试恢复，之后至少间隔 5 分钟再尝试。首次启动失败时请查看自检结果和模型日志。
 
 #### 同一 WiFi 下的多人体验
@@ -184,7 +188,7 @@ PYTHONPATH=.:tests .venv/bin/python -m unittest \
   tests.test_explore_session tests.test_explore_timing tests.test_vision_optimization \
   tests.test_zhihu_oauth tests.test_planets_and_fallback tests.test_fallback_algorithm \
   tests.test_check_deploy tests.test_explore_reliability tests.test_treasure_map \
-  tests.test_shared_wifi tests.test_point_queue
+  tests.test_shared_wifi tests.test_point_queue tests.test_source_context_mismatch tests.test_topic_explain tests.test_zhihu_cli_auth tests.test_explore_example tests.test_explore_health
 
 # 运行前端交互单测
 node --test tests/frontend/*.test.cjs

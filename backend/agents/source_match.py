@@ -86,7 +86,22 @@ CEILING_DOMAINS = (
     ("吊顶", "屋顶", "墙面", "房间", "室内", "装修", "建筑", "石膏板", "灯光", "吸顶灯", "楼板"),
     ("美食", "生腌", "小吃", "食材", "餐厅", "穿搭", "颜值", "演技", "战力", "甜品", "火锅"),
 )
+_AIRCRAFT = ("飞机", "客机", "直升机", "飞行器", "航空", "机翼", "机舱", "起落架")
+BODY_DOMAINS = (
+    _AIRCRAFT,
+    ("手机", "智能机", "折叠屏", "全面屏", "手机壳", "蜂窝网络"),
+    ("相机", "单反", "微单", "快门", "取景器", "摄影"),
+)
+CHAIR_BACK_DOMAINS = (
+    ("工学椅", "办公椅", "电竞椅", "动态支撑", "追背", "同步后仰", "腰托"),
+    ("汽车", "车载", "驾驶座"),
+)
+# Even a known type of chair does not identify the particular model in a review.
+_CHAIR_PRODUCT = re.compile(
+    r"单品讲解|新品发布|旗舰|(?:这|那|该|本|此)(?:一?款|一?型号)|[a-z]{1,8}[- ]?\d{2,5}", re.I
+)
 SOURCE_DOMAINS = {"头盔": HELMET_DOMAINS, "旗帜": FLAG_DOMAINS, "国旗": FLAG_DOMAINS,
+                  "机身": BODY_DOMAINS, "椅背": CHAIR_BACK_DOMAINS,
                   "把手": HANDLE_DOMAINS, "杯柄": HANDLE_DOMAINS,
                   "按键": CONTROL_DOMAINS, "按钮": CONTROL_DOMAINS, "旋钮": CONTROL_DOMAINS,
                   "齿轮": (_CLOCK, _TYPEWRITER, _TRANSPORT, ("游戏装备", "游戏道具")),
@@ -99,7 +114,7 @@ DOMAIN_CUES = {
     "机械": ("机械", "传动", "轴承", "发条", "机芯", *_TYPEWRITER),
     "钟表": _CLOCK, "交通": _TRANSPORT, "建筑": _ARCHITECTURE, "古建筑": _ARCHITECTURE,
     "音频": _AUDIO, "消防": _FIRE, "电子": _ELECTRONICS, "水果": APPLE_DOMAINS[1],
-    "航空航天": ("航空", "航天", "宇航", "太空", "飞行"),
+    "航空航天": (*_AIRCRAFT, "航天", "宇航", "太空", "飞行"),
     "摄影": ("摄影", "相机", "快门", "镜头"), "光学": ("光学", "透镜", "折射", "焦距"),
 }
 # Personal actions and observations can be described without the literal words
@@ -144,13 +159,17 @@ def _scope_supported(anchors, detail, title, sentence, *, context=None):
         domains = SOURCE_DOMAINS.get(term)
         if not domains:
             continue
+        if term == "椅背" and _CHAIR_PRODUCT.search(passage):
+            return False
         subtype_named = domain and any(word in sentence or word in title for word in DOMAIN_CUES.get(domain, (domain,)))
         if term in anchors and not context and len(anchors) == 1 and not subtype_named:
             # No grounded subtype: the evidence must actually make a statement
             # about the named class. A bare mention in a story, item caption
             # or subtype definition does not establish a property of the class.
             names = "|".join(re.escape(name) for name in RELATED.get(term, (term,)) if len(name) >= 2)
-            if not re.match(rf"^(?:(?:一般来说|通常来说)[，,])?(?:(?:常见|普通|多数|许多|不同|有些)的?)?(?:{names})(?:的(?:主要|基本)?(?:作用|用途|功能|特点)|是|会|用来|用于|可以|通常|能够|主要|有助于|由|具有|通过|用作)", sentence):
+            general_part = term in {"机身", "椅背"} and re.match(
+                rf"^{term}(?:能(?:支撑|保护)|支撑|的(?:弧度|曲线|形状))", sentence)
+            if not general_part and not re.match(rf"^(?:(?:一般来说|通常来说)[，,])?(?:(?:常见|普通|多数|许多|不同|有些)的?)?(?:{names})(?:的(?:主要|基本)?(?:作用|用途|功能|特点)|是|会|用来|用于|可以|通常|能够|主要|有助于|由|具有|通过|用作)", sentence):
                 return False
             # An object identified only as a helmet might be a spacesuit helmet.
             # A protective function applies across types; a specific construction
@@ -269,6 +288,7 @@ _SUBPART_SUFFIXES = (
     "拉环", "挂钩", "铰链", "表带", "表壳", "镜腿", "镜框", "衣领",
     "袖口", "滚筒", "色带", "字模", "内衬", "外框", "护盖", "盖板", "喇叭",
     "阀盖", "喷嘴", "岳山", "线轮", "线轴", "墨线", "琴弦", "琴徽", "琴码", "龙龈",
+    "机身", "椅背",
 )
 
 

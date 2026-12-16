@@ -1,5 +1,5 @@
 // 新手引导的进度：只存本机浏览器，不上传。
-// 两套教程（儿童 / 家长）各存一份 { done, step }；中途退出记下 step，下次从那一步接着看。
+// 两套教程（儿童 / 家长）各存一份 { done, step }。重新打开时只重置本套教程。
 import { KEYS } from '../config.js'
 import { readJSON, writeJSON } from './storage.js'
 
@@ -39,15 +39,15 @@ export function markDone(variant) {
   writeJSON(KEYS.tutorial, map)
 }
 
-// 设置里的「重看教程」：清掉进度，再广播一声让教程层重新开播
+// 顶栏与设置共用同一套重播逻辑，旧版本记下的末页步骤也会被清除。
 export function resetTutorial(variant) {
   const map = raw()
   map[variant] = { ...EMPTY }
   writeJSON(KEYS.tutorial, map)
 }
 
-export function requestTutorial(variant, { resume = false } = {}) {
+export function requestTutorial(variant) {
   if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return
-  if (!resume) resetTutorial(variant)
+  resetTutorial(variant)
   window.dispatchEvent(new CustomEvent('pointatlas:tutorial-start', { detail: { variant } }))
 }
