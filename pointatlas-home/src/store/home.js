@@ -623,8 +623,9 @@ function recordTreasureToMemory(item) {
   rebuild()
 
   if (state.online) {
+    const pending = state.memory
     api.syncMemory({ treasure_event: item }).then(res => {
-      if (res?.memory) {
+      if (res?.memory && state.memory === pending) {
         const authoritative = cleanMemory(res.memory)
         state.memory = authoritative
         writeMemory(authoritative)
@@ -1013,10 +1014,10 @@ export async function boot() {
 
   // 后端联调：先注水本机记忆，再读热榜。失败时保持本机数据可用，不白屏。
   try {
-    const stored = readMemory()
+    const stored = state.memory
     if (stored) {
-      const synced = await api.syncMemory(stored)
-      if (synced?.memory) {
+      const synced = await api.getSession()
+      if (synced.memory && state.memory === stored) {
         state.memory = cleanMemory(synced.memory)
         writeMemory(state.memory)
       }
@@ -1261,7 +1262,7 @@ export function clearAll() {
   state.treasureDiscoverBusy = false
   state.treasureProgress = {}
   state.treasureCustom = []
-  cancelQuest()
+  cancelQuest({ silentSync: true })
   dismissCelebration()
   if (state.overlay === 'treasure') closeOverlay()
   state.activeTreasure = null

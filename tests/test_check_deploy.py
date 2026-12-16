@@ -51,7 +51,7 @@ class LauncherTests(unittest.TestCase):
         with patch.object(run_explore, "__file__", str(root / "run_explore.py")), patch("uvicorn.run") as run:
             run_explore.main([])
         self.assertEqual(run.call_args.kwargs, {"host": "::1", "port": 8282, "proxy_headers": True,
-                                                "workers": 1, "limit_concurrency": 64, "access_log": False})
+                                                "workers": 1, "limit_concurrency": 384, "access_log": False})
 
 
 class DeployTests(unittest.TestCase):

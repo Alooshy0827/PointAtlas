@@ -91,3 +91,68 @@ test("页面恢复后才抵达的旧会话会被释放，不会覆盖当前会�
   assert.equal(sessions, 2);
   assert.deepEqual(JSON.parse(await bodies[0].text()), { token: "old" });
 });
+
+test("同页两个入口并发读取和首次渲染结束后的读取共用一次灵感请求", async t => {
+  let count = 0;
+  const {api} = await tab(t, async url => {
+    assert.equal(url, "/api/explore/inspirations");
+    count++;
+    return Response.json({items: [{title: "屋顶的小兽"}]});
+  });
+  const [home, embedded] = await Promise.all([api.getInspirations(), api.getInspirations()]);
+  assert.deepEqual(home, embedded);
+  assert.deepEqual(await api.getInspirations(), home);
+  assert.equal(count, 1);
+});
+
+test("回访上传和主页并发进入时共用一份恢复请求，旧令牌的 401 不影响新会话", async t => {
+  let sessions = 0;
+  let resume;
+  const restoring = new Promise(resolve => { resume = resolve; });
+  const syncs = [];
+  const {api} = await tab(t, async (url, options) => {
+    if (url.endsWith("/session")) return Response.json({token: "session-" + ++sessions});
+    assert.equal(url, "/api/explore/memory");
+    syncs.push(options.headers.Authorization);
+    await restoring;
+    return Response.json({welcome: "欢迎回来"});
+  });
+  window.localStorage = { getItem: () => JSON.stringify({persona: {}, long_term: [], treasure_history: []}) };
+  const boot = api.getSession();
+  let ready = false;
+  const upload = api.sessionToken().then(token => { ready = true; return token; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(ready, false);
+  assert.deepEqual(syncs, ["Bearer session-1"]);
+  resume();
+  assert.equal((await boot).welcome, "欢迎回来");
+  assert.equal(await upload, "session-1");
+  api.invalidateSession("session-1");
+  assert.equal(await api.sessionToken(), "session-2");
+  api.invalidateSession("session-1");
+  assert.equal(await api.sessionToken(), "session-2");
+  assert.deepEqual(syncs, ["Bearer session-1", "Bearer session-2"]);
+});
+
+test("同步记忆中离开页面只释放一次，恢复后旧响应不覆盖新会话", async t => {
+  const beacons = [];
+  let sessions = 0;
+  let finish;
+  const waiting = new Promise(resolve => { finish = resolve; });
+  const {api, fire} = await tab(t, async (url, options) => {
+    if (url.endsWith("/session")) return Response.json({token: "token-" + ++sessions});
+    if (options.headers.Authorization === "Bearer token-1") await waiting;
+    return Response.json({memory: {}});
+  }, (url, body) => { beacons.push(body); return true; });
+  window.localStorage = { getItem: () => "{}" };
+  const closing = api.getSession();
+  await new Promise(resolve => setImmediate(resolve));
+  fire("pagehide");
+  fire("pageshow");
+  assert.equal(await api.sessionToken(), "token-2");
+  finish();
+  await assert.rejects(closing, {status: 0});
+  assert.equal(await api.sessionToken(), "token-2");
+  assert.equal(beacons.length, 1);
+  assert.deepEqual(JSON.parse(await beacons[0].text()), {token: "token-1"});
+});

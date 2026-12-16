@@ -56,6 +56,9 @@ class RequestLimits:
     """Bound even chunked uploads before the multipart parser can spool files."""
     def __init__(self, app):
         self.app = app
+        # Keep the memory cost of large request bodies independent of the
+        # socket budget reserved for simultaneous browser page loads.
+        self.uploads = asyncio.Semaphore(24)
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or scope["method"] != "POST":
@@ -78,6 +81,26 @@ class RequestLimits:
         too_large = JSONResponse({"detail": "请求太大，请缩小图片或文字。"}, 413)
         if declared > limit:
             return await too_large(scope, receive, send)
+        if scope["path"] in ("/api/explore/image", "/api/explore/asr"):
+            try:
+                scope["app"].state.sessions.lookup(
+                    headers.get(b"authorization", b"").decode("latin-1"), touch=False)
+            except HTTPException as exc:
+                return await JSONResponse({"detail": exc.detail}, exc.status_code)(scope, receive, send)
+            try:
+                async with asyncio.timeout(4):
+                    await self.uploads.acquire()
+            except TimeoutError:
+                busy = JSONResponse({"detail": "上传人数较多，请稍后再试。"}, 429,
+                                    headers={"Retry-After": "2"})
+                return await busy(scope, receive, send)
+            try:
+                return await self.buffered(scope, receive, send, limit, too_large)
+            finally:
+                self.uploads.release()
+        return await self.buffered(scope, receive, send, limit, too_large)
+
+    async def buffered(self, scope, receive, send, limit, too_large):
         # Keep single ASGI chunks as-is. With fragmented uploads release the
         # aggregate buffer as soon as the downstream parser receives its bytes.
         buffer = BytesIO()
@@ -202,7 +225,7 @@ def create_app(*, model_lifespan=nullcontext):
     @app.middleware("http")
     async def private_responses(request, call_next):
         begin = time.monotonic()
-        wait = budget.retry_after(request)
+        wait = budget.retry_after(request, app.state.sessions)
         if wait:
             response = JSONResponse({"detail": "请求有点多，请稍后再试。"}, 429,
                                     headers={"Retry-After": str(wait)})

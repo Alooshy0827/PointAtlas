@@ -332,6 +332,7 @@
   function start() {
     const el = id => document.getElementById(id);
     const clock = makeClock();
+    const homeClient = document.currentScript?.pointAtlasClient;
     const call = el("call");
     // 脚本启动前图片可能已加载失败。只回退一次，避免备用图也失败时循环。
     for (const image of document.querySelectorAll?.("img[data-fallback-src]") || []) {
@@ -423,6 +424,7 @@
 
     let tokenPromise;
     let activeSessionToken = "";
+    let frameToken = "";
     let releasedFrame = false;
     let imageController;
     let pointController;
@@ -3742,7 +3744,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       const epoch = memoryEpoch;
       try {
         const token = await sessionToken();
-        if (signal?.aborted) return null;
+        if (signal?.aborted || epoch !== memoryEpoch) return null;
         const res = await fetch("/api/explore/memory", {
           method: "GET", signal,
           headers: {Authorization: "Bearer " + token},
@@ -4910,6 +4912,16 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     }
 
     function sessionToken() {
+      if (homeClient) {
+        tokenPromise = homeClient.getSession().then(({token, welcome}) => {
+          if (activeSessionToken !== token) {
+            activeSessionToken = token;
+            memoryWelcome = welcome || "";
+          }
+          return token;
+        });
+        return tokenPromise;
+      }
       if (!tokenPromise) {
         const creating = post("/session", {}, 12000).then(data => {
           if (!data.token) throw new Error("未能开启探索，请再试一次。");
@@ -4940,12 +4952,20 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       return tokenPromise;
     }
 
+    function invalidateSession(token) {
+      if (!token || token !== activeSessionToken) return;
+      homeClient?.invalidateSession(token);
+      activeSessionToken = "";
+      tokenPromise = null;
+    }
+
     function releaseSession() {
       releasedFrame = !!currentFile && !inspiration;
+      frameToken = "";
       const token = activeSessionToken;
       activeSessionToken = "";
       tokenPromise = null;
-      if (token) sendRelease(token);
+      if (token && !homeClient) sendRelease(token);
     }
 
     function sendRelease(token) {
@@ -5111,6 +5131,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       setHint("正在准备图片…");
       showNote("准备中", "一起看看这张图。", "等图片准备好，就可以指给我看。");
       actions();
+      let token;
       try {
         if (previewUrl && typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(previewUrl);
         previewUrl = "";
@@ -5120,7 +5141,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         previewUrl = URL.createObjectURL(file);
         subject.setAttribute("src", previewUrl);
         if (subjectBackdrop) subjectBackdrop.setAttribute("src", previewUrl);
-        const token = await sessionToken();
+        token = await sessionToken();
         if (!clock.current(stamp)) return;
         if (typeof FormData !== "function") throw new Error("这个浏览器无法上传探索图片。");
         const form = new FormData();
@@ -5131,10 +5152,10 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
           data = await withDeadline(post("/image", {body: form, token, signal}), 25000, uploadController);
         } catch (error) {
           if (error.status !== 401 || !clock.current(stamp)) throw error;
-          tokenPromise = null;
-          const fresh = await sessionToken();
+          invalidateSession(token);
+          token = await sessionToken();
           if (!clock.current(stamp)) return;
-          data = await withDeadline(post("/image", {body: form, token: fresh, signal}), 25000, uploadController);
+          data = await withDeadline(post("/image", {body: form, token, signal}), 25000, uploadController);
         }
         if (!clock.current(stamp)) return;
         if (data.version !== stamp.version) throw new Error("这张图还没准备好，请重试。");
@@ -5152,6 +5173,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
           await withDeadline(refreshMemoryAfterSwitch(sync?.signal), 3000, sync).catch(() => {});
           if (!clock.current(stamp)) return;
         }
+        frameToken = token;
         ready = true;
         layoutFrame();
         mark(keyboardPoint || point);
@@ -5162,7 +5184,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         showNote("准备好了", "你发现了什么？", memoryWelcome || "拍得歪一点也没关系！点一下画面里让你好奇的地方。");
       } catch (error) {
         if (!clock.current(stamp)) return;
-        if (error.status === 401) tokenPromise = null;
+        if (error.status === 401) invalidateSession(token);
         retryAction = () => loadImage(currentFile, restoring, fromCamera);
         setMood("error");
         setWhisper("哎呀，没加载成功…", 2600);
@@ -5413,6 +5435,15 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         || data.photo_quality === "dark" || data.photo_quality === "blurry";
       el("resume-live").setAttribute("data-emphasis", String(!!suggestRetake));
       renderResponseOptions(data, detail);
+      // 先接收本轮记忆，再由 recordAtlasEntry 发出新发现，避免覆盖刚点亮的足迹。
+      if (memEpoch === undefined || memEpoch === memoryEpoch) {
+        if (data.memory) {
+          renderMemory(data.memory);
+          writeStoredMemory(data.memory);
+        } else if (data.status === "ok" && hasLocalStorage()) {
+          refreshMemoryAfterSwitch();
+        }
+      }
       if (data.status === "ok") {
         lastExploreMode = data.mode || "science";
         const isCompanion = data.mode === "companion";
@@ -5445,13 +5476,6 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
           : missingName ? "换个角度重拍，或放大再指吧～" : "换个角度拍拍全身，或换一处点点看～", 3000);
       }
       setHint(inspiration ? "可以接着问，也可以换个问题" : idleHint("也可以指指别的细节"));
-      // 清空记忆之后才回来的答案不许再把记忆写活（代次对不上就整段跳过）
-      if (data.memory && (memEpoch === undefined || memEpoch === memoryEpoch)) {
-        renderMemory(data.memory);
-        writeStoredMemory(data.memory);
-      } else if (data.status === "ok" && hasLocalStorage()) {
-        refreshMemoryAfterSwitch();
-      }
       if (pendingVoiceAsk) {
         const queued = pendingVoiceAsk;
         pendingVoiceAsk = null;
@@ -5571,9 +5595,14 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         el("reply-label").textContent = "还在查，可以点停止";
         setHint("还在查找，可以停止或换一处");
       }, 8000);
+      let token;
       try {
-        const token = await sessionToken();
+        token = await sessionToken();
         if (!clock.current(stamp)) return;
+        // 主页可能已在后台续期。新会话还没有这张照片，要先重新上传再点选。
+        if (mayRestore && !inspiration && currentFile && frameToken !== token) {
+          return restorePoint(stamp.version, position, nameToRestore, message, rename);
+        }
         const data = await withDeadline(requestPoint({body, token, signal}, stamp), 25000, controller);
         if (!clock.current(stamp)) return;
         if (data.version !== stamp.version || data.selection !== stamp.selection) throw new Error("这次没能对上你指的位置，请重试。");
@@ -5588,7 +5617,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         // If the HTTP response was lost, the server may already have completed it.
         retryAction = () => explore(position, message, {rename, emotion, retryStamp: error instanceof TypeError ? stamp : null});
         if (error.status === 401) {
-          tokenPromise = null;
+          invalidateSession(token);
           if (inspiration && mayRestore) {
             await explore(position, message, {emotion, mayRestore: false});
             return;
@@ -7642,9 +7671,9 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       const next = el("hot-sparks-next");
       const dots = el("hot-sparks-dots");
       try {
-        const res = await fetch("/api/explore/inspirations", {cache: "no-store"});
-        if (!res.ok) return;
-        const data = await res.json();
+        const data = homeClient
+          ? await homeClient.getInspirations()
+          : await readJson(await fetch("/api/explore/inspirations", {cache: "no-store"}));
         const items = Array.isArray(data.items) ? data.items : [];
         if (!items.length) return;
         list.replaceChildren();
@@ -7916,12 +7945,17 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
           memoryEpoch += 1;
           memoryWelcome = "";
           renderMemory({ long_term: [], persona: {}, treasure_history: [], active_quest: null });
-          syncMemoryToServer({ reset: true });
+          if (!homeClient) syncMemoryToServer({ reset: true });
           return;
         }
         const latest = detail.memory || readStoredMemory();
         if (latest) {
           renderMemory(latest);
+          // 共享会话下由主页提交增量。丢弃此前的读取，防止旧快照覆盖刚点亮的足迹。
+          if (homeClient) {
+            memoryEpoch += 1;
+            return;
+          }
           const payload = buildMemorySyncPayload(latest);
           if (payload) {
             sessionToken().then(token => post("/memory", { body: payload, token })).then(res => {
@@ -7932,6 +7966,11 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       });
       window.addEventListener("pointatlas:quest-changed", ev => {
         const quest = ev?.detail?.quest || null;
+        if (homeClient) {
+          memoryEpoch += 1;
+          renderMemory({ ...memoryState, active_quest: quest });
+          return;
+        }
         const body = quest ? { active_quest: quest } : { clear_active_quest: true };
         sessionToken().then(token => post("/memory", { body, token })).then(res => {
           if (res?.memory) {

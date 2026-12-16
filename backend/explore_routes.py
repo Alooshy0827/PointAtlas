@@ -1,5 +1,6 @@
 """Private, short-lived exploration sessions for the web and camera clients."""
 import asyncio
+from collections import deque
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from hashlib import sha256
@@ -307,6 +308,90 @@ class PointRun:
                     await asyncio.gather(self.task, return_exceptions=True)
 
 
+def _points_busy():
+    return HTTPException(429, "大家都在探索，请稍后再试。", headers={"Retry-After": "2"})
+
+
+class PointQueue:
+    """One FIFO per server. Each distinct selection holds a slot until its worker finishes."""
+
+    def __init__(self, limit=24, backlog=24, timeout=4):
+        self.limit, self.backlog, self.timeout = limit, backlog, timeout
+        self.running = 0
+        self.waiting = deque()
+
+    def wake_next(self):
+        if self.waiting and self.running < self.limit:
+            turn = self.waiting[0].turn
+            if not turn.done():
+                turn.set_result(None)
+
+    def finished(self, task):
+        self.running -= 1
+        self.wake_next()
+
+    def start(self, point, session):
+        run = start_point(point, session)
+        self.running += 1
+        run.task.add_done_callback(self.finished)
+        return run
+
+
+class WaitingPoint:
+    """A queued selection can have multiple readers but only one place in line."""
+
+    def __init__(self, point, session):
+        self.point = point
+        self.session = session
+        self.readers = 0
+        loop = asyncio.get_running_loop()
+        self.turn = loop.create_future()
+        self.deadline = loop.time() + session.point_queue.timeout
+        session.waiting_point = self
+        session.point_queue.waiting.append(self)
+
+    def remove(self, *, wake=True):
+        self.turn.cancel()
+        self.session.waiting_point = None
+        self.session.point_queue.waiting.remove(self)
+        if wake:
+            self.session.point_queue.wake_next()
+
+    async def wait(self, request):
+        # The request body was already parsed. Watch for disconnects even
+        # before SSE response headers, while a 429 can still be returned.
+        self.readers += 1
+        disconnected = asyncio.create_task(request.receive())
+        try:
+            remaining = self.deadline - asyncio.get_running_loop().time()
+            done, _ = await asyncio.wait((self.turn, disconnected), timeout=remaining,
+                                         return_when=asyncio.FIRST_COMPLETED)
+            if disconnected in done or self.turn.cancelled():
+                raise stale()
+            if self.turn not in done:
+                raise _points_busy()
+            session = self.session
+            if session.waiting_point is not self:
+                # Another reader claimed this slot first, or the user moved on.
+                if session.run is not None and session.operation == self.point:
+                    return session.run
+                raise stale()
+            # No await until the slot is accounted for. The previous selection
+            # can now be interrupted without cancelling the granted ticket.
+            self.remove(wake=False)
+            try:
+                return session.point_queue.start(self.point, session)
+            finally:
+                session.point_queue.wake_next()
+        finally:
+            disconnected.cancel()
+            self.readers -= 1
+            if not self.readers and self.session.waiting_point is self:
+                self.remove()
+            with CancelScope(shield=True):
+                await asyncio.gather(disconnected, return_exceptions=True)
+
+
 @dataclass
 class Session:
     touched: float = field(default_factory=time.monotonic)
@@ -336,6 +421,9 @@ class Session:
     scene_task: asyncio.Task | None = field(default=None, repr=False)
     speech_tasks: dict[tuple[int, int, int | None], asyncio.Task] = field(default_factory=dict, repr=False)
     asr_task: asyncio.Task | None = field(default=None, repr=False)
+    request_windows: dict[str, deque] = field(default_factory=dict, repr=False, compare=False)
+    point_queue: PointQueue = field(default_factory=PointQueue, repr=False, compare=False)
+    waiting_point: WaitingPoint | None = field(default=None, repr=False, compare=False)
 
     def track(self, task):
         self.workers.add(task)
@@ -355,6 +443,8 @@ class Session:
         self.perspective_cache.clear()
 
     def interrupt(self):
+        if self.waiting_point is not None:
+            self.waiting_point.remove()
         self.cancel_speech()
         self.cancel_perspective_warm()
         if self.asr_task is not None and not self.asr_task.done() and not self.asr_task.cancelling():
@@ -421,11 +511,12 @@ class Session:
 
 
 class Sessions:
-    def __init__(self, clock=time.monotonic, ttl=20 * 60, limit=48):
+    def __init__(self, clock=time.monotonic, ttl=20 * 60, limit=96):
         self.clock = clock
         self.ttl = ttl
         self.limit = limit
         self.entries: dict[str, Session] = {}
+        self.point_queue = PointQueue()
         # Workers can outlive the selection or session while native cleanup runs.
         self.workers: set[asyncio.Task] = set()
         self.local_slot = asyncio.Semaphore(1)
@@ -439,9 +530,10 @@ class Sessions:
     def create(self):
         self.expire()
         if len(self.entries) >= self.limit:
-            raise HTTPException(429, "体验人数较多，请稍后再试。")
+            raise HTTPException(429, "体验人数较多，请稍后再试。", headers={"Retry-After": "5"})
         token = secrets.token_urlsafe(32)
-        self.entries[token] = Session(touched=self.clock(), workers=self.workers, local_slot=self.local_slot)
+        self.entries[token] = Session(touched=self.clock(), workers=self.workers, local_slot=self.local_slot,
+                                      point_queue=self.point_queue)
         return token
 
     def release(self, token: str):
@@ -449,13 +541,14 @@ class Sessions:
         if session is not None:
             session.close()
 
-    def lookup(self, auth: str):
+    def lookup(self, auth: str, *, touch=True):
         self.expire()
         scheme, _, token = auth.partition(" ")
         session = self.entries.get(token) if scheme.lower() == "bearer" else None
         if session is None:
             raise HTTPException(401, "请重新开始探索。")
-        session.touched = self.clock()
+        if touch:
+            session.touched = self.clock()
         return session
 
     def close(self):
@@ -843,7 +936,7 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
     return result
 
 
-def start_point(point: Point, session: Session) -> PointRun:
+def _validate_point(point: Point, session: Session) -> Inspiration | None:
     if point.rename and (point.interaction != "direct" or not point.question.strip()):
         raise HTTPException(422, "请输入要改成的物品或部位名称。")
     if point.inspiration:
@@ -854,24 +947,30 @@ def start_point(point: Point, session: Session) -> PointRun:
             label = inspiration_label(point.inspiration)
             if not label:
                 raise HTTPException(422, "这张灵感卡已更新，请刷新后再试。")
-            session.switch_subject(point.version, Inspiration(point.inspiration, label))
+            return Inspiration(point.inspiration, label)
         if session.inspiration is None or session.inspiration.title != point.inspiration:
             raise stale()
     elif session.frame is None:
         raise stale()
     if point.version != session.version or point.selection < session.selection:
         raise stale()
-    if point.selection == session.selection:
-        if point != session.operation:
-            raise stale()
-        if session.run is not None:
-            return session.run
-        # All stream readers disconnected. An identical retry can restart the work.
+    if point.selection == session.selection and point != session.operation:
+        raise stale()
+    if (point.interaction == "direct" and point.question.strip() and not point.rename
+            and session.inspiration is None and session.point != (point.x, point.y)):
+        raise stale()
+    return None
+
+
+def start_point(point: Point, session: Session) -> PointRun:
+    if session.run is not None and point == session.operation:
+        return session.run
+    card = _validate_point(point, session)
+    if card is not None:
+        session.switch_subject(point.version, card)
     same_detail = bool(point.question.strip()) and (
         session.inspiration is not None or session.point == (point.x, point.y)
     )
-    if point.interaction == "direct" and point.question.strip() and not point.rename and not same_detail:
-        raise stale()
     previous = session.detail if same_detail else None
     answer = session.explanation if same_detail else None
     session.interrupt()
@@ -884,9 +983,32 @@ def start_point(point: Point, session: Session) -> PointRun:
     return session.run
 
 
+async def admit_point(point: Point, session: Session, request: Request) -> PointRun:
+    if session.run is not None and point == session.operation:
+        return session.run
+    queue = session.point_queue
+    if queue.running < queue.limit and not queue.waiting:
+        return queue.start(point, session)
+    # Reject bad or stale selections immediately. Revalidate after the wait
+    # before changing the subject, the active explanation or any memory.
+    _validate_point(point, session)
+    pending = session.waiting_point
+    if pending is not None:
+        if point == pending.point:
+            return await pending.wait(request)
+        if (point.version, point.selection) <= (pending.point.version, pending.point.selection):
+            raise stale()
+        pending.remove()
+    if len(queue.waiting) >= queue.backlog:
+        raise _points_busy()
+    pending = WaitingPoint(point, session)
+    queue.wake_next()
+    return await pending.wait(request)
+
+
 @router.post("/point")
-async def submit_point(point: Point, response: Response, session: Session = Depends(current_session)):
-    run = start_point(point, session)
+async def submit_point(point: Point, request: Request, response: Response, session: Session = Depends(current_session)):
+    run = await admit_point(point, session, request)
     trace_header = {"X-PointAtlas-Trace": run.timing.trace}
     response.headers.update(trace_header)
     async with run.reader(session):
@@ -954,8 +1076,8 @@ class PointStream(StreamingResponse):
 
 
 @router.post("/point/stream")
-async def stream_point(point: Point, session: Session = Depends(current_session)):
-    return PointStream(session, start_point(point, session))
+async def stream_point(point: Point, request: Request, session: Session = Depends(current_session)):
+    return PointStream(session, await admit_point(point, session, request))
 
 
 def _strip_author_for_speech(text: str, answer: dict) -> str:
@@ -1050,8 +1172,7 @@ async def speak_answer(selection: SpeechSelection, request: Request, session: Se
     gate = request.app.state.remote_speech
 
     if selection.segment is None:
-        if gate.locked():
-            raise HTTPException(429, "定制语音正在为其他访客生成。")
+        # Legacy and segmented playback both wait on the synthesis semaphore.
         segments = [f"{text} {guide}" if guide else text]
     else:
         segments = split_speech_segments(text, guide)
@@ -1127,27 +1248,43 @@ async def transcribe_voice(request: Request, session: Session = Depends(current_
     gate = request.app.state.remote_asr
     if session.closed or stamp != (session.version, session.selection):
         raise stale()
-    if gate.locked() or session.asr_task is not None:
-        raise HTTPException(429, "语音识别正在忙，稍等一下再说吧。")
-    async with gate:
-        task = asyncio.create_task(transcribe_bailian_asr(raw, declared))
-        session.asr_task = task
-        session.track(task)
+    busy = "语音识别正在忙，稍等一下再说吧。"
+    if session.asr_task is not None:
+        raise HTTPException(429, busy, headers={"Retry-After": "1"})
 
-        async def cancel_on_disconnect():
-            while (await request.receive())["type"] != "http.disconnect":
-                pass
-            task.cancel()
-
+    async def transcribe():
+        # Register the task before queueing it so stop, a new picture or a
+        # disconnect can cancel a waiting recording as well as a running one.
         try:
-            async with create_task_group() as group:
-                group.start_soon(cancel_on_disconnect)
-                try:
-                    result, = await asyncio.gather(task, return_exceptions=True)
-                finally:
-                    group.cancel_scope.cancel()
+            async with asyncio.timeout(6):
+                await gate.acquire()
+        except TimeoutError:
+            raise HTTPException(429, busy, headers={"Retry-After": "2"}) from None
+        try:
+            if session.closed or stamp != (session.version, session.selection):
+                raise stale()
+            return await transcribe_bailian_asr(raw, declared)
         finally:
-            session.asr_task = None
+            gate.release()
+
+    task = asyncio.create_task(transcribe())
+    session.asr_task = task
+    session.track(task)
+
+    async def cancel_on_disconnect():
+        while (await request.receive())["type"] != "http.disconnect":
+            pass
+        task.cancel()
+
+    try:
+        async with create_task_group() as group:
+            group.start_soon(cancel_on_disconnect)
+            try:
+                result, = await asyncio.gather(task, return_exceptions=True)
+            finally:
+                group.cancel_scope.cancel()
+    finally:
+        session.asr_task = None
     if isinstance(result, asyncio.CancelledError) or session.closed or stamp != (session.version, session.selection):
         raise stale()
     if isinstance(result, ValueError):
@@ -1171,6 +1308,10 @@ async def get_memory(session: Session = Depends(current_session)):
 async def sync_memory(body: MemorySync, session: Session = Depends(current_session)):
     effect = None
     if body.reset:
+        # Queued work has not captured a memory generation yet. Discard it
+        # so a pre-reset click cannot repopulate the new, empty journal.
+        if session.waiting_point is not None:
+            session.waiting_point.remove()
         session.custom_sources.clear()
         session.memory_generation += 1
         session.memory.reset()
@@ -1218,6 +1359,14 @@ async def sync_memory(body: MemorySync, session: Session = Depends(current_sessi
 
 @router.post("/stop")
 async def stop(selection: Selection, session: Session = Depends(current_session)):
+    if session.waiting_point is not None:
+        waiting = session.waiting_point.point
+        if selection.version != waiting.version or selection.selection <= waiting.selection:
+            raise stale()
+        if waiting.version != session.version:
+            # This card never replaced the previous photo or topic.
+            session.waiting_point.remove()
+            return {"ok": True}
     if selection.version != session.version or selection.selection < session.selection:
         raise stale()
     if selection.selection == session.selection and session.operation is not None:

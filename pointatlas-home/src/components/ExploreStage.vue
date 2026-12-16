@@ -10,6 +10,7 @@
 // 否则装饰 SVG、看山图片和对话卡会以浏览器默认样式闪现一帧。
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { scopeCss } from '../lib/scopeCss.js'
+import { getInspirations, getSession, invalidateSession } from '../lib/api.js'
 import { EXPLORE_HTML_URL, EXPLORE_ASSET_BASE } from '../config.js'
 import { applyUserMode, applySpeechPref } from '../store/home.js'
 
@@ -35,8 +36,10 @@ function loadScript(src) {
   return new Promise((resolve, reject) => {
     const el = document.createElement('script')
     el.src = src
-    el.onload = () => resolve()
-    el.onerror = () => reject(new Error('explore script failed'))
+    // 只传给这次挂载的脚本，不在 window 或持久化存储中暴露令牌。
+    el.pointAtlasClient = { getInspirations, getSession, invalidateSession }
+    el.onload = () => { delete el.pointAtlasClient; resolve() }
+    el.onerror = () => { delete el.pointAtlasClient; reject(new Error('explore script failed')) }
     document.head.appendChild(el)
     scriptEl = el
   })

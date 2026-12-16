@@ -8,8 +8,10 @@
 // explainTopic() 会先尝试该接口，不可用时降级为本地示例文案（不虚构答主）。
 
 import { API_BASE } from '../config.js'
+import { readMemory } from './memory.js'
 
-let tokenPromise = null
+let sessionPromise = null
+let inspirations = null
 let activeToken = ''
 let hidden = false
 
@@ -58,32 +60,48 @@ async function call(path, { method = 'POST', body, token, signal } = {}) {
   return readJson(res)
 }
 
-export function sessionToken() {
+// 主页和同页探索脚本都等待这一份初始化。每个新会话只恢复一次记忆，
+// 避免旧快照晚于照片、任务或寻宝事件到达，覆盖刚发生的探索。
+export function getSession() {
   if (hidden) return Promise.reject(new ApiError(0, '页面已关闭。'))
-  if (!tokenPromise) {
+  if (!sessionPromise) {
+    const stored = readMemory()
     const pending = call('/session', { body: {} })
-      .then(data => {
-        if (!data.token) throw new ApiError(0, '未能开启探索，请再试一次。')
-        if (tokenPromise !== pending) {
-          release(data.token)
+      .then(async ({ token }) => {
+        if (!token) throw new ApiError(0, '未能开启探索，请再试一次。')
+        if (sessionPromise !== pending) {
+          release(token)
           throw new ApiError(0, '会话已更新。')
         }
-        activeToken = data.token
-        return activeToken
+        activeToken = token
+        const snapshot = stored
+          ? await call('/memory', { body: memoryBody(stored), token }).catch(() => null)
+          : null
+        if (sessionPromise !== pending) throw new ApiError(0, '会话已更新。')
+        return { token, memory: snapshot?.memory, welcome: snapshot?.welcome }
       })
       .catch(err => {
-        if (tokenPromise === pending) tokenPromise = null
+        if (sessionPromise === pending) resetSession()
         throw err
       })
-    tokenPromise = pending
+    sessionPromise = pending
   }
-  return tokenPromise
+  return sessionPromise
+}
+
+export async function sessionToken() {
+  return (await getSession()).token
+}
+
+export function invalidateSession(token) {
+  if (token !== activeToken) return
+  activeToken = ''
+  sessionPromise = null
 }
 
 export function resetSession() {
   const token = activeToken
-  activeToken = ''
-  tokenPromise = null
+  invalidateSession(token)
   release(token)
 }
 
@@ -94,10 +112,7 @@ async function authenticated(path, options) {
     return await call(path, { ...options, token })
   } catch (err) {
     if (err.status !== 401 || options.signal?.aborted || hidden) throw err
-    if (activeToken === token) {
-      activeToken = ''
-      tokenPromise = null
-    }
+    invalidateSession(token)
     return call(path, { ...options, token: await sessionToken() })
   }
 }
@@ -108,7 +123,7 @@ export async function getMemory() {
 }
 
 // 用本机存储的记忆注水服务端会话。MemorySync 为严格字段校验，只发它认识的字段。
-export async function syncMemory(stored) {
+function memoryBody(stored) {
   const body = {}
   if (Array.isArray(stored?.long_term)) body.long_term = stored.long_term
   if (Array.isArray(stored?.treasure_history)) body.treasure_history = stored.treasure_history
@@ -121,11 +136,22 @@ export async function syncMemory(stored) {
   }
   if (['auto', 'science', 'story', 'balanced'].includes(stored?.override_style)) body.override_style = stored.override_style
   if (['auto', 'active', 'gentle', 'quiet'].includes(stored?.override_pace)) body.override_pace = stored.override_pace
-  return authenticated('/memory', { body })
+  return body
 }
 
-export async function getInspirations() {
-  return call('/inspirations', { method: 'GET' })
+export async function syncMemory(stored) {
+  return authenticated('/memory', { body: memoryBody(stored) })
+}
+
+// 两个首屏入口挂载时间不同。复用本页的热榜结果，不把凭证或数据写入全局。
+export function getInspirations() {
+  if (!inspirations) {
+    inspirations = call('/inspirations', { method: 'GET' }).catch(err => {
+      inspirations = null
+      throw err
+    })
+  }
+  return inspirations
 }
 
 export async function transcribe(wavBlob, signal) {

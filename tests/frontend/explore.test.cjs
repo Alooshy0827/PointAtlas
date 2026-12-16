@@ -119,10 +119,11 @@ const photo = (name = "photo.png") => {
   return file;
 };
 
-async function openDemo({stream, quiz, perspective, hotspots, inspirations, customSpeech, Audio, AudioContext, createElement = createElementStub,
+async function openDemo({stream, quiz, perspective, hotspots, inspirations, homeClient, storage, customSpeech, Audio, AudioContext, createElement = createElementStub,
                          globals = {}, upload = true, visualViewport, avatarFrame = false} = {}) {
   const elements = new Map();
   const browser = element();
+  if (storage) browser.localStorage = storage;
   const get = id => {
     if (!elements.has(id)) elements.set(id, element());
     return elements.get(id);
@@ -167,6 +168,7 @@ async function openDemo({stream, quiz, perspective, hotspots, inspirations, cust
     querySelectorAll: () => [],
     querySelector: selector => (selector === ".sheet-card" ? get("sheet-card")
       : selector === ".nudge-avatar" ? frame : null)};
+  if (homeClient) document.currentScript = {pointAtlasClient: homeClient};
   const docListeners = new Map();
   document.addEventListener = (name, handler) => {
     if (!docListeners.has(name)) docListeners.set(name, []);
@@ -362,6 +364,67 @@ test("看不清时可放大改指、回到整图或在同一处补充名称", as
   assert.equal(points[2].body.x, points[1].body.x);
   assert.equal(points[2].body.rename, true);
   assert.deepEqual(uploads, [1]);
+});
+
+test("嵌入主页时共用首屏灵感、会话和足迹写入，离开时只由主页释放", async t => {
+  const homeCalls = [];
+  t.mock.method(global, "fetch", async url => {
+    homeCalls.push(url);
+    if (url.endsWith("/session")) return Response.json({token: "private-test-session"});
+    return Response.json({items: [{title: "为什么屋顶有小兽？", hint: "找找屋檐", tag: "古建"}]});
+  });
+  const homeClient = await import("../../pointatlas-home/src/lib/api.js?embedded");
+  await Promise.all([homeClient.getInspirations(), homeClient.getSession()]);
+  const {get, browser, requests, uploads} = await openDemo({homeClient});
+  assert.deepEqual(uploads, [1]);
+  assert.equal(get("hot-sparks-list").children.length, 1);
+  browser.fire("pointatlas:memory-updated", {detail: {memory: {treasure_history: [{target: "屋脊兽"}]}}});
+  browser.fire("pointatlas:quest-changed", {detail: {quest: null}});
+  browser.fire("pointatlas:memory-updated", {detail: {reset: true}});
+  browser.fire("pagehide", {persisted: true});
+  await flush();
+  assert.deepEqual(homeCalls, ["/api/explore/inspirations", "/api/explore/session"]);
+  assert.deepEqual(requests.filter(url => url.startsWith("/api/explore/")), ["/api/explore/image"]);
+});
+
+test("主页续期后再次点选，先把当前照片恢复到新会话，再请求原点位", async () => {
+  let token = "first";
+  const homeClient = {getSession: async () => ({token}), getInspirations: async () => ({items: []})};
+  const trace = [];
+  const fetch = async (url, options) => {
+    if (!url.startsWith("/api/explore/")) return jsonResponse({});
+    trace.push([url.split("/").pop(), options.headers.Authorization]);
+    if (url.endsWith("/image")) return jsonResponse({version: Number(options.body.get("version"))});
+    return jsonResponse({...JSON.parse(options.body), status: "unclear", text: "稍微换个角度。"});
+  };
+  const {clickPoint} = await openDemo({homeClient, globals: {fetch}});
+  token = "renewed";
+  clickPoint(120, 60);
+  await flush();
+  assert.deepEqual(trace, [["image", "Bearer first"], ["image", "Bearer renewed"], ["point", "Bearer renewed"]]);
+});
+
+test("内嵌探索的旧记忆读取晚到时，不能覆盖主页刚点亮的寻宝足迹", async () => {
+  const old = deferred();
+  const homeClient = {getSession: async () => ({token: "test"}), getInspirations: async () => ({items: []})};
+  const writes = [];
+  const storage = {getItem: () => null, setItem: (key, value) => writes.push(key)};
+  let reading = false;
+  const fetch = async (url, options) => {
+    if (!url.startsWith("/api/explore/")) return jsonResponse({});
+    if (url.endsWith("/image")) return jsonResponse({version: 1});
+    if (url.endsWith("/memory")) { reading = true; return old.promise; }
+    return jsonResponse({...JSON.parse(options.body), status: "ok", mode: "science", text: "屋檐上有小兽。", detail: "屋脊兽"});
+  };
+  const {clickPoint, get, browser} = await openDemo({homeClient, storage, globals: {fetch}});
+  clickPoint(120, 60);
+  await flush();
+  assert.equal(reading, true);
+  browser.fire("pointatlas:memory-updated", {detail: {memory: {treasure_history: [{target: "屋脊兽"}]}}});
+  old.resolve(jsonResponse({memory: {treasure_history: []}}));
+  await flush();
+  assert.match(get("memory-stats").textContent, /1 处寻宝足迹/);
+  assert.ok(!writes.includes("pointatlas.companion.memory.v1"));
 });
 
 test("后退恢复页面后等再次点选才恢复图片，不向空会话请求识别", async () => {

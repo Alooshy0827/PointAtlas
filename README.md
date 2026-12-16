@@ -146,7 +146,22 @@ POINTATLAS_VISION_PROVIDER=local .venv/bin/python tools/check_deploy.py --deep -
 
 独立入口与 `uvicorn backend.explore_web:app --env-file .env --workers 1` 共用本机模型生命周期。会话保存在单个进程里，重启会清空当前会话。已就绪的本机模型意外退出后，服务会在约 15 秒内尝试恢复，之后至少间隔 5 分钟再尝试。首次启动失败时请查看自检结果和模型日志。
 
-网页和接口按同源部署，不开放跨域。按服务识别的客户端地址限制一分钟内的请求数，创建会话 90 次，点选和流式点选合计 60 次。多人共用反向代理时请正确指定受信的代理地址。超频返回 `429` 和 `Retry-After`。释放会话和停止任务不计入限额。藏宝图普通读取公开，强制刷新要带当前会话，5 分钟内复用刚生成的结果。
+#### 同一 WiFi 下的多人体验
+
+网页和接口按同源部署。每个 `/home/` 标签页内，主页和探索页共用一次灵感加载、一个临时会话。回访时恢复本机记忆，离开页面后释放会话。其他标签页和独立入口 `/` 各自管理会话。单进程最多保留 96 个会话，闲置 20 分钟后过期。
+
+以下限额按滚动 60 秒计算。同一网络出口的设备共享 IP 额度。更换会话不会重置 IP 额度。反向代理部署时请配置受信代理地址，以便服务识别真实来源。
+
+| 请求 | 每个有效会话 | 每个 IP |
+| --- | ---: | ---: |
+| 创建会话、读取灵感、读取藏宝图 | — | 每项 120 次 |
+| 点选与流式点选合计 | 60 次 | 240 次 |
+| 上传、语音识别、雷达、问答、视角切换、分类、自定义宝藏、手记延伸阅读 | 每项 60 次 | 每项 240 次 |
+| 朗读 | 180 次 | 720 次 |
+
+受保护的接口仍需会话，无效凭证单独按 IP 计数。藏宝图普通读取公开，强制刷新需要当前会话，5 分钟内复用刚生成的结果。超额返回 `429` 与 `Retry-After`（秒）。停止任务、释放会话不消耗这些额度。
+
+`run_explore.py` 允许 384 个并发连接或请求任务，为集中入场时的静态资源留出空间。每个进程同时处理最多 24 个点选，另有 24 个排队名额，最多等待 4 秒。照片和语音上传合计最多同时处理 24 个，语音识别和合成各保留 4 个上游并发名额。现场的真实响应时间还取决于模型速度、服务商额度和网络状况。
 
 页面与 API 不存入浏览器缓存。带构建哈希的主页资源可长期缓存，其余静态资源通过 ETag 复核。两个页面共用按字符拆分的 WOFF2 字体，保留原 TTF 与授权文件。如需更新常用字集，在安装了 `fonttools[woff]` 的开发环境运行 `python tools/build_web_fonts.py` 即可。
 
@@ -168,7 +183,8 @@ PYTHONPATH=.:tests .venv/bin/python -m unittest \
   tests.test_zhida_narrator tests.test_guide_dialogue tests.test_single_point_name \
   tests.test_explore_session tests.test_explore_timing tests.test_vision_optimization \
   tests.test_zhihu_oauth tests.test_planets_and_fallback tests.test_fallback_algorithm \
-  tests.test_check_deploy tests.test_explore_reliability tests.test_treasure_map
+  tests.test_check_deploy tests.test_explore_reliability tests.test_treasure_map \
+  tests.test_shared_wifi tests.test_point_queue
 
 # 运行前端交互单测
 node --test tests/frontend/*.test.cjs

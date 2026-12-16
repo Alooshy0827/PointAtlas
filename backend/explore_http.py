@@ -4,17 +4,20 @@ from math import ceil
 import re
 import time
 
+from starlette.exceptions import HTTPException
 from starlette.middleware.gzip import GZipMiddleware
 
 # Use the ASGI peer address resolved by the configured trusted proxy, never
 # an arbitrary forwarding header. Session cleanup and stop must always work.
+# Public endpoints use an IP window. Private endpoints keep their original
+# limits per live session, plus a larger ceiling for everyone behind one NAT.
 _BUCKETS = {
-    ("POST", "/api/explore/session"): ("session", 90),
+    ("POST", "/api/explore/session"): ("session", 120),
     ("POST", "/api/explore/image"): ("image", 60),
     ("POST", "/api/explore/point"): ("point", 60),
     ("POST", "/api/explore/point/stream"): ("point", 60),
-    ("GET", "/api/explore/treasure-map"): ("map", 60),
-    ("GET", "/api/explore/inspirations"): ("cards", 90),
+    ("GET", "/api/explore/treasure-map"): ("map", 120),
+    ("GET", "/api/explore/inspirations"): ("cards", 120),
     ("POST", "/api/safety/check"): ("safety", 90),
     ("GET", "/api/safety/rules"): ("rules", 90),
 }
@@ -23,29 +26,60 @@ for endpoint in ("topic/classify", "journal/related", "treasure-map/discover",
     _BUCKETS["POST", "/api/explore/" + endpoint] = (endpoint, 180 if endpoint == "speech" else 60)
 
 
-class RequestBudget:
-    def __init__(self):
-        self.windows = OrderedDict()
+def _wait(window, limit, now):
+    while window and window[0] <= now - 60:
+        window.popleft()
+    if len(window) < limit:
+        return 0
+    return max(1, ceil(window[0] + 60 - now))
 
-    def retry_after(self, request) -> int:
-        group = _BUCKETS.get((request.method, request.url.path))
+
+class RequestBudget:
+    def __init__(self, clock=time.monotonic):
+        self.windows = OrderedDict()
+        self.clock = clock
+
+    def retry_after(self, request, sessions=None) -> int:
+        path = request.url.path
+        group = _BUCKETS.get((request.method, path))
         if not group:
             return 0
         category, limit = group
-        key = (request.client.host if request.client else "", category)
-        now = time.monotonic()
-        # Inactive peers and expired timestamps cannot grow this table forever.
+        session = None
+        if (sessions is not None and request.method == "POST"
+                and path.startswith("/api/explore/") and category != "session"):
+            try:
+                session = sessions.lookup(request.headers.get("authorization", ""), touch=False)
+            except HTTPException as exc:
+                if exc.status_code != 401:
+                    raise
+                # Missing/invalid credentials keep their own IP-only bucket.
+                # Let the route report its regular authentication error.
+
+        now = self.clock()
+        personal = None
+        if session is not None:
+            # Never key the shared table by the bearer token. A session's
+            # counters disappear with it, the IP ceiling survives rotation.
+            personal = session.request_windows.setdefault(category, deque())
+            wait = _wait(personal, limit, now)
+            if wait:
+                return wait
+            limit *= 4
+        key = (request.client.host if request.client else "", category, session is not None)
         while self.windows and next(iter(self.windows.values()))[-1] <= now - 60:
             self.windows.popitem(last=False)
         if key not in self.windows and len(self.windows) >= 4096:
             self.windows.popitem(last=False)
         window = self.windows.setdefault(key, deque())
-        while window and window[0] <= now - 60:
-            window.popleft()
-        if len(window) >= limit:
-            return max(1, ceil(window[0] + 60 - now))
+        wait = _wait(window, limit, now)
+        if wait:
+            return wait
+        # No await between checking both scopes and committing either charge.
         self.windows.move_to_end(key)
         window.append(now)
+        if personal is not None:
+            personal.append(now)
         return 0
 
 
