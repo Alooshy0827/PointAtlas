@@ -35,9 +35,10 @@ test("看山只创建一次，步骤之间只换动作", () => {
   assert.match(overlay, /mascot\.play\(item\.play\)/);
 });
 
-test("行动步：监听事件或点目标自动前进，超时给「跳过这步」", () => {
-  assert.match(overlay, /const ACTION_TIMEOUT_MS = 8000/);
-  assert.match(overlay, /skipReady\.value = true/);
+test("行动步：监听事件或点目标自动前进，随时可「跳过这步」", () => {
+  assert.doesNotMatch(overlay, /ACTION_TIMEOUT_MS|skipReady/);
+  assert.match(overlay, /v-if="step"\s+type="button"\s+class="onb-ok"/);
+  assert.match(overlay, /kind === 'action'\) return '跳过这步'/);
   assert.match(overlay, /step\.value\?\.kind === 'action' && step\.value\?\.click/);
   assert.match(overlay, /okLabel/);
 });
@@ -72,14 +73,15 @@ test("进度可暂停、可续看、可从头再看", () => {
   assert.match(overlay, /class="onb-count"/);
 });
 
-test("教程进度存在独立键里，老用户不会被自动重播", () => {
+test("教程进度单独存储，首次进入与回访都只响应主动打开", () => {
   assert.match(config, /tutorial: 'pointatlas\.tutorial\.v2'/);
   assert.match(lib, /export function readTutorial/);
   assert.match(lib, /export function saveProgress/);
   assert.match(lib, /export function markDone/);
   assert.match(lib, /export function requestTutorial/);
-  assert.match(lib, /export function isLegacyDone/);
-  assert.match(overlay, /!progress\.child\.done && !isLegacyDone\(\)/);
+  assert.doesNotMatch(overlay, /state\.booted|start\('child'|stopBootWatch/);
+  assert.match(overlay, /onRequest\(event\)[\s\S]*?readProgress\(v\)[\s\S]*?start\(v, step, step > 0\)/);
+  assert.match(overlay, /closest\?\.\('\.topbar'\)[\s\S]*?pause\(\)[\s\S]*?return/);
 });
 
 test("家长版教程只从设置进入，设置里两套都能重看", () => {
@@ -92,4 +94,36 @@ test("家长版教程只从设置进入，设置里两套都能重看", () => {
 
 test("减少动效时只留透明度过渡", () => {
   assert.match(homeCss, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.onb-hole, \.onb-bubble \{ transition: opacity 200ms ease; \}/);
+});
+
+test("顶栏续看、设置从头重看，两套进度互不覆盖", async t => {
+  const tutorial = await import("../../pointatlas-home/src/lib/onboarding.js");
+  const store = new Map();
+  const events = [];
+  const win = global.window;
+  t.after(() => { if (win === undefined) delete global.window; else global.window = win; });
+  global.window = {
+    localStorage: { getItem: k => store.get(k), setItem: (k, v) => store.set(k, v) },
+    dispatchEvent: e => events.push([e.type, e.detail.variant])
+  };
+  tutorial.saveProgress("child", 6);
+  tutorial.saveProgress("parent", 3);
+  tutorial.requestTutorial("child", { resume: true });
+  assert.deepEqual(tutorial.readProgress("child"), { done: false, step: 6 });
+  tutorial.requestTutorial("child");
+  assert.deepEqual(tutorial.readProgress("child"), { done: false, step: 0 });
+  assert.deepEqual(tutorial.readProgress("parent"), { done: false, step: 3 });
+  tutorial.markDone("parent");
+  assert.deepEqual(tutorial.readProgress("parent"), { done: true, step: 0 });
+  assert.deepEqual(events, [["pointatlas:tutorial-start", "child"], ["pointatlas:tutorial-start", "child"]]);
+});
+
+test("地图空提交的消息可脱离探索页锚点，悄悄话仍只在看山旁边显示", () => {
+  const stack = read("pointatlas-home/src/components/MessageStack.vue");
+  const side = read("pointatlas-home/src/components/TreasureSidePanel.vue");
+  assert.match(side, /if \(!q && !chosenScene\)\s*{\s*toast\([\s\S]*?\)\s*return/);
+  assert.match(stack, /v-if="anchored \|\| state.messages.length"/);
+  assert.match(stack, /role="status"/);
+  assert.match(stack, /v-if="anchored && whisperOpen && whisper"/);
+  assert.match(homeCss, /\.msg-stack\.is-floating\s*\{[\s\S]*?--topbar-h/);
 });

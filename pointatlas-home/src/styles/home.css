@@ -1075,6 +1075,12 @@
   max-height: 44vh; overflow-y: auto; overscroll-behavior: contain;
   pointer-events: none;
 }
+.msg-stack.is-floating {
+  top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + 12px);
+  left: 50%; transform: translateX(-50%); z-index: 130;
+  align-items: center; width: max-content; max-width: min(380px, 92vw);
+}
+.msg-stack.is-floating .msg-item { max-width: 100%; overflow-wrap: anywhere; align-items: center; }
 .msg-stack > * { pointer-events: auto; flex: none; }
 .msg-item {
   display: flex; align-items: flex-start; gap: 6px;
@@ -4307,7 +4313,7 @@
 .topbar .topbar-settings {
   margin-left: 6px;
   border-color: #78a3ca;
-  background: #ffe075;
+  background: #fff9eb;
   color: #315f8f;
   box-shadow: 0 3px 0 #b7ccd8;
 }

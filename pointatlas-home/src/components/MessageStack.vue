@@ -3,13 +3,16 @@
 // 栈顶是新消息，后进来的压在上面；超过上限的旧消息从底部掉出去。
 // 探索页自己的看山气泡也收进这里，避免两处各说各话。
 // 「今天有什么 / 找宝藏点」不放这里：它们并进「刘看山」卡下面那条跑马灯一起滚着播（见 mountBarOptions）。
-import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { state, openCards, dismissMessage, toast } from '../store/home.js'
 
 const pos = ref(null)
 const whisper = ref('')
 const whisperOpen = ref(false)
 const settingsOpen = ref(false)
+// 仅看山的悄悄话依赖探索页锚点，表单反馈等全局消息在任何页面都要可见。
+const anchored = computed(() => !!pos.value && !settingsOpen.value
+  && state.page === 'explore' && state.homeStage !== 'cards')
 let observer = null
 let moveObserver = null
 let moveRaf = 0
@@ -198,9 +201,12 @@ function scanTreasure() {
 
 <template>
   <div
-    v-if="pos && !settingsOpen && state.page === 'explore' && state.homeStage !== 'cards'"
+    v-if="anchored || state.messages.length"
     class="msg-stack"
-    :style="pos"
+    :class="{ 'is-floating': !anchored }"
+    :style="anchored ? pos : undefined"
+    role="status"
+    aria-live="polite"
   >
     <!-- 栈顶：最新进来的消息 -->
     <div v-for="m in state.messages" :key="m.id" class="msg-item">
@@ -208,6 +214,6 @@ function scanTreasure() {
       <button type="button" aria-label="知道了" @click="dismissMessage(m.id)">×</button>
     </div>
 
-    <p v-if="whisperOpen && whisper" class="msg-whisper">{{ whisper }}</p>
+    <p v-if="anchored && whisperOpen && whisper" class="msg-whisper">{{ whisper }}</p>
   </div>
 </template>

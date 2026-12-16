@@ -96,7 +96,7 @@ onBeforeUnmount(() => {
       <SettingsDialog v-if="state.settings" />
     </Transition>
 
-    <!-- 新手引导：每个功能第一次出现时弹一次 -->
+    <!-- 新手引导由顶栏或设置主动打开 -->
     <OnboardingOverlay />
 
     <!-- 家长门禁：儿童态点顶栏模式按钮时弹出 -->

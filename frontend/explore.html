@@ -90,7 +90,7 @@
     <img class="media-backdrop" id="subject-backdrop" alt="" aria-hidden="true">
     <button id="frame-select" type="button">
       <strong>选一张照片</strong>
-      <span>再点点你好奇的地方，也可以把照片拖到这里</span>
+      <span>也可以把照片拖到这里，再点点你好奇的地方</span>
     </button>
     <div class="photo" id="photo" data-show="still">
       <video class="media" id="cam" playsinline muted aria-hidden="true"></video>
@@ -103,14 +103,15 @@
     <!-- 雷达扫描：扫整张图时盖在图片实际显示区域上的一道暖黄光带（只动 transform，不重排） -->
     <div class="photo-scan" id="photo-scan" hidden aria-hidden="true"><i></i></div>
     </div>
-    <!-- 画面区左下角：上传照片 + 反转镜头。两个按钮从左栏底栏搬到这里，
+    <!-- 画面区左下角：上传照片 + 打开相机或反转镜头。两个按钮从左栏底栏搬到这里，
          并排站在摄像头画面下方的空白处、贴画面左边；位置由 explore.js 按相框实际位置写进
          --pa-tools-left / --pa-tools-top（窄屏画面铺满时停在底栏上沿）。 -->
     <div class="stage-tools" id="stage-tools">
       <button type="button" class="icon-btn" id="btn-album" aria-label="上传照片" title="从相册选一张图">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="8.6" cy="10" r="1.4"/><path d="M4.5 17.5l4.6-4.6 3.4 3.4 2.8-2.8 4.2 4.2"/></svg>
+        <span class="album-label">选照片</span>
       </button>
-      <button type="button" class="icon-btn" id="btn-flip" aria-label="反转镜头" title="反转镜头">
+      <button type="button" class="icon-btn" id="btn-flip" aria-label="打开相机" title="打开相机">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 8.2h3.3l1.5-2.1h7.4l1.5 2.1h3.3v10.3h-17z"/><path d="M9.4 12.6a2.7 2.7 0 0 1 4.9-1.5"/><path d="M14.6 13.4a2.7 2.7 0 0 1-4.9 1.5"/><path d="M14.5 9.3v2.1h-2.1"/><path d="M9.5 16.7v-2.1h2.1"/></svg>
       </button>
       <!-- 回到实时 / 重新取景：放在相机画面下端，不再挤在左栏输入条里。 -->
@@ -125,8 +126,8 @@
        空状态要骑到左栏的岛上面去（桌面双栏默认放左栏），就必须跟 stage 平级。 -->
   <div class="empty" id="empty" hidden>
     <small class="empty-brand">指间万象 · 看到什么，就问什么</small>
-    <strong>把镜头对准好奇的东西</strong>
-    <span>可选相册或示例图，刷新会重置当前画面</span>
+    <strong id="empty-title">选张照片，点一点</strong>
+    <span>孩子点哪里，刘看山就讲哪里的故事</span>
     <div class="empty-samples" aria-label="快速体验示范图">
       <button type="button" class="pill small" id="try-coffee">试试咖啡杯</button>
       <button type="button" class="pill small" id="try-ticket">试试旧车票</button>
@@ -332,7 +333,7 @@
               </summary>
             </details>
           </div>
-          <div class="sheet" id="sheet">
+          <div class="sheet" id="sheet" role="region" aria-labelledby="peek-title" tabindex="0">
             <div class="guide-text" id="guide-text">
               <p class="reply-meta">
                 <span class="reply-label" id="reply-label" role="status">准备好了</span>
@@ -582,14 +583,14 @@
     <span class="radar-label" id="radar-quick-label">找宝藏点</span>
   </button>
 
-  <!-- 权限提示条：第一次进来（或微信里每次）在背景下方说明为什么要麦克风和摄像头。
+  <!-- 权限提示条：用户尝试开启相机失败后才显示，支持分开重试。
        放在 #call 里（主页 /home/ 只搬 #call），默认 hidden，由 explore.js 控制显隐。 -->
   <aside class="media-gate" id="media-gate" hidden role="alertdialog" aria-live="polite" aria-label="麦克风与摄像头授权">
-    <p class="media-gate-text" id="media-gate-text">拍照和语音需要相机与麦克风权限。</p>
+    <p class="media-gate-text" id="media-gate-text">拍照需要相机，语音提问才需要麦克风。也可以直接从相册选图。</p>
     <div class="media-gate-actions">
-      <button type="button" class="pill small solid" id="media-gate-agree">同意并继续</button>
-      <button type="button" class="pill small" id="media-gate-mic" hidden>仅开麦克风</button>
-      <button type="button" class="pill small" id="media-gate-cam" hidden>仅开相机</button>
+      <button type="button" class="pill small solid" id="media-gate-cam">仅开相机</button>
+      <button type="button" class="pill small" id="media-gate-mic">仅开麦克风</button>
+      <button type="button" class="pill small" id="media-gate-agree">同时开启两项</button>
       <button type="button" class="pill small" id="media-gate-close">先不用</button>
     </div>
     <p class="media-gate-tip" id="media-gate-tip" hidden></p>

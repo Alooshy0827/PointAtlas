@@ -46,7 +46,7 @@ function syncTopbarHeight() {
   if (baseHeight > 0) host.style.setProperty('--topbar-h', Math.round(baseHeight) + 'px')
 }
 
-// 顶栏带文字说明的按钮（页签、重看教程、模式）在空间不足时统一下沉为纯图标，
+// 顶栏带文字说明的按钮（页签、新手教程、模式）在空间不足时统一下沉为纯图标，
 // aria-label / title 仍保留含义；搜索框在窄屏另有搜索图标入口。
 function fitTopbar() {
   if (typeof window === 'undefined') return
@@ -112,10 +112,10 @@ onBeforeUnmount(() => {
   barObserver = null
 })
 
-// 儿童态右上角只留「重看教程」和模式开关：齿轮是家长入口，儿童态由样式收掉。
-// 重看的是儿童版教程，不经过设置弹窗。
+// 儿童态右上角只留「新手教程」和模式开关：齿轮是家长入口，儿童态由样式收掉。
+// 点击可续看儿童版教程，不经过设置弹窗。
 function replayTutorial() {
-  requestTutorial('child')
+  requestTutorial('child', { resume: true })
 }
 </script>
 
@@ -210,16 +210,16 @@ function replayTutorial() {
         type="button"
         class="topbar-replay"
         data-child-only
-        aria-label="重看教程"
-        title="重看教程"
+        aria-label="新手教程"
+        title="新手教程"
         @click="replayTutorial"
       >
         <svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true">
           <!-- 重看：回转箭头 -->
           <path class="ico-body" d="M12 4.2a7.8 7.8 0 1 1-7.4 5.3l2.1.7A5.6 5.6 0 1 0 12 6.4c-1.5 0-2.9.6-3.9 1.6L10 9.9H4.2V4.1l2.5 2.5A7.8 7.8 0 0 1 12 4.2z"/>
         </svg>
-        <!-- 儿童看不懂纯图标：按钮上直接写「重看教程」四个字 -->
-        <span class="replay-label">重看教程</span>
+        <!-- 儿童看不懂纯图标：按钮上直接写「新手教程」四个字 -->
+        <span class="replay-label">新手教程</span>
       </button>
       <button
         type="button"

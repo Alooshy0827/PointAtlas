@@ -49,12 +49,14 @@ test("儿童模式动态知乎原文/外链先提醒切换家长模式", () => {
   assert.match(app, /<LinkReminder v-if="state\.linkReminder"/);
 });
 
-test("教程仅对儿童自动开播，且无摄像头行动步指向可点击示范图", () => {
+test("教程从顶栏主动打开，且无摄像头行动步指向可点击示范图", () => {
   const overlay = read("pointatlas-home/src/components/OnboardingOverlay.vue");
   const steps = read("pointatlas-home/src/data/onboarding.js");
   assert.match(overlay, /mascot\.setState\(\{ mood: 'ready'/);
-  assert.match(overlay, /if \(!state\.booted \|\| autoStartChecked\) return/);
-  assert.match(overlay, /state\.userMode === 'child' && !progress\.child\.done/);
+  const bar = read("pointatlas-home/src/components/TopBar.vue");
+  assert.match(bar, /requestTutorial\('child', \{ resume: true \}\)/);
+  assert.match(overlay, /addEventListener\('pointatlas:tutorial-start', onRequest\)/);
+  assert.doesNotMatch(overlay, /autoStartChecked/);
   assert.match(overlay, /if \(!document\.hidden\)/);
   assert.match(overlay, /const reduceMotion = \(\) =>/);
   assert.match(steps, /selectors: \['#surface', '#try-coffee', '#empty'\]/);

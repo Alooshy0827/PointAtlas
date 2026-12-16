@@ -2909,18 +2909,15 @@ body {
   .chat-thread-head { display: none; }
   .chat-toggle { display: none; }
 
-  /* 讲稿是一条消息而不是一张「卡里再滚」的卡：正文不再限高、不再自己滚，
-     整列线程只有一个滚动条（.island-inner）。 */
-  .sheet,
+  /* 仅长答案在卡片内滚动；正文向上滚到顶后可以继续回看历史。 */
   .island[data-state="busy"] .sheet { max-height: none; overflow: visible; }
-
-  /* 整列只有 .island-inner 一条滚动条：线程与当前轮都按自然高度排布，不许 flex 压缩。
-     否则内容超高时 overflow-y:auto 不触发，讲稿反而被 .sheet-card 的 overflow:hidden 裁掉。
-     仅宽屏双栏生效；手机默认界面与对话全屏仍走各自的 flex/内部滚动模型。 */
+  .island[data-state="sheet"] .sheet {
+    max-height: none; overflow-y: auto; overscroll-behavior-y: auto;
+  }
   .island-inner > .chat-thread,
   .island-inner > .guide { flex: 0 0 auto; min-height: 0; }
   .island[data-state="sheet"] .island-inner > .guide > .sheet-card {
-    flex: 0 0 auto; min-height: 0; max-height: none;
+    flex: 0 0 auto; min-height: 0; max-height: var(--result-room, none);
   }
 
   /* 短对话居中；溢出后从顶部开始，保留整段可滚动区域。 */
@@ -2961,19 +2958,20 @@ body {
 #call[data-chat-full="true"] .chat-thread-title {
   font: 400 1.25rem/1.2 var(--hand); letter-spacing: 1px; color: var(--ink);
 }
-/* 全屏里同样整列一个滚动条、自然高度（覆盖手机默认的「讲稿卡内部滚动」模型），
-   并把消息区压到底部：最新一轮贴在标签行 / 输入框上方，旧消息往上滚，绝不穿模。 */
+/* 对话全屏沿用双栏的正文滚动方式，扣掉「对话记录」吸顶栏。 */
 #call[data-chat-full="true"] .island-inner > .chat-thread,
 #call[data-chat-full="true"] .island-inner > .guide { flex: 0 0 auto; min-height: 0; }
 #call[data-chat-full="true"] .island[data-state="sheet"] .island-inner > .guide > .sheet-card {
-  flex: 0 0 auto; min-height: 0; max-height: none;
+  flex: 0 0 auto; min-height: 0; max-height: var(--result-room, none);
 }
-#call[data-chat-full="true"] .sheet,
+#call[data-chat-full="true"] .island[data-state="sheet"] .sheet {
+  max-height: none; overflow-y: auto; overscroll-behavior-y: auto;
+}
 #call[data-chat-full="true"] .island[data-state="busy"] .sheet { max-height: none; overflow: visible; }
 #call[data-chat-full="true"] .island:not([data-state="intro"]) .island-inner > .chat-thread { margin-top: auto; }
 /* 「对话记录 / 返回」头是 .island-inner 直接子节点：固定在顶部、不参与贴底压缩 */
 #call[data-chat-full="true"] .chat-thread-head { flex: 0 0 auto; }
-/* 全屏是整列单滚动条：手机默认模型里 .nudge-card 的 sticky 顶置（见上方 @media）会和
+/* 手机默认模型里 .nudge-card 的 sticky 顶置（见上方 @media）会和
    「对话记录」头抢同一顶部位置，且其 z-index 更高会盖住返回头。全屏内取消它的 sticky，
    让看山气泡随整列自然滚动；全屏只保留对话记录头这一个 sticky。 */
 #call[data-chat-full="true"] .island-inner > .guide > .nudge-card { position: static; }
@@ -7508,7 +7506,7 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
 #frame-select { display: none; }
 @media (min-width: 900px) and (min-height: 560px) {
   #call[data-no-media="true"] #frame-select {
-    position: absolute; z-index: 2; top: 44%; left: 50%;
+    position: absolute; z-index: 3; top: 44%; left: 50%;
     transform: translate(-50%, -50%);
     display: grid; gap: 12px; justify-items: center;
     width: min(80%, 410px); padding: 40px 20px;
@@ -7635,8 +7633,9 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
   }
   #call .dock-above > .nudge-side { flex: 1 1 auto; min-width: 0; }
   #call .dock-above > .trail-bar { flex: 0 1 auto; max-width: 30%; }
-  #call #guide:has(#receipt-toggle[aria-expanded="false"]:not([hidden])):has(#chain[data-state="done"]) .sheet-bottom { display: none; }
 }
+/* 已有「看依据」入口时，不重复占用一行显示已完成的链条。 */
+#call #guide:has(#receipt-toggle[aria-expanded="false"]:not([hidden])):has(#chain[data-state="done"]) .sheet-bottom { display: none; }
 @media not all and (min-width: 900px) and (min-height: 560px) {
   /* 初次授权、示例、底部工具分区；长内容可在各自区域滚动。 */
   #call { --gate-space: 0px; --foot-row: calc(113px + var(--safe-foot)); }
@@ -7791,6 +7790,54 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
 #call #empty .empty-brand {
   color: #96503c; font: 700 .92rem/1.4 var(--hand); letter-spacing: .04em;
 }
+
+/* 桌面用相框选图，手机用底栏相册。示例仍可直接试用。 */
+#call { --intro-size: .875rem; }
+#call #empty > span, #call #empty .empty-samples button { font-size: var(--intro-size); }
+#call #empty #try-coffee { background-color: #e6f1ff; }
+#call #empty .empty-samples button:hover { background-color: #fffdf6; }
+#call #empty .hot-sparks-head { flex: 0 0 auto; white-space: nowrap; }
+#call #empty .hot-sparks-head-row { gap: 6px; }
+#call #empty .hot-sparks-dots { gap: 0; margin: 0; }
+@media (max-width: 350px) {
+  #call #empty { padding-inline: 6px; }
+  #call #empty .hot-sparks-head-row { gap: 4px; }
+}
+@media (max-width: 599px) and (min-height: 481px) and (max-height: 600px) {
+  #call #empty { padding-block: 6px; gap: 4px; }
+  #call #empty .hot-sparks { margin-top: 4px; }
+}
+#call #btn-album .album-label { display: none; }
+@media (min-width: 900px) and (min-height: 560px) {
+  #call { --intro-size: .9375rem; }
+  #call[data-no-media="true"] #frame-select { font-size: var(--intro-size); }
+  #call #frame-select strong {
+    padding: 9px 24px; border: 2px solid var(--scrap-sky); border-radius: 14px 18px 12px 16px;
+    background: #ffe075; color: #2c5378; box-shadow: 0 3px 0 #b4cbd9;
+    font-size: calc(var(--intro-size) + .45rem);
+  }
+  #call #frame-select:hover strong { background: #ffea91; }
+  #call[data-no-media="true"] #btn-album { background-color: #e2edf4; }
+  #call #empty > strong { font-size: calc(var(--intro-size) * 1.75); }
+  #call #empty .spark-title { font-size: var(--intro-size); }
+  #call #empty .spark-hint { font-size: max(.875rem, var(--intro-size) - .125rem); }
+  #call #empty .hot-sparks-head { font-size: var(--intro-size); }
+  @media (min-width: 1200px) { #call { --intro-size: 1rem; } }
+  @media (min-width: 1400px) { #call { --intro-size: 1.0625rem; } }
+  @media (min-width: 1700px) { #call { --intro-size: 1.1875rem; } }
+}
+@media (min-width: 360px) and (max-width: 899px) and (min-height: 560px) {
+  #call[data-no-media="true"] #stage-tools { left: auto; right: 10px; }
+  @media (max-width: 410px) {
+    #call[data-no-media="true"]:not([data-chat-full="true"]) #island #chat-toggle { left: auto; right: 156px; }
+  }
+  #call[data-no-media="true"] #btn-album {
+    display: inline-flex; width: auto; padding-inline: 7px; gap: 3px;
+  }
+  #call[data-no-media="true"] #btn-album .album-label {
+    display: inline; white-space: nowrap; font: 700 .875rem/1 var(--hand);
+  }
+}
 #call .live-tip { display: none; }
 #call[data-mode="camera"][data-frozen="false"] #stage .live-tip {
   display: block; position: absolute; z-index: 3; top: 10px; left: 50%; transform: translateX(-50%);
@@ -7813,4 +7860,45 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
 }
 @media (max-width: 639px) {
   #call:has(#media-gate:not([hidden])) #empty { padding-top: 34px; }
+}
+
+/* 收拢前只预览最新两步，长检索词留给「点开看全部」，避免播放时挤走正文。 */
+#call #island[data-state="sheet"] #chain-more:not([hidden]) + #chain[data-open="false"] .chain-value {
+  -webkit-line-clamp: 1;
+}
+#call #island[data-state="sheet"] #chain[data-open="true"] {
+  max-height: min(280px, 34vh, calc(var(--result-room, 480px) * .3));
+}
+#call #island[data-state="sheet"] #guide[data-scroll-card] .sheet-card {
+  overflow-y: auto; scrollbar-width: thin;
+}
+#call #island[data-state="sheet"] #guide[data-scroll-card] #sheet {
+  flex: none; overflow: visible; padding-block: 6px;
+}
+@media (min-width: 720px) and (max-height: 500px) {
+  #call[data-chat-full="true"] #island[data-state="sheet"] #guide-head-bar:has(> #perspective-avatars:not([hidden])) {
+    display: flex; flex-wrap: nowrap;
+  }
+  #call[data-chat-full="true"] #island #guide-head-bar .guide-title-row { order: -1; flex: 1; }
+  #call[data-chat-full="true"] #island #guide-head-bar #perspective-author-label { max-width: 16%; }
+}
+/* 使用现有对话入口提示新回复；打开对话后清除标记。 */
+#call #chat-toggle[data-unread="true"]::after {
+  content: ""; position: absolute; top: -2px; right: -1px;
+  width: 12px; height: 12px; border: 2px solid white;
+  border-radius: 50%; background: #ef825f;
+}
+@media (min-width: 900px) and (max-width: 1150px) and (min-height: 560px) {
+  #call { --journal-width: max(398px, 37vw); --two-col-gap: 10px; }
+}
+@media (min-width: 1280px) and (max-width: 1439px) and (min-height: 560px) {
+  #call { --journal-width: max(402px, calc(31vw - 22px)); --two-col-gap: 12px; }
+  #call #island #guide #reply { font-size: max(18px, 1.125rem); }
+  #call #island[data-state="sheet"] #peek-title { font-size: 1.4rem; letter-spacing: .02em; }
+}
+@media (min-width: 1440px) and (min-height: 560px) {
+  #call #island #guide #reply { font-size: max(19px, 1.1875rem); }
+}
+@media (min-width: 1700px) and (min-height: 560px) {
+  #call #island #guide #reply { font-size: max(20px, 1.25rem); }
 }

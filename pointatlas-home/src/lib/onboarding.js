@@ -46,14 +46,8 @@ export function resetTutorial(variant) {
   writeJSON(KEYS.tutorial, map)
 }
 
-export function requestTutorial(variant) {
+export function requestTutorial(variant, { resume = false } = {}) {
   if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return
-  resetTutorial(variant)
+  if (!resume) resetTutorial(variant)
   window.dispatchEvent(new CustomEvent('pointatlas:tutorial-start', { detail: { variant } }))
-}
-
-// 老用户：旧版 16 条散点提示已经看过，就不再自动播放新教程（想看可去设置里重看）
-export function isLegacyDone() {
-  const seen = readJSON(KEYS.onboarding, {})
-  return !!seen && typeof seen === 'object' && Object.keys(seen).length > 0
 }

@@ -1,14 +1,13 @@
 <script setup>
 // 新手教程：遮罩、挖孔、卡片、看山全程常驻，步骤之间只做补间，不销毁重建。
-// 儿童版首启自动播放；家长版从设置里主动重看。中途暂停会记下进度，下次接着看。
-import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
+// 两套教程都由用户主动打开。顶栏打开时续看，设置里的「重看」从头开始。
+import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { state, openPage } from '../store/home.js'
 import { EXPLORE_ASSET_BASE } from '../config.js'
 import { TUTORIALS } from '../data/onboarding.js'
-import { readTutorial, saveProgress, markDone, isLegacyDone } from '../lib/onboarding.js'
+import { readProgress, saveProgress, markDone } from '../lib/onboarding.js'
 
 const GAP = 10
-const ACTION_TIMEOUT_MS = 8000
 const mascotImg = EXPLORE_ASSET_BASE + 'kanshan-line-front.png'
 
 const open = ref(false)
@@ -16,7 +15,6 @@ const suspended = ref(false)      // 授权框 / 别的弹窗开着：先让路�
 const variant = ref('child')
 const index = ref(0)
 const resumed = ref(false)        // 这次是从上次暂停处接着看的
-const skipReady = ref(false)      // 行动步超时后给「跳过这步」
 const fullDim = ref(false)
 const hole = ref({ left: 0, top: 0, width: 0, height: 0 })
 const cardPos = ref({ left: 12, top: 12, width: 300, place: 'center' })
@@ -37,11 +35,8 @@ let target = null
 let mascot = null
 let raf = 0
 let pollTimer = 0
-let actionTimer = 0
 let lastTs = 0
 let armed = null      // 当前行动步监听的事件名
-let stopBootWatch = null
-let autoStartChecked = false
 
 function isShown(el) {
   if (!el) return false   // 紧凑布局会显式显示带 hidden 属性的「对话」按钮，按实际尺寸判断。
@@ -155,8 +150,6 @@ function clearAction() {
     window.removeEventListener(armed, onActionEvent)
     armed = null
   }
-  clearTimeout(actionTimer)
-  skipReady.value = false
 }
 
 function onActionEvent() {
@@ -168,7 +161,6 @@ function armAction(item) {
     armed = item.wait
     window.addEventListener(armed, onActionEvent)
   }
-  actionTimer = setTimeout(() => { skipReady.value = true }, ACTION_TIMEOUT_MS)
 }
 
 async function place() {
@@ -179,20 +171,20 @@ async function place() {
     openPage(item.page)
     await nextTick()
     await twoFrames()
+    if (!open.value || step.value !== item) return
   }
   target = item.selectors?.length ? findTarget(item) : null
   if (target) {
     const r = target.getBoundingClientRect()
-    if (r.top < 60 || r.bottom > window.innerHeight - 60) {
+    // 贴底工具栏已在视口内，强制居中会让照片容器发生滚动。
+    if (target.id !== 'stage-tools' && (r.top < 0 || r.bottom > window.innerHeight)) {
       try { target.scrollIntoView({ block: 'center', behavior: 'smooth' }) } catch {}
     }
   }
   await nextTick()
+  if (!open.value || step.value !== item) return
   measure()
-  if (item.kind === 'action') {
-    armAction(item)
-    if (!target) skipReady.value = true
-  }
+  if (item.kind === 'action') armAction(item)
   playMascot(item)
 }
 
@@ -246,6 +238,7 @@ async function start(nextVariant, from = 0, isResume = false) {
   index.value = Math.min(Math.max(0, from), Math.max(0, (TUTORIALS[variant.value] || []).length - 1))
   resumed.value = isResume
   open.value = true
+  if (!pollTimer) pollTimer = setInterval(tick, 300)
   suspended.value = blocked()
   await nextTick()
   startMascot()
@@ -254,6 +247,8 @@ async function start(nextVariant, from = 0, isResume = false) {
 
 function close() {
   clearAction()
+  clearInterval(pollTimer)
+  pollTimer = 0
   open.value = false
   suspended.value = false
   target = null
@@ -273,6 +268,7 @@ function next() {
 
 function finish() {
   markDone(variant.value)
+  if (variant.value === 'child') window.dispatchEvent(new CustomEvent('pointatlas:tutorial-finish'))
   close()
 }
 
@@ -295,8 +291,14 @@ function onKey(event) {
 
 // 教程开着时，点卡片和点高亮目标都放行；点别处一律拦下，免得误触
 function onCaptureClick(event) {
-  if (!open.value || suspended.value || blocked()) return
+  if (!open.value) return
   const node = event.target
+  // 切页、切模式和打开设置时暂停教程，避免返回后遮罩把用户带回探索页。
+  if (node?.closest?.('.topbar')) {
+    pause()
+    return
+  }
+  if (suspended.value || blocked()) return
   if (cardEl.value && cardEl.value.contains(node)) return
   if (target && target.contains(node)) {
     if (step.value?.kind === 'action' && step.value?.click) {
@@ -329,28 +331,16 @@ function tick() {
 
 function onRequest(event) {
   const v = event?.detail?.variant === 'parent' ? 'parent' : 'child'
-  start(v, 0, false)
+  const { step } = readProgress(v)
+  start(v, step, step > 0)
 }
 
 onMounted(() => {
-  pollTimer = setInterval(tick, 300)
   window.addEventListener('pointatlas:tutorial-start', onRequest)
   window.addEventListener('resize', measure)
   window.addEventListener('scroll', measure, true)
   window.addEventListener('keydown', onKey)
   document.addEventListener('click', onCaptureClick, true)
-
-  // 子组件 mounted 早于 App 的 boot()：必须等偏好读完后，再决定是否自动开播儿童教程。
-  stopBootWatch = watch([() => state.booted, () => state.userMode], () => {
-    if (!state.booted || autoStartChecked) return
-    autoStartChecked = true
-    const params = new URLSearchParams(window.location.search)
-    const deepLink = params.has('page') || params.has('overlay')
-    const progress = readTutorial()
-    if (!deepLink && state.userMode === 'child' && !progress.child.done && !isLegacyDone()) {
-      start('child', progress.child.step, progress.child.step > 0)
-    }
-  }, { immediate: true })
 })
 
 onBeforeUnmount(() => {
@@ -362,7 +352,6 @@ onBeforeUnmount(() => {
   window.removeEventListener('scroll', measure, true)
   window.removeEventListener('keydown', onKey)
   document.removeEventListener('click', onCaptureClick, true)
-  stopBootWatch?.()
 })
 </script>
 
@@ -409,11 +398,11 @@ onBeforeUnmount(() => {
 
         <div class="onb-actions">
           <span class="onb-side">
-            <button type="button" class="onb-skip" @click="pause">暂停，稍后继续</button>
+            <button type="button" class="onb-skip" @click="pause">退出教程</button>
             <button v-if="resumed" type="button" class="onb-skip" @click="restart">从头再看</button>
           </span>
           <button
-            v-if="step && (step.kind !== 'action' || skipReady)"
+            v-if="step"
             type="button"
             class="onb-ok"
             @click="next"

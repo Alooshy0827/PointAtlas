@@ -119,7 +119,7 @@ const photo = (name = "photo.png") => {
   return file;
 };
 
-async function openDemo({stream, quiz, perspective, hotspots, inspirations, homeClient, storage, customSpeech, Audio, AudioContext, createElement = createElementStub,
+async function openDemo({stream, quiz, perspective, hotspots, inspirations, homeClient, storage, customSpeech, remoteAsr, Audio, AudioContext, createElement = createElementStub,
                          globals = {}, upload = true, visualViewport, avatarFrame = false} = {}) {
   const elements = new Map();
   const browser = element();
@@ -140,8 +140,10 @@ async function openDemo({stream, quiz, perspective, hotspots, inspirations, home
   const stops = [];
   const speech = {current: null, getVoices: () => [], cancel() { this.current = null; }, speak(u) { this.current = u; }};
   if (customSpeech) get("read-aloud").setAttribute("data-remote-tts", "true");
+  if (remoteAsr) get("mic").setAttribute("data-remote-asr", "true");
   const fetch = async (url, options = {}) => {
     requests.push(url);
+    if (url === "/assets/sample-coffee.png") return {ok: true, blob: async () => photo()};
     if (url.endsWith("/inspirations")) return jsonResponse({items: inspirations || []});
     if (url.endsWith("/session")) return jsonResponse({token: "private-test-session", version: 0});
     assert.equal(options.headers.Authorization, "Bearer private-test-session");
@@ -217,6 +219,44 @@ async function openDemo({stream, quiz, perspective, hotspots, inspirations, home
   };
   return {get, points, uploads, stops, clickPoint, speech, files, requests, choose, document, frame, fireDocument, opened, browser};
 }
+
+test("教程结束只收起本次咖啡示例未识别的卡片，仍可继续点选", async () => {
+  for (const status of ["unclear", "ok", "no_match", "unavailable"]) {
+    const {get, browser, clickPoint, points} = await openDemo({upload: false});
+    get("try-coffee").fire("click", {pointatlasExploreSample: true});
+    await flush();
+    assert.equal(points.length, 1);
+    points[0].resolve({status, detail: "杯子", text: "这次的响应。", mode: "science"});
+    await flush();
+    const presentation = get("island")["data-state"];
+    browser.fire("pointatlas:tutorial-finish");
+    if (status === "ok") {
+      assert.equal(get("reply").textContent, "这次的响应。");
+      assert.equal(get("island")["data-state"], presentation);
+      assert.ok(["sheet", "bubble"].includes(presentation));
+    } else {
+      assert.equal(get("island")["data-state"], "intro");
+      clickPoint(120, 40);
+      await flush();
+      assert.equal(points.length, 2);
+    }
+  }
+});
+
+test("示例后已换落点，教程收尾不能清除后一次的提示", async () => {
+  const {get, browser, clickPoint, points} = await openDemo({upload: false});
+  get("try-coffee").fire("click", {pointatlasExploreSample: true});
+  await flush();
+  points[0].resolve({status: "unclear", text: "示例"});
+  await flush();
+  clickPoint(138, 40);
+  await flush();
+  points[1].resolve({status: "unclear", text: "再换一个角度看看。"});
+  await flush();
+  browser.fire("pointatlas:tutorial-finish");
+  assert.equal(get("island")["data-state"], "sheet");
+  assert.equal(get("reply").textContent, "再换一个角度看看。");
+});
 
 test("手机键盘缩小可视区域时抬高输入栏，失焦后恢复", async () => {
   const visualViewport = Object.assign(element(), {height: 480, offsetTop: 20, scale: 1});
@@ -1202,6 +1242,8 @@ test("实时摄像头下点选先冻结当前帧并上传，同一帧再点不�
   const audioStream = {getTracks: () => [{stop() { audioStops.push(true); }}]};
   const navigator = {mediaDevices: {getUserMedia: async constraints => constraints.video ? videoStream : audioStream}};
   const {get, points, uploads, files, clickPoint} = await openDemo({createElement, globals: {navigator, File}, upload: false});
+  get("btn-flip").fire("click");
+  await flush();
   const cam = get("cam");
   cam.videoWidth = 200;
   cam.videoHeight = 100;
@@ -1272,6 +1314,8 @@ test("冻结帧直接点相机重拍时也清掉上一幕的选中状态与证�
   const audioStream = {getTracks: () => []};
   const navigator = {mediaDevices: {getUserMedia: async constraints => constraints.video ? videoStream : audioStream}};
   const {get, points, clickPoint} = await openDemo({createElement, globals: {navigator, File}, upload: false});
+  get("btn-flip").fire("click");
+  await flush();
   get("cam").videoWidth = 200;
   get("cam").videoHeight = 100;
   clickPoint(60, 40);
@@ -1295,6 +1339,9 @@ test("冻结帧直接点相机重拍时也清掉上一幕的选中状态与证�
 test("摄像头被拒时显示空状态并给出提示", async () => {
   const navigator = {mediaDevices: {getUserMedia: async () => { throw new Error("denied"); }}};
   const {get} = await openDemo({globals: {navigator}, upload: false});
+  get("btn-flip").fire("click");
+  await flush();
+  assert.equal(get("media-gate").hidden, false);
   assert.equal(get("call")["data-mode"], "still");
   assert.equal(get("call")["data-frozen"], "false");
   assert.match(get("upload-error").textContent, /摄像头没打开/);
@@ -1302,33 +1349,84 @@ test("摄像头被拒时显示空状态并给出提示", async () => {
   assert.equal(get("surface").disabled, true);
 });
 
-test("启动先单独打开摄像头，麦克风授权或拒绝不会阻断实时画面", async () => {
+test("初次加载不申请权限。点相机才打开偏好镜头，再点才反转，均不请求麦克风", async () => {
   const calls = [];
-  const micPending = deferred();
-  const videoStream = {getTracks: () => []};
-  const navigator = {mediaDevices: {getUserMedia: constraints => {
+  const navigator = {userAgent: "MicroMessenger", mediaDevices: {getUserMedia: async constraints => {
     calls.push(constraints);
-    return constraints.video ? Promise.resolve(videoStream) : micPending.promise;
+    return {getTracks: () => []};
   }}};
-  const {get} = await openDemo({globals: {navigator}, upload: false});
+  const storage = {getItem: key => key === "pointatlas.camera.facing.v1" ? "user" : null};
+  const {get} = await openDemo({globals: {navigator}, storage, upload: false});
+  assert.equal(calls.length, 0);
+  assert.equal(get("media-gate").hidden, true);
+  assert.equal(get("empty-title").textContent, "选张照片，点一点");
+  assert.equal(get("btn-flip")["aria-label"], "打开相机");
+  get("btn-flip").fire("click");
   await flush();
-  assert.equal(calls.length, 2);
-  assert.ok(calls[0].video);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].video.facingMode.ideal, "user");
   assert.equal(calls[0].audio, false);
-  assert.equal(calls[1].video, undefined);
-  assert.ok(calls[1].audio);
   assert.equal(get("call")["data-mode"], "camera");
-  // 待机未开始第一次识别时，左栏保留「看山的奇妙问题」引导轮播，不提前隐藏 #empty。
   assert.equal(get("empty").hidden, false);
   assert.equal(get("media-gate").hidden, true);
+  assert.equal(get("empty-title").textContent, "点点画面里好奇的地方");
+  assert.equal(get("btn-flip")["aria-label"], "反转镜头");
+  get("btn-flip").fire("click");
+  await flush();
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].video.facingMode.ideal, "environment");
+  assert.equal(calls[1].audio, false);
+});
+
+test("手动选择同时开启时先启动相机，麦克风授权或拒绝不会阻断实时画面", async () => {
+  const calls = [];
+  const micPending = deferred();
+  const navigator = {mediaDevices: {getUserMedia: async constraints => {
+    calls.push(constraints);
+    if (calls.length === 1) throw new Error("denied");
+    return constraints.video ? {getTracks: () => []} : micPending.promise;
+  }}};
+  const {get} = await openDemo({globals: {navigator}, upload: false});
+  get("btn-flip").fire("click");
+  await flush();
+  assert.equal(get("media-gate").hidden, false);
   get("media-gate-agree").fire("click");
   await flush();
   assert.equal(calls.length, 3);
-  assert.equal(calls.some(call => call.video && call.audio), false);
+  assert.ok(calls[1].video);
+  assert.equal(calls[1].audio, false);
+  assert.equal(calls[2].video, undefined);
+  assert.ok(calls[2].audio);
   assert.equal(get("call")["data-mode"], "camera");
-  micPending.resolve({getTracks: () => []});
+  micPending.resolve(Promise.reject(new Error("denied")));
   await flush();
   assert.equal(get("call")["data-mode"], "camera");
+  assert.equal(get("media-gate").hidden, true);
+});
+
+test("上传与点选均不申请设备权限，按住语音才单独申请麦克风", async () => {
+  const time = fakeClock();
+  const calls = [];
+  const navigator = {mediaDevices: {getUserMedia: async constraints => {
+    calls.push(constraints);
+    throw new Error("denied");
+  }}};
+  const {get, points, clickPoint} = await openDemo({
+    globals: {navigator, ...time.globals}, remoteAsr: true, AudioContext: class {}
+  });
+  clickPoint(60, 40);
+  await flush();
+  points[0].resolve(finding("杯沿"));
+  await flush();
+  assert.equal(calls.length, 0);
+  get("mic").fire("pointerdown", {pointerId: 1});
+  time.advance(500);
+  await flush();
+  get("mic").fire("pointerup", {pointerId: 1});
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].audio);
+  assert.equal(calls[0].video, undefined);
+  assert.equal(get("surface").disabled, false);
 });
 
 test("岛面一级只剩讲述与图标：控制条是图标按钮，提示行只在需要动手时出现，照片只占面板以上那一截", async () => {
@@ -1878,14 +1976,20 @@ test("识别不到时不再收卡跳回：讲稿纸原地展开，看山留在�
 test("选图立即收起授权提示，迟到的摄像头结果不会再请求麦克风或覆盖照片", async () => {
   const pending = deferred();
   let calls = 0, stopped = 0;
-  const navigator = {mediaDevices: {getUserMedia: () => { calls++; return pending.promise; }}};
+  const navigator = {mediaDevices: {getUserMedia: async () => {
+    if (++calls === 1) throw new Error("denied");
+    return pending.promise;
+  }}};
   const {get, choose} = await openDemo({globals: {navigator}, upload: false});
+  get("btn-flip").fire("click");
+  await flush();
+  get("media-gate-agree").fire("click");
   assert.equal(get("media-gate").hidden, false);
   choose("photo.png");
   assert.equal(get("media-gate").hidden, true);
   pending.resolve({getTracks: () => [{stop() { stopped++; }}]});
   await flush();
-  assert.equal(calls, 1);
+  assert.equal(calls, 2);
   assert.equal(stopped, 1);
   assert.equal(get("call")["data-no-media"], "false");
   assert.equal(get("surface").disabled, false);
@@ -1893,8 +1997,16 @@ test("选图立即收起授权提示，迟到的摄像头结果不会再请求�
 
 test("先不用只暂缓提示，拒绝权限的晚到结果不重新弹窗", async () => {
   const pending = deferred();
-  const navigator = {mediaDevices: {getUserMedia: () => pending.promise}};
+  let calls = 0;
+  const navigator = {mediaDevices: {getUserMedia: async () => {
+    if (++calls === 1) throw new Error("denied");
+    return pending.promise;
+  }}};
   const {get, document} = await openDemo({globals: {navigator}, upload: false});
+  get("btn-flip").fire("click");
+  await flush();
+  assert.equal(get("media-gate").hidden, false);
+  get("media-gate-cam").fire("click");
   get("media-gate-close").fire("click");
   pending.resolve(Promise.reject(new Error("denied")));
   await flush();
@@ -2465,6 +2577,8 @@ test("摄像头及上传错误依次显示五秒，新的提示替换旧提示�
   const time = fakeClock();
   const navigator = {mediaDevices: {getUserMedia: async () => { throw new Error("denied"); }}};
   const {get, uploads} = await openDemo({globals: {navigator, ...time.globals}, upload: false});
+  get("btn-flip").fire("click");
+  await flush();
   const toast = get("upload-error");
   assert.match(toast.textContent, /摄像头没打开/);
   for (const file of [

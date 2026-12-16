@@ -581,8 +581,28 @@
     let chatPendingPoint = null;       // 刚点下去、等识别结果补名称的那条 point 气泡的文本节点
     let chatVoiceDraft = false;        // 浏览器 SpeechRecognition 转写后走表单提交时，标记为 voice
 
-    // 桌面双栏 / 手机对话全屏时，.island-inner 是整列唯一滚动容器；流式讲稿逐字增长、
-    // 卡片展开都会让内容变高，需要「贴着底部跟随」。用户手动上翻看历史时不抢滚动。
+    function chatUnread(unread) {
+      chatToggle.setAttribute("data-unread", String(unread));
+      chatToggle.setAttribute("aria-label", unread ? "对话，有新回复" : "对话");
+    }
+
+    // 桌面双栏 / 手机全屏对话：.island-inner 滚动历史，长答案在当轮卡片内阅读。
+    // 以实际剩余空间为准，扣除手机吸顶栏、上下内边距与卡片阴影，避免滚到底后标题被遮住。
+    function fitResultCard() {
+      if (island.getAttribute("data-state") !== "sheet") return;
+      const room = chatIslandInner.clientHeight - chatHead.offsetHeight - 18;
+      if (room > 0) guide.style.setProperty("--result-room", room + "px");
+      // 矮屏下标题与证据链可能占满整张卡，让卡片整体滚动，保证正文仍能读到。
+      guide.toggleAttribute("data-scroll-card", room < 330);
+    }
+
+    function resetResultScroll() {
+      const body = el("sheet");
+      body.scrollTop = 0;
+      if (body.parentElement) body.parentElement.scrollTop = 0;
+    }
+
+    // 流式讲稿和卡片会长高，保持跟随；用户手动上翻看历史时不抢滚动。
     let chatStickBottom = true;
     function chatScrollAtBottom() {
       if (!chatIslandInner) return true;
@@ -613,7 +633,11 @@
         chatFollowQueued = true;
         const run = () => {
           chatFollowQueued = false;
-          if (!chatFollowEnabled()) return;
+          if (!chatFollowEnabled()) {
+            guide.removeAttribute("data-scroll-card");
+            return;
+          }
+          fitResultCard();
           // 首屏 intro 还没有任何消息时不强制滚，避免把垂直居中的 hero 顶走。
           if (!chatList.children.length && island && island.getAttribute("data-state") === "intro") return;
           // 不能用「当前 scrollTop 距底多远」反推 stick：流式增量 / 卡片展开会在同一帧让
@@ -635,6 +659,8 @@
         if (typeof ResizeObserver === "function") {
           const chatResize = new ResizeObserver(chatScheduleFollow);
           chatResize.observe(chatThread);
+          chatResize.observe(chatIslandInner);
+          chatResize.observe(chatHead);
           const chatGuideNode = document.getElementById("guide");
           if (chatGuideNode) chatResize.observe(chatGuideNode);
         }
@@ -751,6 +777,7 @@
 
     // 每个用户动作的统一入口：先快照上一轮，再追加本轮右侧用户气泡。
     function chatUserAction(kind, text) {
+      chatUnread(false);
       chatSnapshotPrevious();
       chatRound += 1;
       let display = String(text == null ? "" : text).trim();
@@ -787,6 +814,7 @@
 
     // 换图 / 回到实时画面：线程清空重开，轮次归零，浮标重新隐藏。
     function chatClear() {
+      chatUnread(false);
       chatList.replaceChildren();
       chatRound = 0;
       chatPendingPoint = null;
@@ -795,6 +823,8 @@
     }
 
     function openChat() {
+      chatUnread(false);
+      resetResultScroll();
       if (call) call.setAttribute("data-chat-full", "true");
       chatToggle.setAttribute("aria-expanded", "true");
       if (typeof requestFrame === "function") {
@@ -819,8 +849,8 @@
     let facing = readCameraFacing();
     let capturing = false;
     let cameraAttempt = 0;
-    let cameraFailed = false;  // 摄像头没打开：没有画面时显示空状态
-    let grantedMicStream = null;  // 启动时和摄像头一起要到的麦克风流：语音提问直接用，不再弹第二次
+    let openingCamera = false;
+    let grantedMicStream = null;  // 手动选择开启麦克风后，留给下一次语音提问。
 
     // ── 灵动岛与提示 ───────────────────────────────────────────
     // intro 首屏标题 · idle 只剩状态与控制 · busy 进度卡 · bubble 小气泡 · sheet 讲稿纸
@@ -3373,6 +3403,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       el("reply-label").textContent = label;
       el("reply-heading").textContent = heading;
       el("reply").textContent = body;
+      resetResultScroll();
       el("peek-title").textContent = heading;
       el("peek-sub").textContent = label;
       el("source-mode").textContent = label;   // 来源标签并进标题条右边那枚胶囊里滚着播
@@ -3837,7 +3868,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       facing = nextFacing === "user" ? "user" : "environment";
       try { window.localStorage?.setItem(CAMERA_FACING_KEY, facing); } catch {}
       syncCameraFacingControls();
-      if (stream && mode === "camera") startCamera(true, true);
+      if (stream && mode === "camera") startCamera(true);
       setWhisper(facing === "user" ? "已切到前置镜头。" : "已切到后置镜头。", 1800);
     }
 
@@ -4312,13 +4343,14 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       call.setAttribute("data-no-media", String(noMedia));
       const idle = call.getAttribute("data-explored") !== "true" && islandState === "idle";
       emptyEl.hidden = !(noMedia || idle);
+      if (!emptyEl.hidden) el("empty-title").textContent = noMedia ? "选张照片，点一点" : "点点画面里好奇的地方";
     }
 
     function showMedia() {
       call.setAttribute("data-mode", mode);
       call.setAttribute("data-frozen", String(frozen));
       photo.setAttribute("data-show", isLive() ? "cam" : "still");
-      const flipLabel = cameraApi ? "反转镜头" : "拍实物";
+      const flipLabel = cameraApi ? (stream ? "反转镜头" : "打开相机") : "拍实物";
       if (flipButton) {
         flipButton.setAttribute("aria-label", flipLabel);
         flipButton.title = flipLabel;
@@ -4341,6 +4373,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
 
     function stopCamera() {
       cameraAttempt++;
+      openingCamera = false;
       if (!stream) return;
       for (const track of stream.getTracks?.() || []) track.stop?.();
       stream = null;
@@ -4348,11 +4381,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       if (camBackdrop) camBackdrop.srcObject = null;
     }
 
-    function enterLive(explicit) {
-      if (!explicit && (busy || point)) {
-        toast("摄像头已就绪，点反转镜头图标可切到实时画面。");
-        return;
-      }
+    function enterLive() {
       if (frozen || point || keyboardPoint) clearFrozenExploration();
       if (inspiration) {
         clock.image();
@@ -4369,9 +4398,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     }
 
     // ── 麦克风 + 摄像头授权闸门 ────────────────────────────────
-    // 打开页面就把两样权限一次要到手（一次弹窗），免得先弹摄像头、点语音时再弹一遍麦克风。
-    // 第一次进来（或微信里每次）先在背景下方给一条提示，说明为什么要这两样权限。
-    const MEDIA_COOKIE = "pa_media_consent";
+    // 相机和语音分别由对应手势触发。相机失败后可手动重试或明确选择同时开启两者。
     const micConstraint = () => ({channelCount: 1, echoCancellation: true, noiseSuppression: true});
     const inWeChat = () => {
       try {
@@ -4380,29 +4407,6 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         return false;
       }
     };
-    const hasConsentCookie = () => {
-      try {
-        if (typeof document === "undefined" || typeof document.cookie !== "string") return false;
-        return new RegExp("(?:^|;\\s*)" + MEDIA_COOKIE + "=1").test(document.cookie);
-      } catch {
-        return false;
-      }
-    };
-    const writeConsentCookie = () => {
-      try {
-        if (typeof document === "undefined" || typeof document.cookie !== "string") return;
-        const secure = typeof location !== "undefined" && location.protocol === "https:" ? "; Secure" : "";
-        document.cookie = MEDIA_COOKIE + "=1; path=/; max-age=31536000; SameSite=Lax" + secure;
-      } catch {}
-    };
-    // 合并授权拿到的音频轨另存一份（真浏览器才有 getAudioTracks / MediaStream；测试替身里没有就走老路）
-    function keepMicStream(source) {
-      try {
-        if (!source || typeof source.getAudioTracks !== "function" || typeof window.MediaStream !== "function") return;
-        const tracks = source.getAudioTracks().filter(track => track && track.readyState !== "ended");
-        if (tracks.length) grantedMicStream = new window.MediaStream(tracks);
-      } catch {}
-    }
     function dropMicStream() {
       if (!grantedMicStream) return;
       try { for (const track of grantedMicStream.getTracks?.() || []) track.stop?.(); } catch {}
@@ -4410,16 +4414,17 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     }
     async function requestMicStream() {
       if (!cameraApi) return new Error("media unsupported");
+      const attempt = ++micAttempt;
       const before = currentMood;
       setMood("waiting");
       try {
         const mic = await cameraApi.getUserMedia({audio: micConstraint()});
-        if (mediaDeferred || currentFile || inspiration) {
+        if (attempt !== micAttempt || mediaDeferred || currentFile || inspiration) {
           for (const track of mic.getTracks?.() || []) track.stop?.();
           return null;
         }
-        keepMicStream(mic);
-        if (!grantedMicStream) for (const track of mic.getTracks?.() || []) track.stop?.();
+        dropMicStream();
+        grantedMicStream = mic;
         if (currentMood === "waiting") setMood(before === "waiting" ? "ready" : before);
         return null;
       } catch (error) {
@@ -4428,13 +4433,13 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       }
     }
     const gateTipText = wechat => wechat
-      ? "还没拿到权限：点右上角「⋯」→ 设置 → 把麦克风和摄像头都改成「允许」，再点上面的按钮重试。"
+      ? "点右上角「⋯」进入设置，允许需要的权限后再试。"
       : "可在浏览器的网站设置里允许访问，再点上面的按钮重试。";
 
     // 「先不用」只记录暂缓提示，不能写入同意授权的 cookie。
     let mediaDeferred = false;
     try { mediaDeferred = /(?:^|;\s*)pa_media_deferred=1(?:;|$)/.test(document.cookie); } catch {}
-    function showMediaGate(wechat, tip) {
+    function showMediaGate(tip) {
       if (mediaDeferred || currentFile || inspiration) return;
       const gate = el("media-gate");
       if (!gate) return;
@@ -4445,93 +4450,74 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         tipEl.textContent = tip || "";
         tipEl.hidden = !tip;
       }
-      // 微信需要手势授权，保留单独开启麦克风和摄像头的入口。
-      // 其它环境只在没拿到权限时把这两颗亮出来，给人一个能点的手势入口
-      const retry = wechat || !!tip;
-      const mic = el("media-gate-mic");
-      const cam = el("media-gate-cam");
-      if (mic) mic.hidden = !retry;
-      if (cam) cam.hidden = !retry;
     }
     function hideMediaGate() {
       const gate = el("media-gate");
       if (gate) gate.hidden = true;
       if (currentMood === "waiting") setMood("ready");
     }
-    // 提示条上的按钮：都在用户手势里再要一次权限（微信 / 部分浏览器不认页面加载时的那次自动请求）
-    async function askFromGate(kind) {
-      const wechat = inWeChat();
+    async function requestMedia(kind, switchFacing = false) {
       if (!cameraApi) {
-        showMediaGate(wechat, "这个环境不支持麦克风和摄像头，直接点相册选一张图也能探索。");
+        showMediaGate("这个环境不支持麦克风和摄像头，直接点相册选一张图也能探索。");
         return;
       }
-      try {
-        if (kind === "mic") {
-          const error = await requestMicStream();
-          if (error) throw error;
-        } else if (kind === "cam") {
-          const error = await startCamera(false, true);
-          if (error) throw error;
-        } else {
-          const error = await startCamera(false, true, false);
-          if (error) throw error;
-          if (!stream || mediaDeferred || currentFile || inspiration) return;
-          // 摄像头已经可用；麦克风另行申请，拒绝时也不回滚实时画面。
-          await requestMicStream();
+      if (kind !== "mic") {
+        if (openingCamera) return;
+        const error = await startCamera(switchFacing);
+        if (error) {
+          showMediaGate(gateTipText(inWeChat()));
+          return;
         }
-        if (mediaDeferred || currentFile || inspiration) return;
-        writeConsentCookie();
-        play3d("salute");
-        hideMediaGate();
-      } catch {
-        showMediaGate(wechat, gateTipText(wechat));
+        if (!stream || mediaDeferred || currentFile || inspiration) return;
       }
+      if (kind !== "cam") {
+        // 只有明确选择了麦克风才申请，拒绝时保留已经可用的相机画面。
+        const error = await requestMicStream();
+        if (mediaDeferred || currentFile || inspiration) return;
+        if (error && kind === "mic") {
+          showMediaGate(gateTipText(inWeChat()));
+          return;
+        }
+      }
+      if (!el("media-gate")?.hidden) play3d("salute");
+      hideMediaGate();
     }
 
-    async function startCamera(switchFacing = false, explicit = true, withAudio = false) {
-      if (!cameraApi) {
-        cameraFailed = true;
-        showMedia();
-        toast("这个环境不支持实时摄像头，点「拍实物」选一张图吧。");
-        return null;
-      }
+    async function startCamera(switchFacing = false) {
       if (stream && !switchFacing) {
-        enterLive(explicit);
+        enterLive();
         return null;
       }
       stopCamera();
       const attempt = cameraAttempt;
+      openingCamera = true;
       let next = null;
       try {
-        // withAudio：一次弹窗把摄像头和麦克风都要到手
-        next = await cameraApi.getUserMedia(withAudio
-          ? {video: {facingMode: {ideal: facing}}, audio: micConstraint()}
-          : {video: {facingMode: {ideal: facing}}, audio: false});
+        next = await cameraApi.getUserMedia({video: {facingMode: {ideal: facing}}, audio: false});
         if (attempt !== cameraAttempt) {
           for (const track of next.getTracks?.() || []) track.stop?.();
           return null;
         }
         stream = next;
-        if (withAudio) keepMicStream(next);
         cam.srcObject = next;
         await cam.play?.();
+        if (attempt !== cameraAttempt) return null;
         if (camBackdrop) {
           camBackdrop.srcObject = next;
           camBackdrop.play?.().catch(() => {});
         }
-        if (attempt !== cameraAttempt) return null;
-        cameraFailed = false;
-        enterLive(explicit);
+        enterLive();
         return null;
       } catch (error) {
         if (next) for (const track of next.getTracks?.() || []) track.stop?.();
         if (attempt !== cameraAttempt) return null;
         stream = null;
-        cameraFailed = true;
         if (isLive()) setMode("still", false);
         showMedia();
         toast("摄像头没打开。可以从相册选图。", 5000);
         return error || new Error("camera");
+      } finally {
+        if (attempt === cameraAttempt) openingCamera = false;
       }
     }
 
@@ -4605,7 +4591,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         setMood("ready");
         toast("");
       } else {
-        toast("摄像头没在运行，点反转镜头图标重新打开。");
+        toast("摄像头没在运行，点相机图标重新打开。");
       }
     }
     el("resume-live").addEventListener("click", backToLive);
@@ -4627,9 +4613,10 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
           el("camera").click?.();
           return;
         }
-        if (!inspiration && (frozen || point || keyboardPoint)) clearFrozenExploration();
-        facing = facing === "environment" ? "user" : "environment";
-        startCamera(true, true);
+        if (openingCamera) return;
+        // 第一次打开沿用偏好镜头。等新画面就绪后再清除原来的探索。
+        if (stream) facing = facing === "environment" ? "user" : "environment";
+        requestMedia("cam", !!stream);
       });
     }
     el("btn-album").addEventListener("click", () => el("upload").click?.());
@@ -4830,7 +4817,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       openingMic = true;
       let audioStream = null;
       try {
-        // 启动时已经和摄像头一起要到了麦克风：直接用，不再弹第二次；用掉就作废（录完这些轨会停）
+        // 若用户已手动开启麦克风，直接用现有流。录音结束后会停止这些轨道。
         const pre = grantedMicStream
           && (grantedMicStream.getAudioTracks?.() || []).some(track => track && track.readyState !== "ended")
           ? grantedMicStream : null;
@@ -5485,17 +5472,16 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         }
         question.value = queued.text;
       }
-      // 讲稿纸已经展开着（追问）就不再退回小气泡。
-      // 答案到手时他还站在画面上：先让他跑回去蹦进框，卡再浮出来，别一坨东西同时动。
-      // 正文先出来；等他回框这件事排到「讲稿纸展开、头像框真的在画面里」之后再做
-      // 他还在画面上跑：先让他跑回去蹦进框，落进框的那一刻两张卡才一起弹出（见 revealCards）
-      // 实时画面这一轮不做「收卡 → 跳回框里」：卡片原地展开，看山留在原地
-      if (stayInPlace) {
+      // 手机紧凑视图隐藏看山头像框，答案不用等回框动画，直接显示在照片下方。
+      const compactResult = isMobileViewport() && !chatFollowEnabled();
+      chatUnread(compactResult && !!displayBody);
+      if (stayInPlace || compactResult) {
         cancelLater(homeTimer);
         homeTimer = 0;
         pendingReveal = null;
         showSheet();
         revealBody();
+        if (!stayInPlace && mascotAway) mascotHome();
       } else if (mascotAway && frameEl()) {
         cancelLater(homeTimer);
         homeTimer = 0;
@@ -5830,6 +5816,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     function fitExploreViewport() {
       const compact = isMobileViewport();
       chatToggle.hidden = !compact;
+      if (!compact) chatUnread(false);
       // 双栏已显示完整对话，仅退出手机全屏状态，不清空照片、选点和消息。
       if (!compact && call.getAttribute("data-chat-full") === "true") {
         call.removeAttribute("data-chat-full");
@@ -7787,6 +7774,22 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       } catch {}
     }
 
+    // 只收起教程内置示例的失败结果。真实答案、用户换图或新点选都保留。
+    let tutorialPoint = null;
+    window.addEventListener("pointatlas:tutorial-finish", () => {
+      const stamp = tutorialPoint;
+      tutorialPoint = null;
+      if (!stamp || !clock.current(stamp) || !ready || busy || !(missingName || retryAction)) return;
+      clearFrozenExploration();
+      mark(null);
+      mascotHome();
+      setMood("ready");
+      setHint("点一下画面里好奇的东西");
+      setIslandState("intro");
+      actions();
+      toast("刚才没查到答案。再点点杯把或勺子吧！");
+    });
+
     // 无摄像头空状态下的快捷示范图体验（仅用户主动点击时加载）
     async function tryBuiltInSample(filename, exploreSample = false) {
       const before = clock.snapshot();
@@ -7803,6 +7806,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         if (!ready || isLive() || currentFile !== blob
           || !clock.current({version: before.version + 1, selection: 0})) return;
         chatUserAction("point", "");
+        tutorialPoint = {version: before.version + 1, selection: 1};
         await explore({x: 0.5, y: 0.5});
       } catch {
         toast("示范图加载失败，可以点相册选一张图。");
@@ -8608,31 +8612,10 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     renderTrail();
     actions();
     showMedia();
-    // 打开即进入通话：先单独打开摄像头，再单独申请麦克风。
-    // 合并成一个 getUserMedia 请求时，麦克风待授权或被拒会连摄像头一起卡住。
-    // 第一次进来（或微信里每次）先在背景下方给一条提示，说明为什么要这两样权限。
-    (async () => {
-      const wechat = inWeChat();
-      if (mediaDeferred || !cameraApi) return;
-      const first = !hasConsentCookie();
-      if (first || wechat) showMediaGate(wechat, "");
-      const error = await startCamera(false, false, false);
-      if (mediaDeferred || currentFile || inspiration) return;
-      if (!error && stream) {
-        writeConsentCookie();
-        hideMediaGate();
-        await requestMicStream();
-        return;
-      }
-      // 摄像头没有 / 打不开：单独再要一次麦克风。设备缺失才再要，用户拒绝就不再弹第二遍。
-      if (cameraApi && /NotFoundError|NotReadableError|OverconstrainedError/.test(String(error?.name || ""))) {
-        await requestMicStream();
-      }
-      if (first || wechat) showMediaGate(wechat, gateTipText(wechat));
-    })();
-    el("media-gate-agree")?.addEventListener("click", () => { askFromGate("both"); });
-    el("media-gate-mic")?.addEventListener("click", () => { askFromGate("mic"); });
-    el("media-gate-cam")?.addEventListener("click", () => { askFromGate("cam"); });
+    hideMediaGate();
+    el("media-gate-agree")?.addEventListener("click", () => { requestMedia("both"); });
+    el("media-gate-mic")?.addEventListener("click", () => { requestMedia("mic"); });
+    el("media-gate-cam")?.addEventListener("click", () => { requestMedia("cam"); });
     el("media-gate-close")?.addEventListener("click", () => {
       mediaDeferred = true;
       try { document.cookie = "pa_media_deferred=1; path=/; max-age=86400; SameSite=Lax"; } catch {}

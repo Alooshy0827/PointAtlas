@@ -8,7 +8,7 @@
 //   button    info 步按钮文案
 //   play      看山这一步的动作（wave / point / happy / hop）
 export const TUTORIALS = {
-  // 儿童版：首启自动播放，看山带着走，每步一句话
+  // 儿童版：从顶栏主动打开，看山带着走，每步一句话
   child: [
     {
       id: 'child-hello',
@@ -45,8 +45,8 @@ export const TUTORIALS = {
       page: 'explore',
       selectors: ['.topbar-replay'],
       kind: 'info',
-      title: '这个小箭头是「重看教程」',
-      text: '如果忘记了某个图标，点这里就能重新跟我走一遍。空间不够时，它只留下回转箭头图标。',
+      title: '这个小箭头是「新手教程」',
+      text: '点这里就能接着看，也可以从头再看。空间不够时，它只留下回转箭头图标。',
       button: '明白了',
       play: 'wave'
     },
@@ -66,7 +66,7 @@ export const TUTORIALS = {
       selectors: ['#stage-tools'],
       kind: 'info',
       title: '画面下方的小工具',
-      text: '相片图标是「从相册选图」，相机图标是「反转镜头」；拍下照片后还会出现回转箭头，点它回到实时画面。顶栏与画面里的按钮空间不够时，都会自动收成纯图标。',
+      text: '相片图标是「从相册选图」。点相机图标可以「打开相机」，再点就能「反转镜头」。拍照后，点回转箭头回到实时画面。空间不够时只显示纯图标。',
       button: '下一步',
       play: 'point'
     },
@@ -180,7 +180,7 @@ export const TUTORIALS = {
       selectors: ['#stage-tools', '#dock'],
       kind: 'info',
       title: '相机与提问按钮',
-      text: '画面下端有选图、反转镜头与回到实时三个图标；点选物体后主内容框会立即出现，收集、识别、知乎检索与来源核验会显示在更大的工作台里。观点切换位于正文标题「观点 1 / 3」旁边。',
+      text: '点相片选图，点相机打开相机，再点可反转镜头。点选物体后主内容框会立即出现，收集、识别、知乎检索与来源核验会显示在更大的工作台里。观点切换位于正文标题「观点 1 / 3」旁边。',
       button: '下一步',
       play: 'point'
     },
@@ -200,7 +200,7 @@ export const TUTORIALS = {
       selectors: [],
       kind: 'info',
       title: '把设备交给孩子吧',
-      text: '孩子第一次用会由看山带着走完一遍；家长版教程随时可以在设置里重看。',
+      text: '孩子可以点顶栏的「新手教程」跟看山一起试。家长版教程随时可以在设置里重看。',
       button: '开始使用',
       play: 'happy'
     }

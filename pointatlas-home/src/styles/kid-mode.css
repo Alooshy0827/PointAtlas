@@ -1,7 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════
    2026-12-15 · 儿童态基线（用户拍板版）
    拍板结论：
-   ① 儿童态顶栏不保留齿轮，右上角只留「重看教程」+ 模式开关（切回家长态走家长门禁）；
+   ① 儿童态顶栏不保留齿轮，右上角只留「新手教程」+ 模式开关（切回家长态走家长门禁）；
    ② 儿童态不暴露任何功能开关（朗读 / 声音 / 护眼等一律不可由儿童更改）；
    ③ 手记页儿童态保持现状；④ 藏宝图默认只显示当前单元（由负责该页的 agent 落地）；
    ⑤ 视觉沿用同一套纸感体系 + 儿童令牌，不另做卡通皮肤。
@@ -12,9 +12,9 @@
 /* ── 1. 儿童专属元素：家长态一律隐藏 ─────────────────────────────── */
 .home[data-user-mode="parent"] [data-child-only] { display: none !important; }
 
-/* ── 2. 顶栏儿童态：重看教程 + 看山贴纸模式钮 ─────────────────────── */
-/* 「重看教程」按钮：图标 + 四个字都写在按钮上（纯图标儿童看不懂），
-   黄色圆钮改成能放下文字的胶囊；高度与模式钮同为 48px，字号 16px。 */
+/* ── 2. 顶栏儿童态：新手教程 + 看山贴纸模式钮 ─────────────────────── */
+/* 「新手教程」按钮：图标 + 四个字都写在按钮上（纯图标儿童看不懂），
+   浅色胶囊；高度与模式钮同为 48px，字号 16px。 */
 .home[data-user-mode="child"] .topbar .topbar-replay {
   flex: none;
   display: inline-flex; align-items: center; justify-content: center;
@@ -22,14 +22,14 @@
   height: 48px; min-height: 48px; min-width: 48px;
   padding: 0 16px 0 11px;
   border: 2px solid #557fae; border-radius: 999px;
-  background: #ffe075; color: #2c5378;
+  background: #fff9eb; color: #2c5378;
   box-shadow: 0 3px 0 #b4cbd9;
   font: 800 max(16px, 1rem)/1 var(--hand);
   letter-spacing: .02em;
   white-space: nowrap;
   transition: background-color .14s ease, transform .14s ease, box-shadow .14s ease;
 }
-.home[data-user-mode="child"] .topbar .topbar-replay:hover { background: #ffea91; }
+.home[data-user-mode="child"] .topbar .topbar-replay:hover { background: #eaf3ff; }
 .home[data-user-mode="child"] .topbar .topbar-replay:active { transform: translateY(2px); box-shadow: 0 1px 0 #b4cbd9; }
 .home[data-user-mode="child"] .topbar .topbar-replay .tab-ico { width: 22px; height: 22px; flex: none; }
 .home[data-user-mode="child"] .topbar .topbar-replay .replay-label { display: inline-block; }
@@ -51,7 +51,7 @@
   object-fit: cover; background: #fff8e5;
   border: 1.5px solid #78a2c8;
 }
-/* 窄屏：模式钮只留看山头像 + 文字，贴纸不撑破顶栏；重看教程文字必须保留，只收紧内边距与字号 */
+/* 窄屏：模式钮只留看山头像 + 文字，贴纸不撑破顶栏；新手教程文字必须保留，只收紧内边距与字号 */
 @media (max-width: 600px) {
   .home[data-user-mode="child"] .topbar .topbar-mode { height: 48px; padding: 0 10px 0 5px; font-size: max(13px, .8rem); }
   .home[data-user-mode="child"] .topbar .topbar-mode .mode-avatar { width: 30px; height: 30px; }
@@ -89,7 +89,7 @@
   .home[data-user-mode="child"] .topbar .topbar-mode:active { transform: none; }
 }
 
-/* 顶栏空间不足时，儿童态的「重看教程 / 儿童」也收成纯图标；教程里会解释图标含义。 */
+/* 顶栏空间不足时，儿童态的「新手教程 / 儿童」也收成纯图标；教程里会解释图标含义。 */
 .home[data-user-mode="child"] .topbar[data-compact="true"] .topbar-replay,
 .home[data-user-mode="child"] .topbar[data-compact="true"] .topbar-mode {
   width: 48px;

@@ -94,7 +94,7 @@ async function submitDiscover(scene = '') {
   const q = scene ? '' : queryInput.value.trim()
   const chosenScene = scene || ''
   if (!q && !chosenScene) {
-    toast('输入一个户外事物、粘贴知乎链接，或点快捷场景试试～')
+    toast('先输入目标、粘贴知乎链接或选择快捷场景')
     return
   }
   const res = await discoverCustomQuest(q || chosenScene, chosenScene)
