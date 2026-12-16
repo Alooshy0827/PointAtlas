@@ -16,13 +16,16 @@ Security invariants:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+import asyncio
+from dataclasses import dataclass, field
 import os
 import secrets
 import time
 from urllib.parse import urlencode
 
 import httpx
+
+from backend.agents.zhihu_credentials import current as current_access_secret
 
 AUTHORIZE_URL = "https://openapi.zhihu.com/authorize"
 TOKEN_URL = "https://openapi.zhihu.com/access_token"
@@ -53,7 +56,7 @@ def load_oauth_config() -> OAuthConfig:
         app_id=os.getenv("ZHIHU_OAUTH_APP_ID", "").strip(),
         app_key=os.getenv("ZHIHU_OAUTH_APP_KEY", "").strip(),
         redirect_uri=os.getenv("ZHIHU_OAUTH_REDIRECT_URI", "").strip(),
-        access_secret=os.getenv("ZHIHU_ACCESS_SECRET", "").strip(),
+        access_secret=current_access_secret(),
     )
 
 
@@ -167,7 +170,8 @@ async def fetch_user_recent_favorites(config: OAuthConfig, access_token: str, li
         "Content-Type": "application/json",
     }
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(8, connect=3), trust_env=False) as client:
+        # Optional favorites must not hold the profile request open on a slow connection.
+        async with asyncio.timeout(3), httpx.AsyncClient(timeout=3, trust_env=False) as client:
             response = await client.get(USER_FAVORITES_URL, params={"Limit": str(limit)}, headers=headers)
         if response.status_code != 200:
             return []
@@ -187,7 +191,7 @@ async def fetch_user_recent_favorites(config: OAuthConfig, access_token: str, li
             if len(out) >= limit:
                 break
         return out
-    except (httpx.HTTPError, ValueError):
+    except (httpx.HTTPError, TimeoutError, ValueError):
         return []
 
 
@@ -196,6 +200,9 @@ class OAuthSession:
     access_token: str
     expires_at: float
     user: dict
+    favorites: list[dict] = field(default_factory=list)
+    favorites_until: float = 0
+    favorites_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
 
 class ZhihuOAuthStore:

@@ -333,6 +333,12 @@
     const el = id => document.getElementById(id);
     const clock = makeClock();
     const call = el("call");
+    // 脚本启动前图片可能已加载失败。只回退一次，避免备用图也失败时循环。
+    for (const image of document.querySelectorAll?.("img[data-fallback-src]") || []) {
+      const fallback = () => { image.src = image.dataset.fallbackSrc; };
+      if (!image.complete) image.addEventListener("error", fallback, {once: true});
+      else if (!image.naturalWidth) fallback();
+    }
     const subject = el("subject");
     const emptyEl = el("empty");
     const surface = el("surface");
@@ -417,9 +423,11 @@
 
     let tokenPromise;
     let activeSessionToken = "";
+    let releasedFrame = false;
     let imageController;
     let pointController;
     let currentFile = null;
+    let inspiration = "";
     let previewUrl = "";
     let ready = false;
     let point = null;
@@ -1459,13 +1467,18 @@
           {title: "内容指纹", meta: "核验链接与内容指纹", state: "pending"}
         ]
       };
+      if (inspiration) {
+        vfCards.collect = [{title: "奇妙问题", meta: inspiration, state: "done"}];
+        vfCards.recognize = [{title: "确定主题", meta: "从卡片读取问题", state: "running"}];
+        vfCards.search[0].meta = "将按问题查找知乎内容";
+      }
       vfStageState = {collect: "done", recognize: "running", search: "pending", verify: "pending"};
       // 上一轮退场后 refs 已清空；新一轮开始要先直接重置 DOM 标题/状态，
       // 否则挂载瞬间会沿用上一轮的「核验完成」。
       const titleEl = vfTitle || el("vf-title");
       const statusEl = vfStatus || el("vf-status");
       const md5El = vfMd5 || el("vf-md5");
-      if (titleEl) titleEl.textContent = "收集画面线索，逐层核验知乎来源";
+      if (titleEl) titleEl.textContent = inspiration ? "查找问题的知乎来源" : "收集画面线索，逐层核验知乎来源";
       if (statusEl) {
         statusEl.textContent = "核验中";
         statusEl.setAttribute?.("data-state", "running");
@@ -1493,14 +1506,14 @@
       }
       if (event === "recognized") {
         const detail = String(data.detail || currentLabel || "这个细节").trim();
-        vfCards.recognize = [
+        vfCards.recognize = inspiration ? [{title: "问题主题", meta: detail, state: "done"}] : [
           {title: "完成识图", meta: "已辨认你指的位置", state: "done"},
           {title: "认出细节", meta: detail, state: "done"}
         ];
         vfStageState.recognize = "done";
         vfStageState.search = "running";
         vfCards.search = [
-          {title: "生成检索词", meta: "正在把画面线索转成知乎问题", state: "running"},
+          {title: "生成检索词", meta: inspiration ? "正在整理问题关键词" : "正在把画面线索转成知乎问题", state: "running"},
           {title: "等待检索", meta: "即将检索知乎相关内容", state: "pending"}
         ];
         vfSetTitle(`已认出「${detail}」，开始检索知乎`);
@@ -1811,6 +1824,7 @@
     let chainTimer = 0;
 let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落点时要能撤掉
     let chainLastAt = 0;        // 上一拍亮出来的时刻
+    let chainStatus = "";
     let chainSealed = false;    // 答案已到手：不再接新节点
     let chainCollapsed = false; // 已经收拢成一行
     let chainOpen = false;      // 用户点开了「前面还有 N 步」
@@ -1830,6 +1844,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       chainSteps = [];
       chainQueue = [];
       chainLastAt = 0;
+      chainStatus = "";
       chainSealed = false;
       chainCollapsed = false;
       chainOpen = false;
@@ -1971,6 +1986,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       // 「知乎原文 · 答主」由 buildChainSumNode 接着画。
       const parts = [];
       const searches = chainSteps.filter(step => step.kind === "search").length;
+      if (!searches && chainStatus === "unclear") return "来源 · 尚未检索";
       if (searches) parts.push("检索 " + searches + " 次");
       const credit = chainCreditInfo();
       // 候选文章可能在核对时被淘汰，不能作为最终出处。
@@ -2070,7 +2086,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     function chainFromEvent(event, data) {
       if (event === "stage" && data.stage === "vision_queue") return chainNode("queue", "排队", "等图片排好队");
       if (event === "stage" && data.stage === "vision") return chainNode("vision", "看图", "正在辨认这一处");
-      if (event === "recognized") return chainNode("known", "认出", data.detail || "");
+      if (event === "recognized") return chainNode("known", inspiration ? "主题" : "认出", data.detail || "");
       if (event === "searching") {
         chainSearches += 1;
         return chainNode("search", "检索 " + chainMark(chainSearches), data.query || "");
@@ -2084,6 +2100,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     // 链继续播完并收拢，但正文此时已经独立显形，不再被链条阻塞。
     function chainSeal(data) {
       if (chainSealed) return;
+      chainStatus = data?.status || "";
       if (data && data.status === "ok") {
         if (data.mode === "companion") {
           if (!chainHas("fallback")) chainPush(chainNode("fallback", "AI 补充", "没找到合适的原文，由第三方模型先讲讲"));
@@ -3233,6 +3250,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     function startMascot3d() {
       const canvas = el("kanshan-3d");
       if (mascot3d || !canvas || typeof window.requestAnimationFrame !== "function" || typeof document.createElement !== "function") return;
+      if (typeof window.WebGL2RenderingContext !== "function") return;
       let loading;
       try {
         loading = import("./mascot3d.js");
@@ -3460,6 +3478,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     }
 
     function rememberNote(data, source) {
+      if (inspiration) return;  // 灵感照常记入图鉴，但没有可标注的照片。
       const previous = notes.find(note => note.x === point.x && note.y === point.y);
       const sameName = notes.find(note => note.detail === currentLabel);
       const entry = {detail: currentLabel, correctedName, order: previous?.order ?? sameName?.order ?? nextNoteOrder++,
@@ -3746,7 +3765,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     function actions() {
       stop.hidden = !(busy || remoteSpeech || recording);
       retry.hidden = !retryAction;
-      surface.disabled = !(ready || isLive());
+      surface.disabled = !!inspiration || !(ready || isLive());
       question.disabled = !(ready && point) || busy || transcribing;
       el("ask").disabled = question.disabled || !question.value.trim();
       micButton.disabled = canRecordAsr ? (!ready || busy || transcribing) : question.disabled;
@@ -3768,7 +3787,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       if (shareBtn) shareBtn.disabled = !(notes.length > 0 || currentLabel);
       const radarBtn = el("radar-btn");
       if (radarBtn) {
-        radarBtn.hidden = !(ready && !isLive());
+        radarBtn.hidden = !!inspiration || !(ready && !isLive());
         radarBtn.disabled = !!hotspotRequest || busy;
         radarBtn.setAttribute("data-loading", String(!!hotspotRequest));
         radarBtn.setAttribute("data-active", String(photoHotspots.length > 0));
@@ -4133,7 +4152,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     }
 
     function actualArea() {
-      if (isLive()) return null;
+      if (isLive() || inspiration) return null;
       return imageArea(subject.getBoundingClientRect(), subject.naturalWidth, subject.naturalHeight);
     }
 
@@ -4287,7 +4306,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     // 待机（还没识别过任何东西）时手账栏不能空着：镜头打开也照常显示引导与「看山的奇妙问题」轮播，
     // 第一次识别开始（data-explored=true）后才收起来。
     function syncEmpty() {
-      const noMedia = mode === "still" && !currentFile && !stream;
+      const noMedia = mode === "still" && !currentFile && !inspiration && !stream;
       call.setAttribute("data-no-media", String(noMedia));
       const idle = call.getAttribute("data-explored") !== "true" && islandState === "idle";
       emptyEl.hidden = !(noMedia || idle);
@@ -4333,12 +4352,17 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         return;
       }
       if (frozen || point || keyboardPoint) clearFrozenExploration();
+      if (inspiration) {
+        clock.image();
+        setInspiration("");
+        ready = false;
+      }
       collapseIsland();
       mascotHome();
       setMode("camera", false);
       setMood("ready");
       setHint("点一下画面里好奇的东西");
-      toast("实时画面 · 点一下好奇的东西");
+      toast("");
       actions();
     }
 
@@ -4388,7 +4412,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       setMood("waiting");
       try {
         const mic = await cameraApi.getUserMedia({audio: micConstraint()});
-        if (mediaDeferred || currentFile) {
+        if (mediaDeferred || currentFile || inspiration) {
           for (const track of mic.getTracks?.() || []) track.stop?.();
           return null;
         }
@@ -4409,7 +4433,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     let mediaDeferred = false;
     try { mediaDeferred = /(?:^|;\s*)pa_media_deferred=1(?:;|$)/.test(document.cookie); } catch {}
     function showMediaGate(wechat, tip) {
-      if (mediaDeferred || currentFile) return;
+      if (mediaDeferred || currentFile || inspiration) return;
       const gate = el("media-gate");
       if (!gate) return;
       gate.hidden = false;
@@ -4449,11 +4473,11 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         } else {
           const error = await startCamera(false, true, false);
           if (error) throw error;
-          if (!stream || mediaDeferred || currentFile) return;
+          if (!stream || mediaDeferred || currentFile || inspiration) return;
           // 摄像头已经可用；麦克风另行申请，拒绝时也不回滚实时画面。
           await requestMicStream();
         }
-        if (mediaDeferred || currentFile) return;
+        if (mediaDeferred || currentFile || inspiration) return;
         writeConsentCookie();
         play3d("salute");
         hideMediaGate();
@@ -4504,9 +4528,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         cameraFailed = true;
         if (isLive()) setMode("still", false);
         showMedia();
-        toast("摄像头没打开。可以从相册选图。");
-        // 首次授权卡已经显示权限说明，不重复覆盖；其它错误仍用原提示。
-        if (!explicit && el("media-gate")?.hidden === false) uploadError.hidden = true;
+        toast("摄像头没打开。可以从相册选图。", 5000);
         return error || new Error("camera");
       }
     }
@@ -4579,7 +4601,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       mascotHome();
       if (isLive()) {
         setMood("ready");
-        toast("已回到实时画面 · 点一下好奇的东西");
+        toast("");
       } else {
         toast("摄像头没在运行，点反转镜头图标重新打开。");
       }
@@ -4588,7 +4610,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     document.addEventListener?.("keydown", event => {
       if (event.key !== "Escape") return;
       // 正在输入框里打字时按 Esc（关输入法候选、关弹层）不该把整轮探索清掉
-      if (event.target?.closest?.("input,textarea,select,[contenteditable]")) return;
+      if (!memoryOpen && event.target?.closest?.("input,textarea,select,[contenteditable]")) return;
       // 外链提醒 / 确认开着时，Esc 只关这张卡，不穿透去清探索状态
       if (linkGateOpen) { event.preventDefault?.(); dismissLinkGate(); return; }
       // 设置面板开着时，Esc 先收设置
@@ -4603,7 +4625,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
           el("camera").click?.();
           return;
         }
-        if (frozen || point || keyboardPoint) clearFrozenExploration();
+        if (!inspiration && (frozen || point || keyboardPoint)) clearFrozenExploration();
         facing = facing === "environment" ? "user" : "environment";
         startCamera(true, true);
       });
@@ -4889,8 +4911,12 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
 
     function sessionToken() {
       if (!tokenPromise) {
-        tokenPromise = post("/session", {}, 12000).then(data => {
+        const creating = post("/session", {}, 12000).then(data => {
           if (!data.token) throw new Error("未能开启探索，请再试一次。");
+          if (tokenPromise !== creating) {
+            sendRelease(data.token);
+            throw new DOMException("页面已离开", "AbortError");
+          }
           activeSessionToken = data.token;
           const stored = buildMemorySyncPayload(readStoredMemory());
           if (stored) {
@@ -4906,18 +4932,23 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
           }
           return data.token;
         }).catch(error => {
-          tokenPromise = null;
+          if (tokenPromise === creating) tokenPromise = null;
           throw error;
         });
+        tokenPromise = creating;
       }
       return tokenPromise;
     }
 
     function releaseSession() {
+      releasedFrame = !!currentFile && !inspiration;
       const token = activeSessionToken;
       activeSessionToken = "";
       tokenPromise = null;
-      if (!token) return;
+      if (token) sendRelease(token);
+    }
+
+    function sendRelease(token) {
       try {
         if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function"
             && typeof Blob === "function") {
@@ -4975,9 +5006,10 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         mark(point);
         morphRegion();
         layoutChanged();
-        showNote("已认出细节", currentLabel, "正在去知乎翻找写过它的作者和原文…");
-        setHint("已认出细节 · " + currentLabel);
-        setWhisper("认出来啦，是「" + currentLabel + "」！我去知乎翻翻…", 0);
+        const status = inspiration ? "问题主题" : "已认出细节";
+        showNote(status, currentLabel, "正在去知乎翻找写过它的作者和原文…");
+        setHint(status + " · " + currentLabel);
+        setWhisper(inspiration ? "我去查查「" + currentLabel + "」…" : "认出来啦，是「" + currentLabel + "」！我去知乎翻翻…", 0);
       } else if (event === "searching") {
         showNote("正在查知乎", currentLabel, "检索词 · " + data.query);
         setHint("正在查知乎");
@@ -5035,7 +5067,9 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       const uploadController = imageController;
       const signal = uploadController?.signal;
       ready = false;
+      setInspiration("");
       currentFile = file;
+      releasedFrame = false;
       correctedName = "";
       pendingVoiceAsk = null;
       if (fromCamera) {
@@ -5146,7 +5180,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     function chooseImage(file) {
       const error = imageError(file);
       if (error) {
-        toast(error);
+        toast(error, 5000);
         return;
       }
       toast("");
@@ -5250,7 +5284,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       if (!validSources.length) return text;
       let cleaned = text;
       const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const pats = [...new Set(validSources.map(s => esc(String(s.author).trim())).filter(Boolean)), "[^，。！？：:\\s]{1,32}"];
+      const pats = [...new Set(validSources.map(s => esc(String(s.author).trim())).filter(Boolean))];
       for (const pat of pats) {
         cleaned = cleaned.replace(new RegExp("结合知乎作者" + pat + "的(?:解释|分享)来说[，,：:]\\s*", "g"), "");
         cleaned = cleaned.replace(new RegExp("知乎作者" + pat + "(?:这样解释|写过这样一段经历|说的是原文里的那张照片)[。.]?\\s*", "g"), "");
@@ -5266,7 +5300,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       cleaned = cleaned.replace(/原文把([^，。！？]{1,8})比作/g, "有人把$1比作");
       cleaned = cleaned.replace(/原文(?:里|中)?(?:说|写道|提到|讲到|写着)[，,：:]?\s*/g, "");
       let seenAuthor = false;
-      cleaned = cleaned.replace(/(?<![创原合写编知乎])(?:这位)?作者/g, () => {
+      cleaned = cleaned.replace(/(?<!知乎)(?<![创原合著改译写编])(?:这位)?作者(?=说|写|提到|讲|分享|介绍|解释|回忆|认为|发现|举例|告诉|在|觉得)/g, () => {
         if (!seenAuthor) { seenAuthor = true; return "有位朋友"; }
         return "这位朋友";
       });
@@ -5337,7 +5371,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       if (!labels[data.status]) throw new Error("这次探索未能完成，可以再试一次。");
       // 识别不到（提示「再指近一点 / 光线有点暗 / 画面有点模糊」）时不用再「收卡 → 跳回框里」：
       // 讲稿纸原地展开，看山留在画面上。正常识别出来的流程照旧要收回去。
-      stayInPlace = data.status === "unclear";
+      stayInPlace = !!inspiration || data.status === "unclear";
       let displayBody = cleanDisplayText(data.text || "", data);
       showGuide(data.guide);
       // 没有合适出处时，后端会同时给一句通用兜底和一句看山想问，两句话意思重复：
@@ -5372,7 +5406,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       missingName = data.status === "unclear";
       setNameInput(missingName);
       chatFinalizePointName();
-      el("name-detail").hidden = false;
+      el("name-detail").hidden = !!inspiration;
       el("zoom-detail").hidden = !missingName || zoomed;
       // 「换个角度重拍」不再单独占一行：需要重拍时强调底部操作岛里的「实时」按钮。
       const suggestRetake = missingName || data.status === "no_match"
@@ -5398,7 +5432,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       } else if (data.status === "no_match") {
         setMood("curious");
         play3d("encourage");
-        setWhisper("换个角度拍拍全身，或把这个问题带去知乎问问大家～", 3000);
+        setWhisper(inspiration ? "还没找到合适的原文，可以换个问法哦。" : "换个角度拍拍全身，或把这个问题带去知乎问问大家～", 3000);
         showZhihuAskOnly();
       } else if (data.status === "unavailable") {
         setMood("error");
@@ -5410,7 +5444,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
           : data.photo_quality === "blurry" ? "画面有点糊，稳住镜头重拍吧～"
           : missingName ? "换个角度重拍，或放大再指吧～" : "换个角度拍拍全身，或换一处点点看～", 3000);
       }
-      setHint(idleHint("也可以指指别的细节"));
+      setHint(inspiration ? "可以接着问，也可以换个问题" : idleHint("也可以指指别的细节"));
       // 清空记忆之后才回来的答案不许再把记忆写活（代次对不上就整段跳过）
       if (data.memory && (memEpoch === undefined || memEpoch === memoryEpoch)) {
         renderMemory(data.memory);
@@ -5463,12 +5497,28 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     let revealTimer = 0;    // 兜底展开讲稿那 2600ms：换落点时要能撤掉
     let celebrateTimer = 0; // 猜对后先让 happy 起跳，再叠印章入库庆祝
 
+    // A restored browser page can still show the image after the server
+    // released it. Wait for the next tap before resending the selected file.
+    async function restorePoint(version, position, name, message, rename) {
+      await loadImage(currentFile, true);
+      const fresh = clock.snapshot();
+      if (!ready || fresh.version !== version + 1 || fresh.selection !== 0) return;
+      await explore(position, name, {rename: !!name, mayRestore: false});
+      if (message && !rename && !missingName && ready && clock.current({version: fresh.version, selection: 1})) {
+        question.value = message;
+        actions();
+      }
+    }
+
     async function explore(position, message = "", {rename = false, retryStamp = null, mayRestore = true, emotion = ""} = {}) {
       if (!ready || !position) return;
-      ensureMarquee();   // 指了一处才需要抠图浮起：首屏不加载，这里补上
+      if (!inspiration) ensureMarquee();   // 仅点选照片时加载抠图模型
       stayInPlace = false;   // 每一轮先按「正常流程」走；答案回来时再按结果决定要不要留在原地
       if (!message) correctedName = "";
       const nameToRestore = rename ? message : correctedName;
+      if (mayRestore && releasedFrame && currentFile && !inspiration) {
+        return restorePoint(clock.snapshot().version, position, nameToRestore, message, rename);
+      }
       const stamp = retryStamp && clock.current(retryStamp) ? retryStamp : clock.point();
       const memEpoch = memoryEpoch;   // 这一轮发出去时的记忆代次：回来时若已换代（清空过）就不许再写记忆
       cancelLater(busyTimer); busyTimer = 0;
@@ -5499,20 +5549,22 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       if (spot) mascotGoTo(spot.x, spot.y);
       layoutChanged();
       setMood("looking");
-      setWhisper(message ? "让我查查这个问题…" : "我飞过来仔细瞧瞧…", 0);
+      setWhisper(message || inspiration ? "让我查查这个问题…" : "我飞过来仔细瞧瞧…", 0);
       question.value = "";
       busy = true;
       pointController = typeof AbortController === "function" ? new AbortController() : null;
       const controller = pointController;
       const signal = controller?.signal;
       const body = {...stamp, ...point, interaction: "direct", question: message, request_id: stamp.version + "-" + stamp.selection};
+      if (inspiration) body.inspiration = inspiration;
       if (rename) body.rename = true;
       if (emotion) body.emotion = emotion;
       if (zoomed) body.zoomed = true;
       if (frameFromCamera) body.live_capture = true;
-      setHint("看山正在细看这里…");
+      setHint(inspiration ? "看山正在找答案…" : "看山正在细看这里…");
       bodyWait(true);              // 先把他要讲的那段收起来，等他归位再显形
-      showNote("探索中", "让我看看。", "我先看你指的位置，再找能解释它的知乎内容。");
+      if (inspiration) showNote("探索中", message || inspiration, "我去知乎找找答案。");
+      else showNote("探索中", "让我看看。", "我先看你指的位置，再找能解释它的知乎内容。");
       actions();
       const slowTimer = later(() => {
         if (!clock.current(stamp) || !busy || signal?.aborted) return;
@@ -5529,7 +5581,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         if (data.status === "unavailable" || data.status === "no_match") {
           retryAction = () => explore(position, message, {rename, emotion});
         }
-        present(data, rename ? "" : message, memEpoch);
+        present(data, rename ? "" : message || inspiration, memEpoch);
       } catch (error) {
         if (!clock.current(stamp)) return;
         cancelLater(slowTimer);
@@ -5537,25 +5589,22 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         retryAction = () => explore(position, message, {rename, emotion, retryStamp: error instanceof TypeError ? stamp : null});
         if (error.status === 401) {
           tokenPromise = null;
-          if (mayRestore) {
-            // A sleeping tab can outlive its private server session. Reload the
-            // chosen image, preserving a child's correction at that exact point.
-            await loadImage(currentFile, true);
-            const fresh = clock.snapshot();
-            if (!ready || fresh.version !== stamp.version + 1 || fresh.selection !== 0) return;
-            await explore(position, nameToRestore, {rename: !!nameToRestore, mayRestore: false});
-            if (message && !rename && !missingName && ready && clock.current({version: fresh.version, selection: 1})) {
-              question.value = message;
-              actions();
-            }
+          if (inspiration && mayRestore) {
+            await explore(position, message, {emotion, mayRestore: false});
             return;
           }
-          ready = false;
-          retryAction = () => loadImage(currentFile, true);
+          if (mayRestore) {
+            await restorePoint(stamp.version, position, nameToRestore, message, rename);
+            return;
+          }
+          if (!inspiration) {
+            ready = false;
+            retryAction = () => loadImage(currentFile, true);
+          }
         }
         setMood("error");
         play3d("encourage");
-        setHint(idleHint("可以重试，或指一处新细节"));
+        setHint(inspiration ? "可以重试，或换个问题" : idleHint("可以重试，或指一处新细节"));
         setWhisper(error.status === 409 ? "这个位置变了，再指给我看吧～" : "这次没查完，再试一次吧～", 2600);
         showNote("未能完成", "再找一次？", errorText(error));
         chainReset();              // 这次没走完的链直接撤掉
@@ -5579,16 +5628,17 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       if (marquee && typeof marquee.clear === "function") marquee.clear();
       if (wasLive) {
         clearEvidence();
-        missingName = true;
-        setNameInput(true);
-        el("name-detail").hidden = false;
-        el("zoom-detail").hidden = zoomed;
+        missingName = !inspiration;
+        setNameInput(missingName);
+        if (inspiration) retryAction = () => explore(point);
+        el("name-detail").hidden = !!inspiration;
+        el("zoom-detail").hidden = !!inspiration || zoomed;
         setMood("stopped");
         setWhisper("好，先歇一小会儿～", 2400);
-        showNote("已停止", "我们歇一下。", "想继续时，再指一处，或填一个想了解的名称。");
+        showNote("已停止", "我们歇一下。", inspiration ? "可以重试，也可以换个问题。" : "想继续时，再指一处，或填一个想了解的名称。");
         vfCancelPlayback();
         bodyWait(false);           // 链被撤了，正文别再藏着
-        setHint(idleHint("点一下画面里的细节"));
+        setHint(inspiration ? "可以换个问题" : idleHint("点一下画面里的细节"));
         showSheet();
         mascotHome();
       }
@@ -5658,7 +5708,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
           }
           const error = imageError(file);
           if (error) {
-            toast(error);
+            toast(error, 5000);
             return;
           }
           await loadImage(file, false, true);
@@ -5878,9 +5928,20 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         actions();
       };
       activeRecognition.onerror = event => {
-        status.textContent = event.error === "not-allowed"
-          ? "没有麦克风权限，请用文字提问。"
-          : "语音识别暂时不可用（" + event.error + "），请用文字提问。";
+        if (activeRecognition.__discard) return;
+        switch (event.error) {
+          case "not-allowed": case "service-not-allowed": case "NotAllowedError":
+            status.textContent = "没有麦克风权限，可以在浏览器里允许，或直接打字提问。";
+            break;
+          case "audio-capture": case "NotFoundError":
+            status.textContent = "没找到可用的麦克风，可以直接打字提问。";
+            break;
+          case "no-speech":
+            status.textContent = "没听清，可以再说一次，或直接打字提问。";
+            break;
+          default:
+            status.textContent = "语音识别暂时不可用，请用文字提问。";
+        }
       };
       activeRecognition.onend = () => {
         const discarded = activeRecognition.__discard;
@@ -6010,9 +6071,38 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       }
       parkMascot();
     }
+    // 展开来源、追加回答、旋转屏幕都可能改变讲稿的可滚动范围。
+    const sheet = el("sheet");
+    if (sheet && typeof ResizeObserver === "function") {
+      const syncMore = () => {
+        const more = sheet.scrollHeight - sheet.clientHeight - sheet.scrollTop > 2;
+        if (sheet.dataset.more !== String(more)) sheet.dataset.more = String(more);
+      };
+      const observer = new ResizeObserver(syncMore);
+      observer.observe(sheet);
+      observer.observe(el("guide-text"));
+      sheet.addEventListener("scroll", syncMore, {passive: true});
+    }
+
     let memoryHideTimer = 0;
-    function setMemoryOpen(open) {
+    let memoryOpener = null;
+    document.addEventListener?.("keydown", event => {
+      if (event.key !== "Tab" || !memoryOpen || linkGateOpen) return;
+      const dialog = event.target?.closest?.('[aria-modal="true"]');
+      if (dialog && dialog !== memoryPanel) return;
+      const items = Array.from(memoryPanel.querySelectorAll(
+        "button, input, select, textarea, a[href], [tabindex], summary"
+      )).filter(node => node.tabIndex >= 0 && !node.disabled && node.getClientRects().length);
+      const index = items.indexOf(document.activeElement);
+      if (index < 0 || (event.shiftKey ? index === 0 : index === items.length - 1)) {
+        event.preventDefault();
+        (event.shiftKey ? items[items.length - 1] : items[0])?.focus();
+      }
+    });
+    function setMemoryOpen(open, trigger) {
+      if (open && !memoryOpen) memoryOpener = trigger || document.activeElement;
       memoryOpen = !!open;
+      memoryPanel.inert = !memoryOpen;
       cancelLater(memoryHideTimer);
       memoryHideTimer = 0;
       if (memoryOpen) {
@@ -6034,6 +6124,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         memorySubIsland?.setAttribute("data-open", "false");
         if (memorySubIsland) void memorySubIsland.offsetHeight;
         memorySubIsland?.setAttribute("data-open", "true");
+        el("settings-close")?.focus?.({preventScroll: true});
         // 每次打开都从卡顶开始：内容比卡高时（主页限高后卡内自己滚），别停在上次滚到的地方
         // （上次可能停在图鉴区，一打开看不到「设置」标题和声音 / 手记那三颗）。
         const shell = memorySubIsland?.querySelector?.(".sub-island-shell");
@@ -6044,6 +6135,10 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         resetScroll();
         later(resetScroll, 60);
       } else {
+        const opener = memoryOpener && memoryOpener !== document.body && memoryOpener.isConnected !== false
+          ? memoryOpener : settingsTriggers()[0] || document.querySelector?.(".topbar-settings");
+        memoryOpener = null;
+        opener?.focus?.({preventScroll: true});
         avatar.setAttribute("data-sitting", "false");
         memorySubIsland?.setAttribute("data-open", "false");
         // 等设置卡收完，主内容框再回来：两张卡不同时占位，岛不会被挤扁（减少动态效果时立刻回来）
@@ -6064,11 +6159,11 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         trigger.setAttribute("aria-expanded", String(memoryOpen));
       }
     }
-    if (memoryToggle) memoryToggle.addEventListener("click", () => setMemoryOpen(!memoryOpen));
+    if (memoryToggle) memoryToggle.addEventListener("click", () => setMemoryOpen(!memoryOpen, memoryToggle));
     // 不再先 showSheet()：设置打开时主内容框本来就不显示，强行切到讲稿态会让首屏在收起后变成一张空讲稿
     for (const trigger of settingsTriggers()) {
       if (trigger.dataset) trigger.dataset.settingsBound = "1";
-      trigger.addEventListener("click", () => setMemoryOpen(!memoryOpen));
+      trigger.addEventListener("click", () => setMemoryOpen(!memoryOpen, trigger));
     }
     // 兜底事件委托：若宿主框架（如 Vue 顶栏）销毁并重建了 [data-settings-trigger]，依然能打开设置
     if (document && typeof document.addEventListener === "function") {
@@ -6077,7 +6172,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         if (!target || typeof target.closest !== "function") return;
         const trigger = target.closest("[data-settings-trigger]");
         if (!trigger || (trigger.dataset && trigger.dataset.settingsBound === "1")) return;
-        setMemoryOpen(!memoryOpen);
+        setMemoryOpen(!memoryOpen, trigger);
       });
     }
     el("settings-close")?.addEventListener("click", () => setMemoryOpen(false));
@@ -6808,7 +6903,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       const quick = el("radar-quick-btn");
       if (!quick) return;
       const preTap = islandState === "intro" || islandState === "idle";
-      quick.hidden = !(ready && !isLive() && !zoomed && preTap);
+      quick.hidden = !!inspiration || !(ready && !isLive() && !zoomed && preTap);
       quick.disabled = !!hotspotRequest || busy;
       quick.setAttribute("data-loading", String(!!hotspotRequest));
       quick.setAttribute("data-active", String(photoHotspots.length > 0));
@@ -6875,7 +6970,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     }
 
     async function scanHotspots() {
-      if (!ready || isLive() || hotspotRequest) return;
+      if (inspiration || !ready || isLive() || hotspotRequest) return;
       if (photoHotspots.length) {
         const box = el("photo-hotspots");
         if (box) box.hidden = !box.hidden;
@@ -7503,6 +7598,42 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       return "/home/assets/inspirations/" + file;
     }
 
+    // 复用原来的轮播。选题后让出讲解区，仍可继续点别的卡片。
+    function setInspiration(title) {
+      if (!!inspiration !== !!title) (title ? stage : emptyEl).append(el("hot-sparks"));
+      inspiration = title;
+    }
+
+    function exploreInspiration(title) {
+      if (!title || (busy && inspiration === title)) return;
+      clock.image();
+      imageController?.abort();
+      hideMediaGate();
+      stopCamera();
+      clearFrozenExploration();
+      setInspiration(title);
+      currentFile = null;
+      frameFromCamera = false;
+      correctedName = "";
+      pendingVoiceAsk = null;
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      previewUrl = "";
+      subject.removeAttribute("src");
+      subjectBackdrop?.removeAttribute("src");
+      notes = [];
+      nextNoteOrder = 1;
+      renderTrail();
+      el("formats").hidden = true;
+      el("meta-line").hidden = true;
+      el("file-name").textContent = title;
+      el("speech-status").textContent = "";
+      setMode("still", false);
+      ready = true;
+      chatUserAction("type", title);
+      // 仅复用探索会话和讲解流程，不上传卡片插图，也不在图上落点。
+      return explore({x: 0.5, y: 0.5});
+    }
+
     async function loadHotInspirations() {
       const wrap = el("hot-sparks");
       const list = el("hot-sparks-list");
@@ -7521,12 +7652,11 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         const cards = [];
         const shown = items.slice(0, 3);
         shown.forEach((item, index) => {
-          const a = document.createElement("a");
-          a.className = "spark-card";
-          a.dataset.active = "false";
-          a.href = safeSourceUrl(item.url) || "https://www.zhihu.com/";
-          a.target = "_blank";
-          a.rel = "noopener noreferrer";
+          const card = document.createElement("button");
+          card.type = "button";
+          card.className = "spark-card";
+          card.dataset.active = "false";
+          card.setAttribute("aria-label", "探索问题：" + item.title);
           const image = document.createElement("img");
           image.className = "spark-image";
           image.src = inspirationImageFor(item, index);
@@ -7545,14 +7675,14 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
           hint.className = "spark-hint";
           hint.textContent = item.hint || "";
           body.append(tag, title, hint);
-          a.append(image, body);
-          a.addEventListener("click", event => {
-            if (a.dataset.active === "true") return;
-            event.preventDefault();
+          card.append(image, body);
+          card.addEventListener("click", event => {
             setActive(index);
+            exploreInspiration(item.title);
+            if (event.detail === 0) card.focus({preventScroll: true});
           });
-          list.append(a);
-          cards.push(a);
+          list.append(card);
+          cards.push(card);
         });
         let active = 0;
         function renderDots() {
@@ -7629,18 +7759,27 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     }
 
     // 无摄像头空状态下的快捷示范图体验（仅用户主动点击时加载）
-    async function tryBuiltInSample(filename) {
+    async function tryBuiltInSample(filename, exploreSample = false) {
+      const before = clock.snapshot();
+      const attempt = cameraAttempt;
       try {
         const res = await fetch("/assets/" + filename);
         if (!res.ok) throw new Error("示范图暂时无法打开");
         const blob = await res.blob();
+        if (!clock.current(before) || attempt !== cameraAttempt) return;
         blob.name = filename;
-        chooseImage(blob);
+        if (!exploreSample || imageError(blob)) return chooseImage(blob);
+        // 教程中主动点击咖啡杯时，只对这一张内置示例图点选一次。
+        await loadImage(blob);
+        if (!ready || isLive() || currentFile !== blob
+          || !clock.current({version: before.version + 1, selection: 0})) return;
+        chatUserAction("point", "");
+        await explore({x: 0.5, y: 0.5});
       } catch {
         toast("示范图加载失败，可以点相册选一张图。");
       }
     }
-    el("try-coffee").addEventListener("click", () => tryBuiltInSample("sample-coffee.png"));
+    el("try-coffee").addEventListener("click", event => tryBuiltInSample("sample-coffee.png", event.pointatlasExploreSample === true));
     el("try-ticket").addEventListener("click", () => tryBuiltInSample("sample-ticket.png"));
 
     // ── 知乎黑客松可选 OAuth 登录（Token 仅留服务端 HttpOnly Cookie） ────
@@ -8408,7 +8547,19 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     renderSpeechToggle();
     renderFloatToggle();
     initFloating();
-    startMascot3d();
+    // Paint the lightweight mascot first. Defer Three.js on slow links until interaction.
+    if (typeof window.requestIdleCallback === "function") {
+      const connection = window.navigator?.connection;
+      if (connection?.saveData || /^(slow-2g|2g|3g)$/.test(connection?.effectiveType || "")) {
+        window.addEventListener("pointerdown", startMascot3d, {once: true});
+      } else {
+        const schedule = () => window.requestIdleCallback(startMascot3d, {timeout: 3000});
+        if (document.readyState === "complete") schedule();
+        else window.addEventListener("load", schedule, {once: true});
+      }
+    } else {
+      startMascot3d();
+    }
     pollQuestTip();
     avatar.setAttribute("data-away", "false");
     avatar.setAttribute("data-moving", "false");
@@ -8427,7 +8578,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       const first = !hasConsentCookie();
       if (first || wechat) showMediaGate(wechat, "");
       const error = await startCamera(false, false, false);
-      if (mediaDeferred || currentFile) return;
+      if (mediaDeferred || currentFile || inspiration) return;
       if (!error && stream) {
         writeConsentCookie();
         hideMediaGate();
@@ -8480,6 +8631,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
           photo, img: subject, stage,
           getPoint: () => keyboardPoint || point,
           getHotspots: () => photoHotspots,
+          segmentation: call.getAttribute("data-segmentation") !== "off",
           budgetMs, forcedDevice, targetSize, showHud,
         });
         window.__marquee = marquee;

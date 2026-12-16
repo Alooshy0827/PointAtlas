@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from io import BytesIO
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -31,6 +32,7 @@ from backend.explore_speech import fetch_bailian_speech, read_limited, speech_pr
 from backend.explore_timing import PointTiming, timed
 from backend.provenance import attach_source_md5, source_md5
 
+LOG = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/explore")
 MAX_FILE_BYTES = 8 * 1024 * 1024
 SPEECH_PORT = 17860
@@ -102,6 +104,7 @@ class Point(Selection):
     emotion: str = Field(default="", max_length=32)
     zoomed: bool = False
     live_capture: bool = False
+    inspiration: str = Field(default="", max_length=38)
 
 
 class MemorySync(BaseModel):
@@ -115,6 +118,12 @@ class MemorySync(BaseModel):
     active_quest: dict | None = None
     clear_active_quest: bool = False
     treasure_event: dict | None = None
+
+
+@dataclass(frozen=True)
+class Inspiration:
+    title: str
+    label: str
 
 
 @dataclass
@@ -305,6 +314,7 @@ class Session:
     version: int = 0
     selection: int = 0
     frame: Frame | None = None
+    inspiration: Inspiration | None = None
     operation: Point | None = None
     run: PointRun | None = None
     point: tuple[float, float] | None = None
@@ -358,6 +368,20 @@ class Session:
         if self.scene_task is not None and not self.scene_task.done():
             self.scene_task.cancel()
         self.scene_task = None
+
+    def switch_subject(self, version: int, subject: Frame | Inspiration):
+        if self.frame is not None or self.inspiration is not None:
+            self.memory.archive_current_photo()
+        self.interrupt()
+        self.cancel_scene()
+        self.forget_detail()
+        self.first_tellings.clear()
+        self.quiz_cache.clear()
+        self.version, self.selection = version, 0
+        self.frame = subject if isinstance(subject, Frame) else None
+        self.inspiration = subject if isinstance(subject, Inspiration) else None
+        if self.frame is not None:
+            self.warm_scene(self.frame)
 
     def warm_scene(self, frame: Frame):
         """Pre-analyze the uploaded whole image locally in the background before the first click."""
@@ -420,6 +444,11 @@ class Sessions:
         self.entries[token] = Session(touched=self.clock(), workers=self.workers, local_slot=self.local_slot)
         return token
 
+    def release(self, token: str):
+        session = self.entries.pop(token, None)
+        if session is not None:
+            session.close()
+
     def lookup(self, auth: str):
         self.expire()
         scheme, _, token = auth.partition(" ")
@@ -442,6 +471,25 @@ async def current_session(request: Request, authorization: str = Header(default=
 @router.post("/session")
 async def create_session(request: Request):
     return {"token": request.app.state.sessions.create(), "version": 0}
+
+
+class SessionRelease(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(min_length=1, max_length=128)
+
+
+@router.post("/session/release", status_code=204)
+async def release_beacon(body: SessionRelease, request: Request):
+    # sendBeacon cannot set Authorization. A late or duplicate release is harmless.
+    request.app.state.sessions.release(body.token)
+
+
+@router.delete("/session", status_code=204)
+async def release_session(request: Request, authorization: str = Header(default="")):
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise HTTPException(401, "请重新开始探索。")
+    request.app.state.sessions.release(token)
 
 
 @router.post("/image")
@@ -487,15 +535,7 @@ async def upload_image(request: Request, session: Session = Depends(current_sess
         if session.frame is None or frame.digest != session.frame.digest:
             raise stale()
     else:
-        if session.frame is not None:
-            session.memory.archive_current_photo()
-        session.interrupt()
-        session.cancel_scene()
-        session.forget_detail()
-        session.first_tellings.clear()
-        session.quiz_cache.clear()
-        session.frame, session.version, session.selection = frame, version, 0
-        session.warm_scene(frame)
+        session.switch_subject(version, frame)
     return {"version": version, "width": frame.width, "height": frame.height}
 
 
@@ -519,9 +559,11 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
     from backend.agents.narration_audit import audit_narration_rules
     from backend.agents.zhida_narrator import safe_followup_context
 
-    question = point.question.strip()
+    question = point.question.strip() or point.inspiration
     frame = session.frame
-    pixel = round(point.x * (frame.width - 1)), round(point.y * (frame.height - 1))
+    inspiration = session.inspiration
+    if frame is not None:
+        pixel = round(point.x * (frame.width - 1)), round(point.y * (frame.height - 1))
     is_retry_cmd = bool(question and not point.rename and _RETRY_COMMAND.fullmatch(question))
     drill = (previous if point.rename and previous and previous.get("sub_detail")
              and question == previous.get("sub_detail_query") else None)
@@ -529,7 +571,15 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
         # A correction starts a new topic even at the same pixel. The prior
         # answer belongs to the old label and cannot ground the next question.
         previous = prior_answer = None
-    if drill:
+    if inspiration is not None:
+        # The card illustration is decorative. Ground both the initial question
+        # and later turns in the selected topic without running photo recognition.
+        detail = {"status": "recognized", "label": inspiration.label, "object": ""}
+        if is_retry_cmd:
+            question = session.last_question or inspiration.title
+        if previous and prior_answer:
+            detail["previous_explanation"] = prior_answer
+    elif drill:
         detail = {**drill, "label": drill["sub_detail"], "object": drill["label"],
                   "method": "point_name", "point_hierarchy": True}
         detail.pop("sub_detail")
@@ -590,6 +640,7 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
             label = detail["label"]
             detail = {**detail, "status": "needs_confirmation", "candidates": [label],
                       "prompt": f"你想了解的是{label}吗？"}
+    scene_terms = frame.native_cache.scene_terms if frame is not None else []
     status = detail["status"]
     result = {
         "version": point.version, "selection": point.selection,
@@ -624,7 +675,7 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
                 query_detail["emotion"] = point.emotion
             if question or session.memory.long_term or session.memory.treasure_history:
                 photo_ctx = session.memory.build_photo_context(
-                    detail["label"], question, frame.native_cache.scene_terms or detail.get("scene_context", ""))
+                    detail["label"], question, scene_terms or detail.get("scene_context", ""))
                 if photo_ctx:
                     query_detail["photo_context"] = photo_ctx
             explanation = await explain_detail(query_detail, question, on_progress=run.progress)
@@ -674,7 +725,7 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
         if (guide_ok and not guide and result["narration"] != "third_party_ai"
                 and run.memory_generation == session.memory_generation and qwen_followup_available()):
             prev_items = [item for item in session.memory.photo_items if item and item != result["detail"]]
-            other_item = _other_scene_hint(result["detail"], frame.native_cache.scene_terms)
+            other_item = _other_scene_hint(result["detail"], scene_terms)
             need_intro = (not question and cached_telling is None
                           and result["narration"] in {"zhida", "excerpt"})
             intro, guide = await generate_companion_framing(
@@ -707,11 +758,13 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
             elif guide and isinstance(explanation, dict):
                 explanation = {**explanation, "guide": guide}
     run.check_current()
+    if inspiration and result["status"] == "no_match":
+        guide = "还没找到能回答这个问题的原文。你可以换个问法，或点另一张卡片。"
     if not guide:
         guide = build_guidance(
             status=result["status"], mode=result["mode"], label=result["detail"],
             question=question, narration=result["narration"],
-            scene_terms=frame.native_cache.scene_terms, photo_issue=photo_issue,
+            scene_terms=scene_terms, photo_issue=photo_issue,
             persona=session.memory.persona, emotion=point.emotion,
             photo_items=session.memory.photo_items, sub_detail=sub_detail,
             live_capture=point.live_capture,
@@ -734,7 +787,7 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
         session.memory.record_turn(
             detail=result["detail"], question=question, text=result["text"],
             guide=guide, mode=result["mode"],
-            scene_terms=frame.native_cache.scene_terms, emotion=point.emotion,
+            scene_terms=scene_terms, emotion=point.emotion,
             observe=cached_telling is None,
         )
     if remember:
@@ -756,7 +809,7 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
             narration=result["narration"], persona=session.memory.persona,
         )
     stable_label = not point.zoomed and (not detail.get("point_hierarchy") or detail.get("sub_detail"))
-    if (point.interaction == "direct" and not question and status == "recognized"
+    if (frame is not None and point.interaction == "direct" and not question and status == "recognized"
             and (stable_label or detail.get("method") == "child_confirmed")):
         if pixel not in frame.labels and len(frame.labels) >= 64:
             del frame.labels[next(iter(frame.labels))]
@@ -793,7 +846,20 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
 def start_point(point: Point, session: Session) -> PointRun:
     if point.rename and (point.interaction != "direct" or not point.question.strip()):
         raise HTTPException(422, "请输入要改成的物品或部位名称。")
-    if point.version != session.version or session.frame is None or point.selection < session.selection:
+    if point.inspiration:
+        if point.rename or point.live_capture or point.zoomed or point.interaction != "direct":
+            raise HTTPException(422, "灵感问题不需要选图或改名。")
+        if point.version > session.version:
+            from backend.agents.zhihu_search import inspiration_label
+            label = inspiration_label(point.inspiration)
+            if not label:
+                raise HTTPException(422, "这张灵感卡已更新，请刷新后再试。")
+            session.switch_subject(point.version, Inspiration(point.inspiration, label))
+        if session.inspiration is None or session.inspiration.title != point.inspiration:
+            raise stale()
+    elif session.frame is None:
+        raise stale()
+    if point.version != session.version or point.selection < session.selection:
         raise stale()
     if point.selection == session.selection:
         if point != session.operation:
@@ -801,7 +867,9 @@ def start_point(point: Point, session: Session) -> PointRun:
         if session.run is not None:
             return session.run
         # All stream readers disconnected. An identical retry can restart the work.
-    same_detail = session.point == (point.x, point.y) and bool(point.question.strip())
+    same_detail = bool(point.question.strip()) and (
+        session.inspiration is not None or session.point == (point.x, point.y)
+    )
     if point.interaction == "direct" and point.question.strip() and not point.rename and not same_detail:
         raise stale()
     previous = session.detail if same_detail else None
@@ -901,8 +969,8 @@ def _strip_author_for_speech(text: str, answer: dict) -> str:
         if isinstance(src, dict) and str(src.get("author") or "").strip()
     ]
     author_patterns = [re.escape(a) for a in dict.fromkeys(authors)]
-    # Fallback pattern for named Zhihu authors even when sources list is absent.
-    author_patterns.append(r"[^，。！？：:\s]{1,32}")
+    if not author_patterns and answer.get("narration") in {"zhida", "excerpt"}:
+        author_patterns.append(r"[^，。！？：:\s]{1,32}")
     for pat in author_patterns:
         cleaned = re.sub(rf"结合知乎作者{pat}的(?:解释|分享)来说[，,：:]\s*", "", cleaned)
         cleaned = re.sub(rf"知乎作者{pat}(?:这样解释|写过这样一段经历|说的是原文里的那张照片)[。.]?\s*", "", cleaned)
@@ -928,7 +996,7 @@ def _strip_author_for_speech(text: str, answer: dict) -> str:
             return "有位朋友"
         return "这位朋友"
 
-    cleaned = re.sub(r"(?<!知乎)(?<![创原合著改译])(?:这位)?作者", _replace_author, cleaned)
+    cleaned = re.sub(r"(?<!知乎)(?<![创原合著改译写编])(?:这位)?作者(?=说|写|提到|讲|分享|介绍|解释|回忆|认为|发现|举例|告诉|在|觉得)", _replace_author, cleaned)
     cleaned = re.sub(r"\s{2,}", " ", cleaned).strip()
     return cleaned or text
 
@@ -1200,12 +1268,12 @@ def _warm_perspectives(session: Session, perspectives: list, label: str, query: 
                 except asyncio.CancelledError:
                     raise
                 except Exception as error:
-                    print(f"perspective_warm failed id={p.get('id')} attempt={attempt} error={error!r}", flush=True)
+                    LOG.warning("perspective_warm failed attempt=%s error=%s", attempt, type(error).__name__)
                     out = None
                 if isinstance(out, dict) and out.get("status") == "matched":
                     break
-                print(f"perspective_warm retry id={p.get('id')} attempt={attempt} status={(out or {}).get('status')}", flush=True)
                 if attempt == 0:
+                    LOG.info("perspective_warm retry")
                     await asyncio.sleep(0.8)
             if expired():
                 return
@@ -1272,7 +1340,7 @@ async def switch_perspective(body: PerspectiveRequest, session: Session = Depend
         status="ok", mode=base["mode"], label=label, narration=base["narration"],
         question=session.last_question, persona=session.memory.persona, live_capture=live,
         photo_items=session.memory.photo_items, sub_detail=base.get("sub_detail", ""),
-        scene_terms=session.frame.native_cache.scene_terms,
+        scene_terms=session.frame.native_cache.scene_terms if session.frame is not None else [],
     )
     base["followups"] = build_followups(
         base["mode"], label, session.last_question, narration=base["narration"], persona=session.memory.persona,
@@ -1368,8 +1436,10 @@ class DiscoverTreasureRequest(BaseModel):
 
 
 @router.get("/treasure-map")
-async def list_treasures(refresh: bool = False):
-    return await treasure_map.get_treasure_map(refresh=refresh)
+async def list_treasures(request: Request, refresh: bool = False):
+    if refresh:
+        request.app.state.sessions.lookup(request.headers.get("authorization", ""))
+    return await treasure_map.get_treasure_map(refresh=refresh, min_refresh_age=300)
 
 
 @router.post("/treasure-map/discover")

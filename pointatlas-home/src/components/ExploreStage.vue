@@ -23,7 +23,7 @@ const slow = ref(false)
 let loadingTimer
 
 async function fetchText(url, { optional = false } = {}) {
-  const response = await fetch(url, { cache: 'no-store' })
+  const response = await fetch(url, { cache: url === EXPLORE_HTML_URL ? 'no-store' : 'default' })
   if (!response.ok) {
     if (optional) return ''
     throw new Error(`explore asset failed: ${url}`)
@@ -58,7 +58,7 @@ onMounted(async () => {
 
     // 先把作用域样式挂进 head，再插入原始 DOM，避免无样式内容闪出。
     styleEl = document.createElement('style')
-    // dropFontFace：主页 tokens.css 已声明同名 KuaiLe 字体，省掉探索页那份重复下载
+    // dropFontFace：全站共享 /assets/kuai-le.css，跳过旧版探索页的重复字体声明
     styleEl.textContent = scopeCss(css, '.explore-root', { dropFontFace: true })
     document.head.appendChild(styleEl)
 

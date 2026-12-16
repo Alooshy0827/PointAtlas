@@ -99,19 +99,33 @@ async def _get_once(url: str, params: dict, timeout: float, secret: str) -> dict
 
 
 async def _get(url: str, params: dict, timeout: float) -> dict:
-    """带凭证轮换的 GET：当前凭证失效时换下一个候选重试一次。"""
+    """Read-only requests share a single time and attempt budget, including credential rotation."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
     last: ApiUnavailable | None = None
     for attempt in range(2):
         secret = current()
         if not _usable(secret):
             raise ApiUnavailable("api_unconfigured", auth=True)
         try:
-            payload = await _get_once(url, params, timeout, secret)
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                raise last or ApiUnavailable("api_unavailable")
+            payload = await _get_once(url, params, remaining if attempt else remaining * .75, secret)
         except ApiUnavailable as exc:
             last = exc
-            if not exc.auth or attempt == 1:
+            if attempt:
                 raise
-            note_invalid(secret)
+            if exc.auth:
+                note_invalid(secret)
+                continue
+            cause = exc.__cause__
+            transient = isinstance(cause, (httpx.TimeoutException, httpx.ConnectError, TimeoutError))
+            if isinstance(cause, httpx.HTTPStatusError):
+                transient = 500 <= cause.response.status_code < 600
+            if not transient or deadline - loop.time() <= .25:
+                raise
+            await asyncio.sleep(.2)
             continue
         note_valid(secret)
         return payload

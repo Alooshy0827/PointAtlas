@@ -17,7 +17,7 @@
 - **双入口融合架构（Vue 3 新主页 `/home/` + 独立探索页 `/`）**：
   - `/home/`（[pointatlas-home/](pointatlas-home/) → [frontend/home/](frontend/home/)）：蓝色暖绒感 + 液态玻璃材质统一视觉，同文档内嵌探索舞台、顶部「我的收藏」（印章库 + 主题星球）、看山头顶动态消息栈与「今天有什么」今日灵感卡片窗。
   - `/`（[frontend/explore.html](frontend/explore.html)）：保留轻量独立探索页与知乎 OAuth 根路径回调（`/?authorization_code=...`），与 `/home/` 共享同一套 `localStorage` 与后端会话接口。
-- **Apple 风格暖金流光主体浮起**：浏览器端内置轻量级 Apache-2.0 ONNX 分割模型（`u2netp.onnx`，4.4 MB WASM 整图缓存，无需重复上传），点选物体时主体自动抠图浮起、背景微暗并流淌暖金光晕，无需手动开启开关。
+- **暖金流光主体浮起**。安装[可选抠图资源](#浏览器抠图资源可选)后，首次点选照片或扫描时，浏览器按需加载模型，在本地分割主体并显示暖金光晕。缺少资源或超时时仍可点选探索。
 - **3D / 线稿双态刘看山**：支持待命呼吸、跑向落点、跳回头像框讲述、设置面板坐姿等完整状态机；浏览器缺少 WebGL 时自动无感降级为手绘线稿。
 - **整图好奇雷达（找宝藏点）**：一键扫描整张照片，自动标出多个值得探索的好奇光点（48px 触控友好热区），配合流光扫描动画引导孩子逐个点开。
 - **实景拍摄 vs 照片上传差异化引导**：实时摄像头冻结帧模式鼓励近距离安全观察；相册上传照片模式严格拦截「闻一闻 / 摸一摸 / 拿起来」等脱离实物的现实动作提示，仅引导观察画面细节与联想原理。
@@ -30,7 +30,7 @@
 - **可选知乎黑客松 OAuth 2.0 登录**：完全不强制登录即可匿名完整体验；服务端配置 OAuth 凭证后，自动展示登录入口，支持查看知乎账号昵称/收藏并记录黑客松社区互动。
 - **印章星球收藏系统**：每次成功发现自动收录本机图鉴印章，由服务端 `GET /api/explore/planets` 与 `POST /api/explore/topic/classify` 结合规则与知乎检索归入 **动物 / 植物 / 太空 / 建筑 / 自然 / 生活 / 迷雾** 主题星球。
 
-### 3. 最大化知乎召回 + 严格门控第三方模型兜底（零冷场拒答）
+### 3. 知乎检索与第三方模型补充
 - **第一层 · 穷尽知乎真实联系**：
   - 先大后小层级识图 + 局部细节一键下钻；
   - 检索与匹配支持「标题精确命中 + 正文代词指代句」二次利用、自然中文科普句式覆盖、复合零件自动退阶（如 `航天服颈环 → 航天服`、`留声机喇叭 → 留声机`）及父物体知乎补救检索（如 `刻度弧 → 六分仪`）；
@@ -55,11 +55,19 @@
 
 ### 1. 环境准备
 
-使用 Python 3.12+ 创建虚拟环境并安装探索网页依赖：
+探索网页使用 Python 3.12+。以下命令从项目根目录执行，Windows 下请将 `.venv/bin/python` 替换为 `.venv\Scripts\python.exe`。
 
 ```sh
 python3 -m venv .venv
-.venv/bin/pip install -r requirements-explore.txt
+.venv/bin/python -m pip install -r requirements-explore.txt
+```
+
+如果镜像提示找不到固定版本，请核对 Python 版本和镜像同步状态，可切换到已同步的可信包源。离线部署时，先在相同操作系统、CPU 架构和 Python 版本的联网设备制作安装包，再将整个目录复制到目标机。示例使用项目外的相邻目录。
+
+```sh
+.venv/bin/python -m pip wheel -r requirements-explore.txt --wheel-dir ../pointatlas-wheels
+# 在目标机创建虚拟环境后运行
+.venv/bin/python -m pip install --no-index --find-links ../pointatlas-wheels -r requirements-explore.txt
 ```
 
 **从旧命名升级的设备**需要在首次启动前迁移一次。新安装可跳过。先停止本地控制台和投影进程，把系统环境、服务配置和启动脚本中的旧配置前缀改为 `POINTATLAS_`，保留原值。项目根目录的 `.env` 交给下方工具处理。运行时输入旧版 `.env.example` 中 `_GUIDE_V2` 前面的实际前缀。
@@ -77,11 +85,10 @@ Windows PowerShell 下第一行改用 `$OLD_PREFIX = Read-Host '原配置前缀'
 如需二次开发 Vue 3 新主页（仓库已包含构建好的 `frontend/home/`，仅运行服务端无需 Node 构建）：
 
 ```sh
-cd pointatlas-home && npm install && npm run build
-rm -rf ../frontend/home && cp -R dist ../frontend/home
+(cd pointatlas-home && npm ci && npm run build:home)
 ```
 
-在**服务端运行账户**安装并完成官方知乎 CLI 认证（`zhihu-cli`）。仅首次安装且没有 `.env` 时复制模板。**切勿提交真实密钥。**
+需要检索真实原文时，在**服务端运行账户**安装并认证官方知乎 CLI（`zhihu-cli`），或配置知乎开放平台 HTTP 凭证。仅首次安装且没有 `.env` 时复制模板。**切勿提交真实密钥。**
 
 ```sh
 test -e .env || cp .env.example .env
@@ -93,37 +100,77 @@ test -e .env || cp .env.example .env
 |---|---|---|
 | `POINTATLAS_EXPLORE_HOST` / `PORT` | 探索网页监听地址与端口 | `127.0.0.1` / `18765` |
 | `POINTATLAS_VISION_PROVIDER` | 点选识图：`local` / `qwen` / `deepseek` | `local` |
+| `POINTATLAS_QWEN_VISION_API_KEY` | Qwen 视觉凭证，未设置时尝试 `POINTATLAS_BAILIAN_TTS_API_KEY` 或 `DASHSCOPE_API_KEY` | 空 |
 | `POINTATLAS_QWEN_VISION_MODEL` | 百炼视觉模型（`qwen` 模式） | `qwen3-vl-plus` |
+| `POINTATLAS_DEEPSEEK_API_KEY` | DeepSeek 视觉凭证，未设置时读取 `DEEPSEEK_API_KEY` | 空 |
+| `POINTATLAS_DEEPSEEK_VISION_MODEL` | DeepSeek 视觉模型，未设置时读取 `DEEPSEEK_VLM_MODEL` | `deepseek-flash` |
 | `POINTATLAS_FOLLOWUP_PROVIDER` | 多轮追问与陪伴引导：`zhida` / `qwen` | `zhida` |
 | `POINTATLAS_QWEN_TEXT_MODEL` | 百炼文本模型（`qwen` 追问 / 猜猜看 / 默认兜底） | `qwen-plus` |
 | `POINTATLAS_FALLBACK_LLM_ENABLED` | 知乎完全无关联时是否启用第三方模型兜底 | `true` |
 | `POINTATLAS_FALLBACK_LLM_BASE_URL` / `MODEL` / `API_KEY` | 可选：独立 OpenAI 兼容第三方模型网关（需 HTTPS，留空则复用 Qwen 文本通道） | 空 |
 | `POINTATLAS_REMOTE_TTS` | 设为 `1` 开启定制语音朗读 | `0` |
-| `POINTATLAS_TTS_PROVIDER` | `bailian`（百炼复刻音色）或 `loopback` | `bailian` |
+| `POINTATLAS_TTS_PROVIDER` | `bailian`（百炼复刻音色）或 `loopback` | `loopback` |
 | `POINTATLAS_BAILIAN_TTS_API_KEY` / `VOICE` / `WORKSPACE` | 阿里云百炼 API Key、绑定 `qwen-audio-3.1-tts-flash` 的音色 ID 与可选工作区 | 空 |
 | `POINTATLAS_BAILIAN_ASR_MODEL` | 语音追问转写模型 | `qwen3-asr-flash` |
 | `POINTATLAS_ZHIHU_CLI` / `TIMEOUT` | 知乎 CLI 绝对路径与搜索超时秒数 | 自动查找 / `10` |
 | `POINTATLAS_ZHIHU_ACCESS_SECRET` / `SECRETS` | 可选：知乎开放平台 HTTP API 降级与多凭证轮换（逗号或空白分隔） | 空 |
 | `ZHIHU_OAUTH_APP_ID` / `APP_KEY` / `REDIRECT_URI` | 可选：知乎黑客松 OAuth 2.0 登录配置（留空自动隐藏入口） | 空 |
 
+#### 浏览器抠图资源（可选）
+
+源码不含抠图模型及 WASM 运行库。在部署机器上运行以下命令，共下载约 25.4 MiB。脚本逐个校验文件大小和 SHA-256，跳过已验证文件。已有文件不匹配时会停下，请先核对来源并备份。装好后重新启动探索服务。
+
+```sh
+.venv/bin/python tools/install_marquee.py
+.venv/bin/python tools/install_marquee.py --check
+```
+
+离线安装可从已验证的同版环境复制 `frontend/assets/models/u2netp/` 和 `frontend/assets/vendor/marquee/` 到对应位置，只运行第二条命令。独立页 `/?marquee=1` 显示耗时调试信息，`/?marquee=0` 可关闭效果。抠图和[本机点选识图](#本机视觉模型说明local-模式)是两项独立功能。
+
 ### 2. 启动与一键自检
 
 ```sh
+# 快速检查，无需预先启动网页服务。去掉 --json 可阅读文字报告
+.venv/bin/python tools/check_deploy.py --json
+
+# 可选。验证本机模型时，单独启动推理进程，用项目自带咖啡样图实测
+POINTATLAS_VISION_PROVIDER=local .venv/bin/python tools/check_deploy.py --deep --json
+
 # 启动服务（同时提供 / 与 /home/）
 .venv/bin/python run_explore.py
+```
 
-# 部署前自检（加 --json 输出机器可读报告）
-PYTHONPATH=. .venv/bin/python tools/check_deploy.py
+自检覆盖依赖、静态资源、识图、知乎 CLI、抠图、语音与登录配置，并在进程内请求两个页面、主页入口脚本与样式、健康接口、白名单资源和新会话。未安装本机模型、未设置知乎检索或缺少抠图资源会报 `warn`，退出码仍为 0。页面无法访问、明确配置的识图凭证缺失或模型安装不完整等错误会报 `fail`，退出码为 1。
 
-# 运行核心后端回归测试（15 个模块，266 项）
+`--deep` 在本机识图模式下需要可用的模型和独立进程所需的内存，结束时关闭此次启动的进程。云端识图仅检查配置，不发送图片。CLI 版本检测不能验证登录和检索额度。服务运行后可访问 `GET /api/explore/health` 查看当前识图和检索通道状态。
+
+独立入口与 `uvicorn backend.explore_web:app --env-file .env --workers 1` 共用本机模型生命周期。会话保存在单个进程里，重启会清空当前会话。已就绪的本机模型意外退出后，服务会在约 15 秒内尝试恢复，之后至少间隔 5 分钟再尝试。首次启动失败时请查看自检结果和模型日志。
+
+网页和接口按同源部署，不开放跨域。按服务识别的客户端地址限制一分钟内的请求数，创建会话 90 次，点选和流式点选合计 60 次。多人共用反向代理时请正确指定受信的代理地址。超频返回 `429` 和 `Retry-After`。释放会话和停止任务不计入限额。藏宝图普通读取公开，强制刷新要带当前会话，5 分钟内复用刚生成的结果。
+
+页面与 API 不存入浏览器缓存。带构建哈希的主页资源可长期缓存，其余静态资源通过 ETag 复核。两个页面共用按字符拆分的 WOFF2 字体，保留原 TTF 与授权文件。如需更新常用字集，在安装了 `fonttools[woff]` 的开发环境运行 `python tools/build_web_fonts.py` 即可。
+
+### 3. 演示前检查与降级预案
+
+- 演示真实答主和原文前，先用部署设备点选咖啡样图，确认返回名称、作者与出处。准备同版本且已授权的备用服务或备用网络。儿童可直接探索灵感卡，跳转知乎原文需要家长模式。
+- 无视觉模型时，点选后使用「填写名称」输入「咖啡杯」，或直接从灵感卡探索。这两条路径仍需知乎检索通道才能展示真实原文。
+- 无知乎凭证或服务中断时，可演示拍照、选点和填写名称。页面会提示检索不可用。若需展示完整效果，可事先用获准公开的样图录制一次成功探索，保留来源并标注为录屏。
+
+### 4. 验证探索网页
+
+后端用例使用探索网页依赖，前端用例需要 Node.js。用命令输出核对当前测试数。桌面与投影端的全量测试另需 `requirements.txt`、对应模型、语音素材及设备支持。
+
+```sh
+# 运行核心后端与部署自检回归
 PYTHONPATH=.:tests .venv/bin/python -m unittest \
   tests.test_point_vision tests.test_object_detail tests.test_source_match \
   tests.test_explanation tests.test_explore_web tests.test_finals_features \
   tests.test_zhida_narrator tests.test_guide_dialogue tests.test_single_point_name \
   tests.test_explore_session tests.test_explore_timing tests.test_vision_optimization \
-  tests.test_zhihu_oauth tests.test_planets_and_fallback tests.test_fallback_algorithm
+  tests.test_zhihu_oauth tests.test_planets_and_fallback tests.test_fallback_algorithm \
+  tests.test_check_deploy tests.test_explore_reliability tests.test_treasure_map
 
-# 运行前端交互单测（61 项）
+# 运行前端交互单测
 node --test tests/frontend/*.test.cjs
 ```
 
@@ -136,10 +183,10 @@ node --test tests/frontend/*.test.cjs
 | 位置 | 用途 |
 |---|---|
 | `backend/` | FastAPI 探索服务、层级视觉识别、知乎检索与多级匹配、直答 / Qwen / 第三方兜底讲述、CLI→HTTP API 容错与凭证轮换、印章星球分类、知乎 OAuth 2.0、分段并行 TTS/ASR 与记忆模块 |
-| `frontend/` | 独立探索网页（`explore.html` / `explore.css` / `explore.js`）、暖金主体浮起动效（`object-highlight.mjs` / `marquee-worker.js` + `u2netp.onnx`）、3D/线稿刘看山与已构建的新主页产物 `frontend/home/` |
+| `frontend/` | 独立探索网页（`explore.html` / `explore.css` / `explore.js`）、暖金主体浮起动效（`object-highlight.mjs` / `marquee-worker.js` + 另行安装的 `u2netp.onnx`）、3D/线稿刘看山与已构建的新主页产物 `frontend/home/` |
 | `pointatlas-home/` | Vue 3 + Vite 融合新主页源码（顶栏收藏、印章库、星球库、消息栈、卡片窗与内嵌探索舞台） |
 | `app/` | Windows 桌面摄像头、指尖检测、平面标定、投影窗口与音频播放 |
-| `tests/`、`tools/` | 前后端自动化回归测试（后端 266 项 + 前端 61 项）、部署自检（`check_deploy.py`）与实景评测脚本 |
+| `tests/`、`tools/` | 前后端自动化回归测试、部署自检（`check_deploy.py`）与实景评测脚本 |
 | `assets/`、`third_party/` | 官方刘看山原图素材、固定提示音与第三方组件及随附许可 |
 | `docs/` | 项目简介、前端功能与交互接口清单、参赛产品说明计划书、评测报告与验收记录 |
 
@@ -157,14 +204,14 @@ node --test tests/frontend/*.test.cjs
 
 - 公开演示采用团队有权展示的图片和实物，并标明实际采用的知乎作者及原文出处。本届赛事规则以知乎官网为准。
 - 刘看山原图存放在 `assets/kanshan`，源自官方三视图素材包。[赛事官方三视图包](https://hackathon-s3.event.zhihu.com/assets/kanshan-three-views.zip)
-- 浏览器端主体分割使用开源轻量模型 `u2netp.onnx`（Apache-2.0 许可），运行于本地 ONNX Runtime Web WASM。
+- 可选抠图使用 [rembg 发布的 u2netp.onnx](https://github.com/danielgatis/rembg/releases/tag/v0.0.0) 和 [ONNX Runtime Web](https://www.npmjs.com/package/onnxruntime-web/v/1.22.0-dev.20250409-89f8206ba4)。来源、固定版本与校验值见 [安装脚本](tools/install_marquee.py)。再分发时请分别核对权重和运行库的许可及声明要求。
 - 示范车票为团队原创图形（无乘客信息）；小猫（`chelsea`）与咖啡杯（`coffee`）来自 scikit-image CC0 公开样本，宇航员（`astronaut`）为 NASA 公域照片。[scikit-image 样本许可说明](https://scikit-image.org/docs/stable/api/skimage.data.html)
 
 ### 本机视觉模型说明（`local` 模式）
 
 macOS 上可双击本目录的「启动探索网页.command」启动服务，随后访问 `http://127.0.0.1:18765/home/` 或 `http://127.0.0.1:18765/`。
 
-本机默认视觉模式使用 Qwen3-VL-4B-Instruct（官方固定版本 `1cd86afb9a95c410a6038ab3b40d8b578c892266`），下载后核对 SHA-256 放入对应目录即可离线识图（也可配置 `POINTATLAS_VISION_PROVIDER=qwen` 或 `deepseek` 使用云端识图）：
+本机识图需要两份 Qwen3-VL-4B-Instruct 权重和与操作系统、CPU 架构匹配的 `llama-server`。将服务程序及其依赖库放入 `models/qwen3-vl-4b/llama-b12602/` 或 `models/point-vision/llama-b12602/`，Windows 下文件名为 `llama-server.exe`，其他平台需要执行权限。下载下表权重并核对 SHA-256，放到指定位置后使用 `--deep` 验证。本机识图可离线运行，知乎检索仍需网络。也可配置 `POINTATLAS_VISION_PROVIDER=qwen` 或 `deepseek` 和对应凭证使用云端识图。
 
 | 官方文件 | 本地位置 | SHA-256 |
 |---|---|---|

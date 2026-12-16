@@ -29,6 +29,13 @@ test("设置分五组：家长与模式 / 新手教程 / 声音与讲解 / 隐�
   }
 });
 
+test("设置弹窗聚焦关闭按钮，Tab 循环，关闭时解除背景禁用并回到入口", () => {
+  assert.match(dialog, /@keydown.tab="loopTab"/);
+  assert.match(dialog, /querySelector\('\.x'\)\.focus/);
+  assert.match(dialog, /sibling\.inert = true/);
+  assert.match(dialog, /onBeforeUnmount\([\s\S]*?sibling\.inert = false[\s\S]*?trigger\?\.focus/);
+});
+
 test("模式切换与教程重看都在设置里，且儿童态不显示教程入口", () => {
   assert.match(dialog, /@click="switchMode"/);
   assert.match(dialog, /toggleUserMode\(\)/);

@@ -5,7 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#fff8e5">
   <title>指间万象 · 知乎探索</title>
+  <meta name="description" content="拍张照片，点一点好奇的地方，和刘看山一起找答案。还能追问、玩猜猜看，把发现记进手记。">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="指间万象 PointAtlas · 看到什么，就问什么">
+  <meta property="og:description" content="拍张照片，点一点好奇的地方，和刘看山一起找答案。还能追问、玩猜猜看，把发现记进手记。">
+  <meta property="og:image" content="/assets/sample-coffee.png">
+  <meta property="og:image:alt" content="指间万象的咖啡示例图">
   <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/assets/kuai-le.css">
   <link rel="stylesheet" href="/assets/explore.css">
   <link rel="stylesheet" href="/assets/object-highlight.css">
 </head>
@@ -42,7 +49,7 @@
     <button type="button" class="solo-mode" id="solo-mode" data-mode="child"
             aria-label="儿童模式：点这里由家长解锁" title="儿童模式：点这里由家长解锁">
       <img class="solo-mode-avatar" src="/assets/kanshan-line-front.png" alt="" aria-hidden="true" draggable="false"
-           onerror="if(this.dataset.fb!=='1'){this.dataset.fb='1';this.src='/assets/kanshan-front.png';}">
+           data-fallback-src="/assets/kanshan-front.png">
       <span class="solo-mode-label">儿童</span>
     </button>
     <button type="button" class="solo-settings" id="btn-settings" data-settings-trigger
@@ -77,6 +84,7 @@
 
   <!-- 背景层：实时摄像头 / 冻结帧 / 你选的图，铺满全屏 -->
   <main class="stage" id="stage" data-mood="ready" data-busy="false" data-zoomed="false">
+    <p class="live-tip">点一下画面，就能拍照探索</p>
     <!-- 剪映式背景填充：画面外的那圈空白，用同一帧放大模糊铺满，不留纸色底 -->
     <video class="media-backdrop" id="cam-backdrop" playsinline muted aria-hidden="true"></video>
     <img class="media-backdrop" id="subject-backdrop" alt="" aria-hidden="true">
@@ -116,8 +124,9 @@
   <!-- 没有摄像头、也没选图时的空状态。放在 stage 外面：stage 是 position:fixed，自带一层堆叠上下文，
        空状态要骑到左栏的岛上面去（桌面双栏默认放左栏），就必须跟 stage 平级。 -->
   <div class="empty" id="empty" hidden>
+    <small class="empty-brand">指间万象 · 看到什么，就问什么</small>
     <strong>把镜头对准好奇的东西</strong>
-    <span>可以从相册选图，也可以先试试示例</span>
+    <span>可选相册或示例图，刷新会重置当前画面</span>
     <div class="empty-samples" aria-label="快速体验示范图">
       <button type="button" class="pill small" id="try-coffee">试试咖啡杯</button>
       <button type="button" class="pill small" id="try-ticket">试试旧车票</button>
@@ -146,11 +155,11 @@
        data-away="false" data-facing="right" data-moving="false">
     <button type="button" class="kanshan-body" id="kanshan-body" aria-label="刘看山，点击打招呼或拖动小窗" title="点我打招呼，或按住拖我到别处">
       <img src="/assets/kanshan-line-front.png" alt="刘看山" id="kanshan" class="pose-img" draggable="false"
-           onerror="if(this.dataset.fb!=='1'){this.dataset.fb='1';this.src='/assets/kanshan-front.png';}">
+           data-fallback-src="/assets/kanshan-front.png">
       <img src="/assets/kanshan-line-side.png" alt="" aria-hidden="true" class="pose-img pose-side" draggable="false"
-           onerror="if(this.dataset.fb!=='1'){this.dataset.fb='1';this.src='/assets/kanshan-side.png';}">
+           data-fallback-src="/assets/kanshan-side.png">
       <img src="/assets/kanshan-line-profile.png" alt="" aria-hidden="true" class="pose-img pose-profile" draggable="false"
-           onerror="if(this.dataset.fb!=='1'){this.dataset.fb='1';this.src='/assets/kanshan-profile.png';}">
+           data-fallback-src="/assets/kanshan-profile.png">
       <!-- 3D 刘看山：WebGL 可用时由 explore.js 接管，线稿自动隐藏 -->
       <canvas id="kanshan-3d" class="mascot-3d" width="124" height="124" aria-hidden="true"></canvas>
       <!-- 命中区：可点的按钮只有 92px（贴着他脚底的小窗），3D 画布是 168px、头和耳朵都在按钮之外——
@@ -276,7 +285,7 @@
           <div class="nudge-card" id="guide-nudge-card">
             <span class="nudge-avatar" aria-hidden="true">
               <img src="/assets/kanshan-line-front.png" alt="" draggable="false"
-                   onerror="if(this.dataset.fb!=='1'){this.dataset.fb='1';this.src='/assets/kanshan-front.png';}">
+                   data-fallback-src="/assets/kanshan-front.png">
             </span>
             <div class="nudge-body">
               <span class="nudge-kicker" aria-hidden="true">刘看山</span>
@@ -556,10 +565,10 @@
       </nav>
       <p class="speech-status" id="speech-status" role="status"></p>
     </div>
-
-    <!-- 提示气泡（从岛上方弹出） -->
-    <p class="toast" id="upload-error" role="alert" hidden></p>
   </section>
+
+  <!-- 脱离可移动的操作岛，错误提示始终贴在顶栏下方。 -->
+  <p class="toast" id="upload-error" role="alert" hidden></p>
 
   <!-- 放大画面时的临时入口 + 整图好奇雷达 + 可选知乎登录入口 -->
   <button type="button" class="zhihu-login-pill" id="zhihu-login-pill" data-parent-only hidden aria-label="知乎登录" title="可选连接知乎账号，记录知乎社区互动">

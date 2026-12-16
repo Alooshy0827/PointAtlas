@@ -1,7 +1,7 @@
 <script setup>
 // 设置：全站唯一入口（顶栏齿轮，三个页面都在）。分组：家长与模式 / 新手教程 / 声音与讲解 / 隐私与数据 / 关于。
 // 看山自己那张设置卡（讲解风格、提问频次、镜头方向、图鉴）仍由探索页脚本管，这里给一个入口过去。
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { state, clearAll, toggleUserMode, openPage, restPrefs, updateRestPrefs, usageToday } from '../store/home.js'
 import { requestTutorial } from '../lib/onboarding.js'
 import { writeJSON } from '../lib/storage.js'
@@ -9,6 +9,22 @@ import { useEscape } from '../lib/useEscape.js'
 import { KEYS } from '../config.js'
 
 const build = __HOME_BUILD__
+const dialog = ref(null)
+const opener = document.activeElement
+const background = []
+
+// 开关项会动态增减或禁用。每次按 Tab 只在当前可用的控件中循环。
+function loopTab(event) {
+  const buttons = [...dialog.value.querySelectorAll('button:not(:disabled)')]
+    .filter(button => button.getClientRects().length)
+  const first = buttons[0]
+  const last = buttons.at(-1)
+  if (event.shiftKey ? event.target === first : event.target === last) {
+    event.preventDefault()
+    const destination = event.shiftKey ? last : first
+    destination?.focus()
+  }
+}
 const confirmClear = ref(false)
 const saved = ref('')
 const speechOn = ref(true)
@@ -83,20 +99,41 @@ function openExploreSettings() {
 
 function askClear() {
   confirmClear.value = true
+  nextTick(() => dialog.value?.querySelector('[data-cancel-clear]')?.focus())
 }
 
 function doClear() {
-  confirmClear.value = false
+  cancelClear()
   clearAll()
+}
+
+function cancelClear() {
+  confirmClear.value = false
+  nextTick(() => dialog.value?.querySelector('[data-ask-clear]')?.focus())
 }
 
 onMounted(() => {
   speechOn.value = readSpeech()
   refreshRest()
+  if (!dialog.value) return
+  const overlay = dialog.value.parentElement
+  for (const sibling of overlay.parentElement.children) {
+    if (sibling !== overlay && !sibling.inert) {
+      sibling.inert = true
+      background.push(sibling)
+    }
+  }
+  dialog.value.querySelector('.x').focus({ preventScroll: true })
+})
+
+onBeforeUnmount(() => {
+  for (const sibling of background) sibling.inert = false
+  const trigger = opener?.matches?.('.topbar-settings') ? opener : document.querySelector('.topbar-settings')
+  trigger?.focus({ preventScroll: true })
 })
 
 useEscape(() => {
-  if (confirmClear.value) confirmClear.value = false
+  if (confirmClear.value) cancelClear()
   else state.settings = false
 })
 </script>
@@ -105,7 +142,7 @@ useEscape(() => {
   <!-- 儿童态不暴露任何功能开关：整张设置弹窗只在家长态渲染（顶栏齿轮与卡片窗的「设置」也已标成家长专属）。 -->
   <template v-if="state.userMode === 'parent'">
   <div class="overlay" @click.self="state.settings = false">
-    <div class="h-sheet paper-sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div ref="dialog" class="h-sheet paper-sheet" @keydown.tab="loopTab" role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <div class="h-sheet-head">
         <h2 id="settings-title">设置</h2>
         <button type="button" class="x" aria-label="关闭" @click="state.settings = false">×</button>
@@ -211,10 +248,10 @@ useEscape(() => {
           <div class="row">
             <span>本机记忆与印章</span>
             <span v-if="!confirmClear">
-              <button type="button" class="h-chip" data-parent-only @click="askClear">清空…</button>
+              <button type="button" class="h-chip" data-ask-clear data-parent-only @click="askClear">清空…</button>
             </span>
             <span v-else>
-              <button type="button" class="h-chip" @click="confirmClear = false">取消</button>
+              <button type="button" class="h-chip" data-cancel-clear @click="cancelClear">取消</button>
               <button type="button" class="h-chip is-danger" @click="doClear">确认清空</button>
             </span>
           </div>

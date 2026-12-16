@@ -11,6 +11,8 @@
 from __future__ import annotations
 
 import asyncio
+from collections import OrderedDict
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -23,6 +25,11 @@ from .zhihu_api import ApiUnavailable, api_available, cli_available, hot as api_
 from .zhihu_credentials import repair_cli
 
 _HOT_CACHE_TTL = 30 * 60
+_hot_lock = asyncio.Lock()
+# Public results only. Never store raw queries, account data or failed requests.
+_post_cache: OrderedDict[bytes, tuple[float, bytes]] = OrderedDict()
+_POST_TTL = 300
+_POST_LIMIT = 128
 _hot_cache: tuple[float, list[dict]] | None = None
 _ADULT_HOT_CUES = re.compile(
     r"如何看待|如何评价|怎么评价|怎么看待|怎样评价|怎样看待|"
@@ -44,42 +51,69 @@ _CURIOSITY_TOPIC_CUES = re.compile(
 )
 _FALLBACK_INSPIRATIONS = (
     {
+        "label": "屋脊兽",
         "title": "为什么故宫屋檐上总排着一队小神兽？",
         "hint": "拍一拍古建筑屋檐、瓦当或雕塑细节",
         "tag": "古建冷知识",
         "url": "https://www.zhihu.com/search?type=content&q=%E5%B1%8B%E8%84%8A%E5%85%BD",
     },
     {
+        "label": "打字机键盘",
         "title": "老式打字机键盘为什么不按 ABC 顺序排？",
         "hint": "拍一拍机械按钮、键盘、表盘或旧物件",
         "tag": "发明原理",
         "url": "https://www.zhihu.com/search?type=content&q=%E6%89%93%E5%AD%97%E6%9C%BA%E9%94%AE%E7%9B%98",
     },
     {
+        "label": "编钟",
         "title": "古代青铜编钟为什么同一口钟能敲出两种音高？",
         "hint": "拍一拍博物馆乐器、青铜器或金属纹饰",
         "tag": "博物观察",
         "url": "https://www.zhihu.com/search?type=content&q=%E7%BC%96%E9%92%9F%E4%B8%80%E9%92%9F%E5%8F%8C%E9%9F%B3",
     },
     {
+        "label": "日晷",
         "title": "古代没有手表，石头日晷怎么看准时间？",
         "hint": "拍一拍公园里的日晷、标识或自然植物",
         "tag": "天文计时",
         "url": "https://www.zhihu.com/search?type=content&q=%E6%97%A5%E6%99%B7%E5%8E%9F%E7%90%86",
     },
     {
+        "label": "六分仪",
         "title": "没有导航的年代，航海家怎么用六分仪在海上找方向？",
         "hint": "拍一拍望远镜、罗盘、刻度尺或科学仪器",
         "tag": "科学仪器",
         "url": "https://www.zhihu.com/search?type=content&q=%E5%85%AD%E5%88%86%E4%BB%AA%E5%8E%9F%E7%90%86",
     },
     {
+        "label": "猪笼草",
         "title": "猪笼草明明不会动，小虫子怎么还是会滑进它的陷阱？",
         "hint": "拍一拍植物园里的奇特花草、叶片或果实",
         "tag": "自然奇观",
         "url": "https://www.zhihu.com/search?type=content&q=%E7%8C%AA%E7%AC%BC%E8%8D%89%E6%8D%95%E8%99%AB",
     },
 )
+
+
+def inspiration_label(title: str) -> str:
+    """Only accept curated questions or a title from our filtered hot list."""
+    for item in _FALLBACK_INSPIRATIONS:
+        if title == item["title"]:
+            return item["label"]
+    if _hot_cache:
+        for item in _hot_cache[1]:
+            if title == item["title"]:
+                return item["label"]
+    return ""
+
+
+def _hot_topic(title: str) -> str:
+    """Prefer a concrete noun such as 蓝鲸 over an isolated 鲸 in a headline."""
+    from .object_detail import question_search_terms, safe_open_noun
+
+    terms = [term for term in question_search_terms(title, limit=8) if _CURIOSITY_TOPIC_CUES.search(term)]
+    terms.extend(_CURIOSITY_TOPIC_CUES.findall(title))
+    return max((safe_open_noun(term) for term in terms), key=len, default="")
 
 
 class SearchUnavailable(Exception):
@@ -158,6 +192,25 @@ async def _search_via_cli(query: str) -> list[dict]:
 
 
 async def search_posts(query: str) -> list[dict]:
+    key = hashlib.sha256(query.encode("utf-8")).digest()
+    cached = _post_cache.get(key)
+    if cached is not None:
+        if time.monotonic() < cached[0]:
+            _post_cache.move_to_end(key)
+            return json.loads(cached[1])
+        del _post_cache[key]
+    posts = await _fetch_posts(query)
+    if posts:
+        encoded = json.dumps(posts, ensure_ascii=False).encode("utf-8")
+        if len(encoded) <= 128 * 1024:
+            _post_cache[key] = (time.monotonic() + _POST_TTL, encoded)
+            _post_cache.move_to_end(key)
+            if len(_post_cache) > _POST_LIMIT:
+                _post_cache.popitem(last=False)
+    return posts
+
+
+async def _fetch_posts(query: str) -> list[dict]:
     """先走 CLI；CLI 不可用或凭证失效时退到开放平台 HTTP API。"""
     has_api = api_available()
     if cli_available():
@@ -213,9 +266,15 @@ async def _hot_via_cli(limit: int) -> list[dict]:
 
 async def fetch_hot_inspirations(limit: int = 3) -> list[dict]:
     """Fetch child-safe curiosity sparks from Zhihu Hot with 30-min cache and clean fallback."""
+    async with _hot_lock:
+        return await _fetch_hot_inspirations(limit)
+
+
+async def _fetch_hot_inspirations(limit: int) -> list[dict]:
     global _hot_cache
     now = time.monotonic()
-    if _hot_cache is not None and now - _hot_cache[0] < _HOT_CACHE_TTL:
+    if (_hot_cache is not None and now - _hot_cache[0] < _HOT_CACHE_TTL
+            and len(_hot_cache[1]) >= limit):
         return [dict(item) for item in _hot_cache[1][:limit]]
 
     items: list[dict] = []
@@ -245,7 +304,11 @@ async def fetch_hot_inspirations(limit: int = 3) -> list[dict]:
             continue
         if check_text(title, age=7).action != "pass":
             continue
+        label = await asyncio.to_thread(_hot_topic, title)
+        if not label:
+            continue
         picked.append({
+            "label": label,
             "title": title,
             "hint": "知乎今日热议 · 拍一拍身边的实物来探索",
             "tag": "知乎热榜灵感",

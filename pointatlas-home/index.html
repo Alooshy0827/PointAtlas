@@ -5,24 +5,29 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#fff8e5">
   <title>指间万象 · 首页</title>
+  <meta name="description" content="拍张照片，点一点好奇的地方，和刘看山一起找答案。还能追问、玩猜猜看，把发现记进手记。">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="指间万象 PointAtlas · 看到什么，就问什么">
+  <meta property="og:description" content="拍张照片，点一点好奇的地方，和刘看山一起找答案。还能追问、玩猜猜看，把发现记进手记。">
+  <meta property="og:image" content="/assets/sample-coffee.png">
   <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/assets/kuai-le.css">
+  <style>
+    /* 主脚本未能加载时，仍能在 8 秒后显示重试入口。 */
+    #boot-help { animation: boot-delay 0s 8s backwards; }
+    @keyframes boot-delay { from { visibility: hidden; } to { visibility: visible; } }
+  </style>
 </head>
 <body>
 <div id="app">
   <main role="status" style="display:grid;place-content:center;min-height:90vh;text-align:center;background:#eff6e9;color:#345672;font:17px/1.7 system-ui">
     <strong>指间万象正在准备探索画面…</strong>
-    <div id="boot-help" hidden>
+    <div id="boot-help">
       <p>加载有点慢，请检查网络。</p>
       <a href="">重新加载</a>　<a href="/">打开独立探索页</a>
     </div>
   </main>
 </div>
-<script>
-  setTimeout(function () {
-    var help = document.getElementById('boot-help')
-    if (help) help.hidden = false
-  }, 8000)
-</script>
 <noscript><p class="noscript">指间万象需要启用 JavaScript 才能使用。</p></noscript>
 <script type="module" src="/src/main.js"></script>
 </body>

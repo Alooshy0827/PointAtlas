@@ -5,24 +5,20 @@ Vite + Vue 3 实现的 PointAtlas 新主页。构建产物为纯静态文件，�
 ## 运行
 
 ```sh
-npm install
+npm ci
 npm run dev      # 开发：http://127.0.0.1:5173 ，/api 代理到 127.0.0.1:18765
 npm run build    # 产出 dist/
 ```
 
 开发期需要本机探索服务在 `127.0.0.1:18765` 运行（`run_explore.py`）。服务不可达时主页仍可用，退回本机数据。
 
-## 挂载到后端
+## 更新本地服务中的主页
 
-`dist/` 是自包含静态目录（相对基址 `base: './'`），可挂到任意路径。例如在 `backend/explore_web.py` 中新增：
+在本目录运行 `npm run build:home`。脚本先生成 `dist/`，再同步到 FastAPI 的 `frontend/home/`，刷新 `/home/` 即可查看。探索页的脚本、共享字体和示例图片由同源服务提供。
 
-```python
-app.mount("/home", StaticFiles(directory=str(FRONTEND / "home"), html=True), name="home")
-```
+同步时先复制新资源，再更新入口。脚本只移走旧的 Vite 哈希脚本、样式和已改用共享路径的旧字体，备份到 `data/cache/` 下独立目录。正在使用旧版的标签页需刷新后加载新资源。其他文件原样保留。
 
-把 `dist/` 复制到 `frontend/home/` 即可，访问 `/home/`。主页跳探索页用 `EXPLORE_URL`（默认 `/`）。
-
-> 正式项目 `D:\Project\PointAtlas` 未经授权不得修改，本工程在独立工作区内。
+`/api/version` 返回构建时的 Git 提交号、工作区状态和时间。若有未提交修改，`dirty` 为 `true`。后续单独提交静态产物时，提交号会自然领先于构建时的源码版本。
 
 ## 视觉与结构
 

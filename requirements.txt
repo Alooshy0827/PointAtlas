@@ -1,12 +1,11 @@
 # PointAtlas 依赖清单
-# 统一解释器：Python 3.12.10（见 README §4）
-# D:\Backup\Documents\Trae-CN\default\zhishuban\.venv\Scripts\python.exe
+# 桌面与投影环境使用 Python 3.12.10。仅运行探索网页请安装 requirements-explore.txt。
 # 注意：不要 pip install -U 全量升级；torch 版本与当前 CUDA 驱动绑定
 
 # --- 投影端 + 能力层共用 ---
 numpy==2.5.4
 opencv-python-headless==4.10.0.84
-pillow==12.3.0
+pillow==13.0.0
 pypinyin==0.55.0            # 拼音注音逐字取音（backend/agents/pinyin_label.py）
 rapidocr-onnxruntime==1.4.4 # 页面 OCR 字框，拼音原位注音（backend/agents/ocr_text.py）
 soundfile==0.14.0

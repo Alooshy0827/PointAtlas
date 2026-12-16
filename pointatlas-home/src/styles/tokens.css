@@ -2,12 +2,6 @@
    蓝底上用暖白卡片与暖黄主操作形成对比；软阴影、大圆角，去掉实黑描边与硬边偏移。
    暖黄仍然只给一个主操作使用。 */
 
-@font-face {
-  font-family: "KuaiLe";
-  src: url("../assets/ZCOOLKuaiLe-Regular.ttf") format("truetype");
-  font-display: swap;
-}
-
 :root {
   color-scheme: light;
 

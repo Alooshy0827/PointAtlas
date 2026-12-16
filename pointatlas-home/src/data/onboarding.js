@@ -56,7 +56,7 @@ export const TUTORIALS = {
       selectors: ['#surface', '#empty', '#stage-tools'],
       kind: 'info',
       title: '把镜头对准好玩的东西',
-      text: '镜头里的画面会显示在右边。没有摄像头也没关系，画面下方的相片图标可以从相册选一张图，相机图标可以反转镜头。',
+      text: '看一看取景框。没有摄像头也没关系，可以从相册选图，也可以试试示例。',
       button: '好',
       play: 'point'
     },
@@ -77,36 +77,36 @@ export const TUTORIALS = {
       kind: 'action',
       click: true,
       title: '点一下它！',
-      text: '在画面里点一下你最好奇的地方，我马上飞过去看。',
+      text: '点一下画面里好奇的地方。没有照片时，点亮起来的咖啡杯，我带你探索这张示例图。',
       play: 'hop'
     },
     {
       id: 'child-island',
       page: 'explore',
-      selectors: ['#island'],
+      selectors: ['#sheet', '#island', '#chat-toggle', '#stage-tools'],
       kind: 'info',
-      title: '正文卡会立刻出现',
-      text: '点选后不用等整条查询顺序跑完，主内容框会先弹出来；「观点 1 / 3」旁的左右圆钮可以切换不同答主。',
+      title: '到这里看答案',
+      text: '点好照片，来这里看答案。「观点」旁的左右圆钮可以切换不同答主。',
       button: '我在听',
       play: 'wave'
     },
     {
       id: 'child-voice',
       page: 'explore',
-      selectors: ['#voice-dock', '#dock', '#mic'],
+      selectors: ['#voice-dock', '#dock', '#mic', '#chat-toggle', '#stage-tools'],
       kind: 'info',
       title: '还可以开口或打字问',
-      text: '按住蓝色麦克风说话。若当前不能输入文字，输入框右边的向上箭头会收起，避免点错；能用键盘时才会出现。',
+      text: '手机上先点「对话」。看完答案后，按住麦克风说话，或者打字问我。',
       button: '知道了',
       play: 'point'
     },
     {
       id: 'child-more',
       page: 'explore',
-      selectors: ['.dock-above', '#island'],
+      selectors: ['.dock-above', '#chat-toggle', '#island', '#stage-tools'],
       kind: 'info',
-      title: '下面这一排是快捷问题',
-      text: '点问题胶囊可以接着追问；「找宝藏点」的雷达图标会一次扫出画面里多个值得看的地方。',
+      title: '接着问，接着找',
+      text: '打开对话，点小问题就能接着问。想在照片里找更多细节，可以点「找宝藏点」。',
       button: '继续',
       play: 'point'
     },
@@ -115,8 +115,8 @@ export const TUTORIALS = {
       page: 'explore',
       selectors: [],
       kind: 'info',
-      title: '你完成第一次探索啦！',
-      text: '每次探索都会自动收进手记，点左上角本子图标就能回看；如果按钮变成纯图标，长按或悬停会显示名字。',
+      title: '轮到你来探索啦！',
+      text: '有了新发现，点左上角的小本子，就能在手记里回看。',
       button: '继续探索',
       play: 'happy'
     }

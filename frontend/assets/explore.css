@@ -2,12 +2,6 @@
    通话式全屏：摄像头 / 画布铺满做背景层，其余全部收进底部居中的「灵动岛」。
    手绘纸感：细黑描边、小圆角、胶囊按钮、手写标题、硬边偏移，色板取自小程序分支。 */
 
-@font-face {
-  font-family: "KuaiLe";
-  src: url("/assets/ZCOOLKuaiLe-Regular.ttf") format("truetype");
-  font-display: swap;
-}
-
 :root {
   color-scheme: light dark;
 
@@ -1076,7 +1070,7 @@ img.media-backdrop:not([src]) { visibility: hidden; }
 .source-set [data-ghost="true"] { animation: none; }
 .source-file {
   flex: 0 1 auto; min-width: 0; max-width: 22vw;
-  font-size: 0.8125rem; line-height: 1.6; color: var(--faint);
+  font-size: 0.8125rem; line-height: 1.6; color: var(--muted);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .source-file:empty { display: none; }
@@ -1348,9 +1342,12 @@ img.media-backdrop:not([src]) { visibility: hidden; }
 }
 .pill[aria-pressed="true"]:not(.solid) { background: var(--ink); border: var(--line); color: var(--sheet); }
 
-/* 从岛上方弹出的提示气泡 */
+/* 反馈与操作岛分离，窄屏也允许折行。 */
+#call > #upload-error {
+  position: fixed; left: 50%; top: calc(var(--bar-edge) + 8px); transform: translateX(-50%); z-index: 81;
+  width: max-content; white-space: normal; overflow-wrap: anywhere; pointer-events: none;
+}
 .toast {
-  position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translateX(-50%); z-index: 3;
   margin: 0; max-width: calc(100vw - 24px); background: var(--sheet); border: var(--line); border-radius: var(--radius);
   box-shadow: var(--hard); padding: 6px 12px; font-size: 0.8125rem; text-align: center;
 }
@@ -4316,7 +4313,7 @@ body {
   clip-path: polygon(3% 7%, 97% 0, 100% 91%, 45% 97%, 2% 100%, 7% 58%, 0 29%);
 }
 .hero .hero-small {
-  color: #b4674f; font: 700 .77rem/1.4 var(--hand); letter-spacing: .05em;
+  color: #96503c; font: 700 .77rem/1.4 var(--hand); letter-spacing: .05em;
 }
 .hero-main {
   margin: 4px 0 6px; color: #2e5c91;
@@ -6205,18 +6202,6 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
     -webkit-overflow-scrolling: touch;
   }
   .call > .empty > strong { font-size: 1.32rem; }
-  .toast {
-    top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + 8px);
-    bottom: auto;
-    left: 50%;
-    right: auto;
-    transform: translateX(-50%);
-    max-width: calc(100vw - 24px);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    z-index: 68;
-  }
   /* 默认摄像头主视图（未呼出聊天框）：隐藏常驻大输入框 .dock / 标签条 / 追问大泡，把舞台还给镜头 */
   #call:not([data-chat-full="true"]) .island {
     gap: 0;
@@ -7783,4 +7768,49 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
     top: calc(var(--bar-edge) + 14px); left: auto; right: 14px; width: var(--compact-sheet);
   }
   #call #empty { bottom: calc(72px + var(--safe-foot)); }
+}
+
+/* 选题后轮播移到取景区，让讲解和追问沿用原来的位置。 */
+#call button.spark-card { font: inherit; text-align: left; cursor: pointer; }
+#call #stage > .hot-sparks {
+  position: absolute; z-index: 3; left: 50%; top: 46%;
+  transform: translate(-50%, -50%); width: min(580px, calc(100% - 24px));
+}
+#call #stage:has(> .hot-sparks) .photo { display: none; }
+@media not all and (min-width: 900px) and (min-height: 560px) {
+  #call #stage > .hot-sparks { top: 14px; transform: translateX(-50%); max-width: 440px; }
+}
+@media (max-height: 659px) {
+  #call #stage > .hot-sparks { top: 6px; gap: 0; }
+  #call #stage .spark-card { min-height: 118px; }
+  #call #stage .spark-hint { display: none; }
+  #call #stage .spark-image { height: 72px; }
+  #call #stage .spark-body { padding-top: 12px; justify-content: center; }
+}
+
+#call #empty .empty-brand {
+  color: #96503c; font: 700 .92rem/1.4 var(--hand); letter-spacing: .04em;
+}
+#call .live-tip { display: none; }
+#call[data-mode="camera"][data-frozen="false"] #stage .live-tip {
+  display: block; position: absolute; z-index: 3; top: 10px; left: 50%; transform: translateX(-50%);
+  margin: 0; padding: 5px 12px; border-radius: 12px; pointer-events: none; white-space: nowrap;
+  color: #34464d; background: rgba(255, 248, 229, .92); font-size: .86rem;
+}
+
+/* 答案会包含连续的英文链接，标题在分栏和手机对话中也应完整可读。 */
+#call #reply { overflow-wrap: anywhere; }
+#call #island[data-state="sheet"] #peek-title { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 1150px) {
+  #call #island[data-state="sheet"] #peek-title { font-size: 1.2rem; letter-spacing: .02em; }
+}
+@media not all and (min-width: 900px) and (min-height: 560px) {
+  #call:has(#media-gate:not([hidden])) > #upload-error { top: calc(var(--bar-edge) + var(--gate-space) + 8px); }
+  #call:not([data-chat-full="true"]) #island[data-state="sheet"] #sheet[data-more="true"] {
+    -webkit-mask-image: linear-gradient(#000 calc(100% - 26px), transparent);
+    mask-image: linear-gradient(#000 calc(100% - 26px), transparent);
+  }
+}
+@media (max-width: 639px) {
+  #call:has(#media-gate:not([hidden])) #empty { padding-top: 34px; }
 }

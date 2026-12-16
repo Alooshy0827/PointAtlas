@@ -12,7 +12,7 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
-from backend.config import DATA_DIR
+from backend.explore_settings import DATA_DIR
 from .content_safety import check_text, contains_private_disclosure
 from .object_detail import _public_noun_groups, keywords
 from .planets import classify_rules
@@ -346,16 +346,23 @@ def _write_disk(stamp: int, sources: dict) -> None:
             tmp.unlink(missing_ok=True)
 
 
-async def get_treasure_map(refresh: bool = False) -> dict:
+async def get_treasure_map(refresh: bool = False, *, min_refresh_age: int = 0) -> dict:
     global _cache
+    # Serve a fresh map during a refresh. Recheck inside the lock so concurrent
+    # refreshes share the result even when all of them arrived on a cold cache.
+    def fresh():
+        if _cache is None:
+            return False
+        ttl = _LIVE_TTL if _cache["zhihu_live"] else _OFFLINE_TTL
+        return 0 <= time.time() - _cache["cached_at"] < (min_refresh_age if refresh else ttl)
+
+    if fresh():
+        return deepcopy(_cache)
     async with _cache_lock:
-        if not refresh:
-            if _cache is None:
-                _cache = _read_disk()
-            if _cache is not None:
-                ttl = _LIVE_TTL if _cache["zhihu_live"] else _OFFLINE_TTL
-                if 0 <= time.time() - _cache["cached_at"] < ttl:
-                    return deepcopy(_cache)
+        if _cache is None:
+            _cache = _read_disk()
+        if fresh():
+            return deepcopy(_cache)
 
         gate = asyncio.Semaphore(2)
 

@@ -16,7 +16,6 @@ const suspended = ref(false)      // 授权框 / 别的弹窗开着：先让路�
 const variant = ref('child')
 const index = ref(0)
 const resumed = ref(false)        // 这次是从上次暂停处接着看的
-const waiting = ref(false)        // 目标还没出现：卡片先居中等着
 const skipReady = ref(false)      // 行动步超时后给「跳过这步」
 const fullDim = ref(false)
 const hole = ref({ left: 0, top: 0, width: 0, height: 0 })
@@ -45,7 +44,7 @@ let stopBootWatch = null
 let autoStartChecked = false
 
 function isShown(el) {
-  if (!el || el.hidden) return false
+  if (!el) return false   // 紧凑布局会显式显示带 hidden 属性的「对话」按钮，按实际尺寸判断。
   const cs = window.getComputedStyle(el)
   if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return false
   const r = el.getBoundingClientRect()
@@ -85,7 +84,15 @@ function measure() {
   const vw = window.innerWidth
   const vh = window.innerHeight
   const el = target
-  const r = el ? el.getBoundingClientRect() : null
+  let r = el ? el.getBoundingClientRect() : null
+  // 实时取景占满手机屏幕时，突出可点选的中央区域，避免居中气泡挡住它。
+  if (el?.id === 'surface' && step.value?.kind === 'action' && r && r.height > vh / 2) {
+    const w = Math.min(120, r.width)
+    const h = Math.min(90, r.height)
+    const left = r.left + (r.width - w) / 2
+    const top = r.top + (r.height - h) / 2
+    r = { left, top, bottom: top + h, width: w, height: h }
+  }
 
   // 目标几乎占满全屏（比如整个拍摄画面）：挖洞等于没挖，改成整屏压暗
   const big = !r || (r.width * r.height) / Math.max(1, vw * vh) >= 0.72
@@ -116,6 +123,19 @@ function measure() {
     } else {
       place = 'center'
       top2 = Math.max(12, Math.round((vh - bh) / 2))
+    }
+  }
+  // 横屏上下空间不够时，把气泡移到侧面，避免盖住操作目标和答案。
+  if (!big && place === 'center') {
+    const left = r.left - 30
+    const right = vw - (r.left + r.width) - 30
+    const width = Math.min(bw, Math.max(left, right))
+    if (width >= (step.value?.kind === 'action' ? 200 : 300)) {
+      cardPos.value = {
+        left: Math.round(left > right ? 12 : vw - width - 12),
+        top: top2, width, place: 'side'
+      }
+      return
     }
   }
   const left2 = big || !r
@@ -161,7 +181,6 @@ async function place() {
     await twoFrames()
   }
   target = item.selectors?.length ? findTarget(item) : null
-  waiting.value = !!item.selectors?.length && !target
   if (target) {
     const r = target.getBoundingClientRect()
     if (r.top < 60 || r.bottom > window.innerHeight - 60) {
@@ -170,7 +189,10 @@ async function place() {
   }
   await nextTick()
   measure()
-  if (item.kind === 'action') armAction(item)
+  if (item.kind === 'action') {
+    armAction(item)
+    if (!target) skipReady.value = true
+  }
   playMascot(item)
 }
 
@@ -186,8 +208,9 @@ async function startMascot() {
   if (!canvas || mascot) return
   try {
     const mod = await import(/* @vite-ignore */ `${EXPLORE_ASSET_BASE}mascot3d.js`)
+    if (!open.value || mascot) return
     const m = mod.createMascot(canvas, { size: 84 })
-    if (!m || !open.value) return
+    if (!m) return
     mascot = m
     mascot3d.value = true
     lastTs = performance.now()
@@ -225,7 +248,7 @@ async function start(nextVariant, from = 0, isResume = false) {
   open.value = true
   suspended.value = blocked()
   await nextTick()
-  await startMascot()
+  startMascot()
   await place()
 }
 
@@ -272,11 +295,15 @@ function onKey(event) {
 
 // 教程开着时，点卡片和点高亮目标都放行；点别处一律拦下，免得误触
 function onCaptureClick(event) {
-  if (!open.value || suspended.value) return
+  if (!open.value || suspended.value || blocked()) return
   const node = event.target
   if (cardEl.value && cardEl.value.contains(node)) return
   if (target && target.contains(node)) {
-    if (step.value?.kind === 'action' && step.value?.click) next()
+    if (step.value?.kind === 'action' && step.value?.click) {
+      // 只给本次用户点击的内置示例打标。相册和相机始终等待用户主动点选。
+      if (target.id === 'try-coffee') event.pointatlasExploreSample = true
+      next()
+    }
     return
   }
   event.preventDefault()
@@ -295,11 +322,7 @@ function tick() {
   }
   if (nowBlocked) return
   if (item.selectors?.length) {
-    const el = findTarget(item)
-    if (el !== target) {
-      target = el
-      waiting.value = !el
-    }
+    target = findTarget(item)
   }
   measure()
 }
@@ -381,7 +404,6 @@ onBeforeUnmount(() => {
           <div :key="step?.id || 'none'" class="onb-text">
             <strong>{{ step?.title }}</strong>
             <p>{{ step?.text }}</p>
-            <p v-if="waiting" class="onb-waiting">（等它出现…）</p>
           </div>
         </Transition>
 

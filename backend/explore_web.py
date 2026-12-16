@@ -1,7 +1,9 @@
 """Standalone public surface. Never mount the local console or its media directories."""
 import asyncio
 import json
+import logging
 import re
+import time
 from contextlib import asynccontextmanager, nullcontext, suppress
 from io import BytesIO
 from pathlib import Path
@@ -12,6 +14,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
 from backend.explore_asr import MAX_ASR_BYTES, remote_asr_enabled
+from backend.explore_http import PublicCompression, RequestBudget, response_policy
+from backend.agents.point_vision import local_model
 from backend.explore_routes import MAX_FILE_BYTES, Sessions, remote_speech_enabled, router
 from backend.explore_speech import speech_provider
 from backend.zhihu_oauth import (
@@ -26,17 +30,26 @@ from backend.zhihu_oauth import (
     load_oauth_config,
 )
 
+LOG = logging.getLogger("uvicorn.error.pointatlas.http")
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 ASSETS = frozenset({
     "explore.css", "explore.js",
     "sample-ticket.png", "sample-cat.png", "sample-coffee.png", "sample-astronaut.png",
     "kanshan-front.png", "kanshan-side.png", "kanshan-profile.png",
     "kanshan-line-front.png", "kanshan-line-side.png", "kanshan-line-profile.png",
-    "ZCOOLKuaiLe-Regular.ttf",
+    "ZCOOLKuaiLe-Regular.ttf", "ZCOOLKuaiLe-OFL.txt",
+    "kuai-le.css", "ZCOOLKuaiLe-ui.woff2", "ZCOOLKuaiLe-extra.woff2",
     "mascot3d.js", "three.module.min.js", "three-LICENSE.txt",
     "marquee.js", "marquee-worker.js",   # 暖金流光主体抠图与宝藏轮廓
     "object-highlight.mjs", "object-highlight.css",  # Apple 风格物体浮起选中动效组件
 })
+
+
+def marquee_installed():
+    required = ("models/u2netp/u2netp.onnx", "vendor/marquee/ort.bundle.min.mjs",
+                "vendor/marquee/ort/ort-wasm-simd-threaded.jsep.mjs",
+                "vendor/marquee/ort/ort-wasm-simd-threaded.jsep.wasm")
+    return all((FRONTEND / "assets" / name).is_file() for name in required)
 
 
 class RequestLimits:
@@ -124,9 +137,12 @@ def create_app(*, model_lifespan=nullcontext):
     app.state.remote_speech = asyncio.Semaphore(4)
     app.state.remote_asr = asyncio.Semaphore(4)
     app.add_middleware(RequestLimits)
+    app.add_middleware(PublicCompression)
+    budget = RequestBudget()
+    started = time.monotonic()
     app.include_router(router)
     # 抠图描边跑马灯 demo 的运行时与模型（前端 assets/vendor/marquee、assets/models）。
-    # 目录存在才挂出来：没放模型时页面照常工作，只是 ?marquee=1 加载失败后自动退回圈选。
+    # 缺少可选文件时不启动 Worker，保留按识别区域圈选的能力。
     # 知乎圆桌答主头像套图（前端 assets/expert-avatars）：manifest + 各套 PNG。
     # 目录存在才挂出来：没放套图时页面照常工作，头像列自动退回首字纯色圆。
     for name in ("vendor/marquee", "models", "expert-avatars"):
@@ -138,6 +154,22 @@ def create_app(*, model_lifespan=nullcontext):
     home_dir = FRONTEND / "home"
     if home_dir.is_dir():
         app.mount("/home", StaticFiles(directory=str(home_dir), html=True), name="home")
+
+    @app.get("/api/explore/health")
+    async def health():
+        # Liveness and local readiness only. Do not spend API quota or report
+        # a configured remote provider as successfully tested.
+        from backend.agents import point_vision, zhihu_search
+        provider = point_vision.point_name_provider()
+        vision = ("configured" if provider != "local" else
+                  "ready" if point_vision.available() else "degraded")
+        try:
+            cli = zhihu_search.cli_available() and zhihu_search.cli_path().is_file()
+        except zhihu_search.SearchUnavailable:
+            cli = False
+        zhihu = "cli" if cli else "api" if zhihu_search.api_available() else "none"
+        return {"app": "ok", "vision": vision, "provider": provider, "zhihu": zhihu,
+                "uptime": int(time.monotonic() - started)}
 
     @app.get("/api/version")
     def home_version():
@@ -169,10 +201,19 @@ def create_app(*, model_lifespan=nullcontext):
 
     @app.middleware("http")
     async def private_responses(request, call_next):
-        response = await call_next(request)
-        response.headers["Cache-Control"] = "no-store"
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Referrer-Policy"] = "no-referrer"
+        begin = time.monotonic()
+        wait = budget.retry_after(request)
+        if wait:
+            response = JSONResponse({"detail": "请求有点多，请稍后再试。"}, 429,
+                                    headers={"Retry-After": str(wait)})
+        else:
+            response = await call_next(request)
+        response_policy(request, response)
+        # Log the fixed route template, never the URL, query, headers or body.
+        path = getattr(request.scope.get("route"), "path", "")
+        if path.startswith("/api/") and response.status_code >= 400:
+            LOG.info("api_response method=%s route=%s status=%d elapsed_ms=%d",
+                     request.method, path, response.status_code, (time.monotonic() - begin) * 1000)
         return response
 
     def _is_secure_request(request: Request) -> bool:
@@ -253,12 +294,21 @@ def create_app(*, model_lifespan=nullcontext):
         entry = app.state.zhihu_oauth.get_session(sid)
         if entry is None:
             return {"configured": True, "logged_in": False, "user": None, "favorites": []}
-        favorites = await fetch_user_recent_favorites(config, entry.access_token, limit=3)
+        store = app.state.zhihu_oauth
+        async with entry.favorites_lock:
+            if store.get_session(sid) is not entry:
+                return {"configured": True, "logged_in": False, "user": None, "favorites": []}
+            if store.clock() >= entry.favorites_until:
+                entry.favorites = await fetch_user_recent_favorites(config, entry.access_token, limit=3)
+                # Never serve stale favorites after an error or revocation.
+                entry.favorites_until = store.clock() + (300 if entry.favorites else 30)
+        if store.get_session(sid) is not entry:
+            return {"configured": True, "logged_in": False, "user": None, "favorites": []}
         return {
             "configured": True,
             "logged_in": True,
             "user": dict(entry.user),
-            "favorites": favorites,
+            "favorites": entry.favorites,
         }
 
     @app.post("/api/oauth/zhihu/logout")
@@ -273,7 +323,7 @@ def create_app(*, model_lifespan=nullcontext):
     # 儿童内容安全规则概览与只读查询（供主页 8 秒模式切换动画读取真实规则与实时判别结果，不生成内容、不暴露完整词表）
     from fastapi import Form
     from backend.agents import content_safety
-    from backend.config import CHILD_AGE
+    from backend.explore_settings import child_age
 
     @app.get("/api/safety/rules")
     def safety_rules():
@@ -282,7 +332,7 @@ def create_app(*, model_lifespan=nullcontext):
 
     @app.post("/api/safety/check")
     async def safety_check(text: str = Form(...), stage: str = Form("output"),
-                           age: int = Form(CHILD_AGE)):
+                           age: int = Form(child_age())):
         """敏感内容查询：给一段文本，返回分类命中与处置建议（不生成内容）。"""
         if stage not in ("input", "output", "book", "prompt"):
             raise HTTPException(400, "stage 只能是 input/output/book/prompt")
@@ -291,6 +341,11 @@ def create_app(*, model_lifespan=nullcontext):
         data["refusal"] = (content_safety.refusal_for(res)
                            if res.action in ("block", "care", "privacy") else "")
         return data
+
+    @app.head("/")
+    async def head_page():
+        # A probe must never consume an OAuth callback code.
+        return FileResponse(FRONTEND / "explore.html", media_type="text/html")
 
     @app.get("/")
     async def explore_page(request: Request):
@@ -311,9 +366,10 @@ def create_app(*, model_lifespan=nullcontext):
         custom_voice = remote_speech_enabled()
         custom_asr = remote_asr_enabled()
         cloud_followup = qwen_followup_available()
-        if not (cloud_vision or custom_voice or custom_asr or cloud_followup):
-            return FileResponse(FRONTEND / "explore.html", media_type="text/html")
         page = (FRONTEND / "explore.html").read_text(encoding="utf-8")
+        # Do not start a worker that imports files missing from a clean clone.
+        if not marquee_installed():
+            page = page.replace('id="call"', 'id="call" data-segmentation="off"', 1)
         if vision_provider == "deepseek":
             notice = "<p>本页使用 DeepSeek 识图。点选需要模型识别的细节时，会向它发送整图缩略图和所点位置的局部图。</p>"
             page = page.replace("<!-- vision-provider-notice -->", notice)
@@ -334,13 +390,13 @@ def create_app(*, model_lifespan=nullcontext):
             page = page.replace("<!-- speech-provider-notice -->", "\n".join(notices))
         return HTMLResponse(page)
 
-    @app.get("/assets/{name}")
-    async def public_asset(name: str):
+    @app.api_route("/assets/{name}", methods=["GET", "HEAD"])
+    async def public_asset(name: str, request: Request):
         if name not in ASSETS or not (FRONTEND / "assets" / name).is_file():
             raise HTTPException(404)
-        return FileResponse(FRONTEND / "assets" / name)
+        return await StaticFiles(directory=FRONTEND / "assets").get_response(name, request.scope)
 
     return app
 
 
-app = create_app()
+app = create_app(model_lifespan=local_model)

@@ -12,6 +12,7 @@ import re
 import secrets
 import socket
 import subprocess
+import threading
 import time
 
 import httpx
@@ -38,6 +39,9 @@ def _installed_model_dir(models):
 
 MODEL_DIR = _installed_model_dir(ROOT / 'models')
 _server = None
+_starting = False
+_CHECK_INTERVAL = 15
+_RESTART_COOLDOWN = 300
 _url = ''
 _key = ''
 _requested = False
@@ -108,12 +112,17 @@ class PointNameUnavailable(RuntimeError):
     """The selected provider could not return a usable response."""
 
 
+def _running():
+    proc = _server
+    return proc is not None and proc.poll() is None
+
+
 def available():
-    return _server is not None and _server.poll() is None
+    return not _starting and _running()
 
 
 def _stop_local_server():
-    if available():
+    if _running():
         _server.terminate()
         try:
             _server.wait(timeout=5)
@@ -123,7 +132,7 @@ def _stop_local_server():
 
 
 @contextmanager
-def local_model():
+def local_model(*, log_path=None):
     """Own the process for the lifetime of this web server; no system installation."""
     global _server, _url, _key, _requested
     server_name = 'llama-server.exe' if os.name == 'nt' else 'llama-server'
@@ -136,8 +145,19 @@ def local_model():
     if not _requested:
         yield
         return
-    log = ROOT / 'data' / 'cache' / 'point-vision.log'
-    try:
+    log = Path(log_path) if log_path is not None else ROOT / 'data' / 'cache' / 'point-vision.log'
+    stop = threading.Event()
+
+    def launch():
+        global _starting
+        _starting = True
+        try:
+            start_and_probe()
+        finally:
+            _starting = False
+
+    def start_and_probe():
+        global _server, _url, _key
         try:
             with socket.socket() as reserved:
                 reserved.bind(('127.0.0.1', 0))
@@ -155,24 +175,44 @@ def local_model():
                          'LLAMA_API_KEY': _key})
         except OSError as exc:
             LOG.warning('本地点选模型无法启动 (%s)', type(exc).__name__)
-            yield
             return
         ready = False
         with httpx.Client(timeout=1, trust_env=False) as client:
             deadline = time.monotonic() + 50
-            while available() and time.monotonic() < deadline:
+            while _running() and not stop.is_set() and time.monotonic() < deadline:
                 try:
                     if client.get(_url + '/health', headers=_headers()).status_code == 200:
                         ready = True
                         break
                 except httpx.HTTPError:
                     pass
-                time.sleep(.25)
+                stop.wait(.25)
         if not ready:
             _stop_local_server()
-            LOG.warning('本地点选视觉模型启动失败，详细信息见 %s', log)
+            if not stop.is_set():
+                LOG.warning('本地点选视觉模型启动失败，详细信息见 %s', log)
+
+    def monitor():
+        # Only recover a previously healthy model. A broken installation must
+        # not cause a loop of expensive cold starts.
+        while not stop.wait(_CHECK_INTERVAL):
+            if not _running():
+                LOG.warning('本地识图进程意外退出，正在尝试恢复')
+                launch()
+                if stop.wait(_RESTART_COOLDOWN):
+                    return
+
+    watcher = None
+    try:
+        launch()
+        if available() and log_path is None:
+            watcher = threading.Thread(target=monitor, name="point-vision-watch", daemon=True)
+            watcher.start()
         yield
     finally:
+        stop.set()
+        if watcher is not None:
+            watcher.join()
         _stop_local_server()
         _server = None
         _url = _key = ''
@@ -302,7 +342,9 @@ def _cloud_vision_config(provider):
         credential = _deepseek_key()
         if not credential or not credential.isascii() or any(c.isspace() for c in credential):
             raise PointNameUnavailable("云端点选识图服务未配置")
-        return (_DEEPSEEK_URL, "deepseek-flash", {"Authorization": "Bearer " + credential},
+        model = (os.getenv("POINTATLAS_DEEPSEEK_VISION_MODEL", "").strip()
+                 or os.getenv("DEEPSEEK_VLM_MODEL", "").strip() or "deepseek-flash")
+        return (_DEEPSEEK_URL, model, {"Authorization": "Bearer " + credential},
                 {"response_format": {"type": "json_object"}, "thinking": {"type": "disabled"}})
     if provider in {"qwen", "bailian"}:
         credential = _qwen_key()

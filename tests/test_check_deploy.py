@@ -1,6 +1,7 @@
 """Offline checks for the explore launcher and deployment preflight."""
 import asyncio
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
+from hashlib import sha256
 from io import StringIO
 import json
 import os
@@ -16,7 +17,7 @@ from starlette.responses import PlainTextResponse
 from backend import explore_web
 from backend.agents import point_vision
 import run_explore
-from tools import check_deploy
+from tools import check_deploy, install_marquee
 
 
 class LauncherTests(unittest.TestCase):
@@ -70,10 +71,12 @@ class DeployTests(unittest.TestCase):
         return code, output.getvalue()
 
     def test_success_and_json_schema(self):
-        code, output = self.report("--json")
+        with patch.object(install_marquee, "missing_assets", return_value=[]):
+            code, output = self.report("--json")
         report = json.loads(output)
-        self.assertEqual((code, report["status"], report["counts"]), (0, "ok", {"ok": 5, "warn": 0, "fail": 0}))
-        self.assertEqual({c["name"] for c in report["checks"]}, {"python", "assets", "vision", "zhihu_cli", "asgi"})
+        self.assertEqual((code, report["status"], report["counts"]), (0, "ok", {"ok": 7, "warn": 0, "fail": 0}))
+        self.assertEqual({c["name"] for c in report["checks"]},
+                         {"python", "assets", "vision", "zhihu_cli", "marquee", "optional", "asgi"})
         self.assertTrue(all(c["status"] == "ok" for c in report["checks"]))
 
     def test_missing_dependency_and_key_fail_without_aborting_other_checks(self):
@@ -124,6 +127,82 @@ class DeployTests(unittest.TestCase):
         with patch.object(check_deploy.os, "access", return_value=False):
             self.assertEqual(check_deploy.check_vision()[0], "fail")
 
+    def test_clean_checkout_can_start_degraded_but_cannot_claim_deep_success(self):
+        with (
+            patch.dict(os.environ, {"ZHIHU_CLI_HOME": str(self.root)}, clear=True),
+            patch.object(point_vision, "ROOT", self.root),
+            patch.object(point_vision, "MODEL_DIR", self.root / "models" / "point-vision"),
+            patch.object(install_marquee, "missing_assets", return_value=["u2netp.onnx"]),
+        ):
+            code, output = self.report("--json")
+            self.assertEqual(code, 0)
+            self.assertEqual({c["name"] for c in json.loads(output)["checks"] if c["status"] == "warn"},
+                             {"vision", "zhihu_cli", "marquee"})
+            self.assertEqual(self.report("--json", "--deep")[0], 1)
+
+    def test_deep_local_starts_and_stops_private_probe(self):
+        os.environ["POINTATLAS_VISION_PROVIDER"] = "local"
+        model = self.root / "models" / "point-vision"
+        engine = model / "llama-b12602"
+        engine.mkdir(parents=True)
+        for name in ("vision.gguf", "language.gguf"):
+            (model / name).write_bytes(b"fixture")
+        binary = engine / ("llama-server.exe" if os.name == "nt" else "llama-server")
+        binary.touch()
+        binary.chmod(0o755)
+        with (
+            patch.object(point_vision, "MODEL_DIR", model),
+            patch.object(point_vision, "ENGINE_DIR", engine),
+            patch.object(point_vision, "local_model", return_value=nullcontext()) as launch,
+            patch.object(point_vision, "available", return_value=False) as available,
+            patch.object(point_vision, "point_name", return_value="咖啡杯") as predict,
+        ):
+            self.assertEqual(check_deploy.check_vision()[0], "ok")
+            launch.assert_not_called()
+            self.assertEqual(check_deploy.check_vision(deep=True)[0], "fail")
+            predict.assert_not_awaited()
+            available.return_value = True
+            self.assertEqual(check_deploy.check_vision(deep=True)[0], "ok")
+            self.assertEqual(predict.await_args.kwargs["provider"], "local")
+            self.assertFalse(Path(predict.await_args.args[0]).exists())
+            self.assertFalse(launch.call_args.kwargs["log_path"].parent.exists())
+            predict.side_effect = point_vision.PointNameUnavailable("fixture-private-response")
+            self.assertEqual(check_deploy.check_vision(deep=True)[0], "fail")
+
+    def test_optional_configuration_and_package_drift_not_silent(self):
+        (self.root / "requirements-explore.txt").write_text("pillow==0.0.0", encoding="utf-8")
+        os.environ.update(POINTATLAS_REMOTE_ASR="1", POINTATLAS_REMOTE_TTS="1",
+                          POINTATLAS_TTS_PROVIDER="bailian", ZHIHU_OAUTH_APP_ID="fixture-private-response")
+        self.assertEqual(check_deploy.check_environment()[0], "warn")
+        status, detail = check_deploy.check_optional()
+        self.assertEqual(status, "warn")
+        for name in ("知乎登录", "语音追问", "百炼朗读"):
+            self.assertIn(name, detail)
+        self.assertNotIn("fixture-private-response", detail)
+
+    def test_asset_download_verifies_before_install_and_preserves_existing_files(self):
+        import httpx
+        data = b"test-model"
+        name = "models/demo.onnx"
+        files = {name: ("https://test.invalid/model", len(data), sha256(data).hexdigest())}
+        with patch.object(install_marquee, "FILES", files), patch.object(httpx, "stream") as fetch:
+            def respond(payload):
+                fetch.return_value = nullcontext(httpx.Response(200, request=httpx.Request(
+                    "GET", "https://test.invalid/model"), content=payload))
+
+            self.assertEqual(install_marquee.missing_assets(self.root), [name])
+            respond(b"bad-model!")
+            with self.assertRaises(ValueError):
+                install_marquee.install(self.root, name)
+            self.assertFalse((self.root / name).exists())
+            respond(data)
+            install_marquee.install(self.root, name)
+            self.assertFalse(install_marquee.missing_assets(self.root))
+            (self.root / name).write_bytes(b"keep")
+            with self.assertRaises(ValueError):
+                install_marquee.install(self.root, name)
+            self.assertEqual((self.root / name).read_bytes(), b"keep")
+
     def test_missing_assets_fail_file_and_asgi_checks(self):
         with patch.object(explore_web, "FRONTEND", self.root):
             status, message = check_deploy.check_assets()
@@ -145,6 +224,19 @@ class DeployTests(unittest.TestCase):
             code, output = self.report()
         self.assertEqual(code, 1)
         self.assertIn("GET /api/health 返回 200，预期 404", output)
+
+    def test_home_index_without_hashed_assets_fails(self):
+        home = self.root / "home"
+        home.mkdir()
+        (home / "index.html").write_text(
+            '<script src="./assets/index-missing.js"></script><link href="./assets/index-missing.css">',
+            encoding="utf-8",
+        )
+        with patch.object(explore_web, "FRONTEND", self.root):
+            status, message = asyncio.run(check_deploy.check_asgi())
+        self.assertEqual(status, "fail")
+        self.assertIn("index-missing.js", message)
+        self.assertIn("index-missing.css", message)
 
     def test_cli_path_failures_redact_values(self):
         for binary in ("fixture-cli-credential", str(self.root / "fixture-cli-credential")):

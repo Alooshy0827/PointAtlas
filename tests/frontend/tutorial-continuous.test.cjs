@@ -42,6 +42,21 @@ test("行动步：监听事件或点目标自动前进，超时给「跳过这�
   assert.match(overlay, /okLabel/);
 });
 
+test("儿童教程点咖啡只探索这张内置示例，紧凑布局有可见的对话入口兜底", async () => {
+  const { TUTORIALS } = await import("../../pointatlas-home/src/data/onboarding.js");
+  const index = TUTORIALS.child.findIndex(step => step.id === "child-tap");
+  assert.ok(index >= 0 && TUTORIALS.child[index].selectors.includes("#try-coffee"));
+  for (const step of TUTORIALS.child.slice(index + 1, index + 4)) {
+    assert.ok(step.selectors.includes("#chat-toggle"), step.id);
+  }
+  assert.doesNotMatch(overlay, /等它出现/);
+  assert.match(overlay, /if \(target.id === 'try-coffee'\) event.pointatlasExploreSample = true/);
+  const explore = read("frontend/assets/explore.js");
+  assert.match(explore, /tryBuiltInSample\("sample-coffee.png", event.pointatlasExploreSample === true\)/);
+  assert.match(explore, /!clock.current\(before\) \|\| attempt !== cameraAttempt/);
+  assert.match(explore, /isLive\(\) \|\| currentFile !== blob/);
+});
+
 test("遮罩不吞点击：根节点 pointer-events none，卡片可点，其余区域在捕获阶段拦下", () => {
   assert.match(homeCss, /\.onb\s*\{[\s\S]*?pointer-events:\s*none/);
   assert.match(homeCss, /\.onb-bubble\s*\{[\s\S]*?pointer-events:\s*auto/);

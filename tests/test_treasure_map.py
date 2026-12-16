@@ -292,13 +292,21 @@ class TreasureTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await client.get(API + "?refresh=0")).json(), response.json())
             self.assertEqual(self.search.await_count, 16)
             self.search.return_value = []
-            self.assertFalse((await client.get(API + "?refresh=1")).json()["zhihu_live"])
-            self.assertEqual(self.search.await_count, 32)
+            self.assertEqual((await client.get(API + "?refresh=1")).status_code, 401)
+            self.assertEqual(self.search.await_count, 16)
             discover = API + "/discover"
             body = {"query": "井盖", "scene": "小区楼下"}
             self.assertEqual((await client.post(discover, json=body)).status_code, 401)
             token = (await client.post("/api/explore/session")).json()["token"]
             client.headers["Authorization"] = "Bearer " + token
+            self.assertEqual((await client.get(API + "?refresh=1")).json(), response.json())
+            self.assertEqual(self.search.await_count, 16)
+            with patch.object(tm, "time") as clock:
+                clock.time.return_value = response.json()["cached_at"] + 301
+                refreshed = await asyncio.gather(*(client.get(API + "?refresh=1") for _ in range(2)))
+            for result in refreshed:
+                self.assertFalse(result.json()["zhihu_live"])
+            self.assertEqual(self.search.await_count, 32)
             for invalid in ({"query": "赌博"}, {**body, "extra": True}, {}):
                 rejected = await client.post(discover, json=invalid)
                 self.assertEqual(rejected.status_code, 422)

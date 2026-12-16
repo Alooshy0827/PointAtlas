@@ -10,6 +10,28 @@
 import { API_BASE } from '../config.js'
 
 let tokenPromise = null
+let activeToken = ''
+let hidden = false
+
+function release(token) {
+  if (!token) return
+  try {
+    const body = new Blob([JSON.stringify({ token })], { type: 'application/json' })
+    if (navigator.sendBeacon(API_BASE + '/session/release', body)) return
+  } catch { /* 无 Beacon 或浏览器拒绝时改用带凭证的 DELETE */ }
+  fetch(API_BASE + '/session', {
+    method: 'DELETE', headers: { Authorization: 'Bearer ' + token }, keepalive: true
+  }).catch(() => {})
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener?.('pagehide', () => {
+    hidden = true
+    resetSession()
+  })
+  // 从浏览器的前进后退缓存恢复时按需重建，不能复用已还给服务器的会话。
+  window.addEventListener?.('pageshow', () => { hidden = false })
+}
 
 export class ApiError extends Error {
   constructor(status, detail) {
@@ -37,33 +59,56 @@ async function call(path, { method = 'POST', body, token, signal } = {}) {
 }
 
 export function sessionToken() {
+  if (hidden) return Promise.reject(new ApiError(0, '页面已关闭。'))
   if (!tokenPromise) {
-    tokenPromise = call('/session', { body: {} })
+    const pending = call('/session', { body: {} })
       .then(data => {
         if (!data.token) throw new ApiError(0, '未能开启探索，请再试一次。')
-        return data.token
+        if (tokenPromise !== pending) {
+          release(data.token)
+          throw new ApiError(0, '会话已更新。')
+        }
+        activeToken = data.token
+        return activeToken
       })
       .catch(err => {
-        tokenPromise = null
+        if (tokenPromise === pending) tokenPromise = null
         throw err
       })
+    tokenPromise = pending
   }
   return tokenPromise
 }
 
 export function resetSession() {
+  const token = activeToken
+  activeToken = ''
   tokenPromise = null
+  release(token)
+}
+
+// 仅当服务端在处理前拒绝旧会话时重试一次，并发请求共享续期结果。
+async function authenticated(path, options) {
+  const token = await sessionToken()
+  try {
+    return await call(path, { ...options, token })
+  } catch (err) {
+    if (err.status !== 401 || options.signal?.aborted || hidden) throw err
+    if (activeToken === token) {
+      activeToken = ''
+      tokenPromise = null
+    }
+    return call(path, { ...options, token: await sessionToken() })
+  }
 }
 
 // 读取服务端记忆（会话内）。首次调用前应先注水本机记忆。
 export async function getMemory() {
-  const token = await sessionToken()
-  return call('/memory', { method: 'GET', token })
+  return authenticated('/memory', { method: 'GET' })
 }
 
 // 用本机存储的记忆注水服务端会话。MemorySync 为严格字段校验，只发它认识的字段。
 export async function syncMemory(stored) {
-  const token = await sessionToken()
   const body = {}
   if (Array.isArray(stored?.long_term)) body.long_term = stored.long_term
   if (Array.isArray(stored?.treasure_history)) body.treasure_history = stored.treasure_history
@@ -76,7 +121,7 @@ export async function syncMemory(stored) {
   }
   if (['auto', 'science', 'story', 'balanced'].includes(stored?.override_style)) body.override_style = stored.override_style
   if (['auto', 'active', 'gentle', 'quiet'].includes(stored?.override_pace)) body.override_pace = stored.override_pace
-  return call('/memory', { body, token })
+  return authenticated('/memory', { body })
 }
 
 export async function getInspirations() {
@@ -84,17 +129,15 @@ export async function getInspirations() {
 }
 
 export async function transcribe(wavBlob, signal) {
-  const token = await sessionToken()
   const form = new FormData()
   form.append('audio', wavBlob, 'question.wav')
-  return call('/asr', { body: form, token, signal })
+  return authenticated('/asr', { body: form, signal })
 }
 
 // 讲解接口（后端待新增）。返回结构沿用探索结果的 sources：
 //   { text, guide, sources: [{ author, title, url, excerpt }] }
 export async function explainTopic(topic, signal) {
-  const token = await sessionToken()
-  return call('/topic/explain', { body: { title: topic.title, url: topic.url || '' }, token, signal })
+  return authenticated('/topic/explain', { body: { title: topic.title, url: topic.url || '' }, signal })
 }
 
 // 星球定义以服务端为准
@@ -104,22 +147,20 @@ export async function getPlanets() {
 
 // 印章归入哪个星球。返回 { planets: { label: { planet, source } } }
 export async function classifyLabels(labels) {
-  const token = await sessionToken()
-  return call('/topic/classify', { body: { labels }, token })
+  return authenticated('/topic/classify', { body: { labels } })
 }
 
 export function getTreasureMap({ refresh = false } = {}) {
-  return call('/treasure-map' + (refresh ? '?refresh=1' : ''), { method: 'GET' })
+  if (refresh) return authenticated('/treasure-map?refresh=1', { method: 'GET' })
+  return call('/treasure-map', { method: 'GET' })
 }
 
 export async function discoverTreasure({ query, scene = '' }) {
-  const token = await sessionToken()
-  return call('/treasure-map/discover', { body: { query, scene }, token })
+  return authenticated('/treasure-map/discover', { body: { query, scene } })
 }
 
 export async function getRelatedPosts({ label, exclude_url = '', question = '' }) {
-  const token = await sessionToken()
-  return call('/journal/related', { body: { label, exclude_url, question }, token })
+  return authenticated('/journal/related', { body: { label, exclude_url, question } })
 }
 
 export async function isOnline() {

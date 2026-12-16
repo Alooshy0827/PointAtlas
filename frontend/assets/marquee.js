@@ -53,6 +53,7 @@ export function createMarquee({
   forcedDevice = "",
   targetSize = 320,
   showHud = false,
+  segmentation = true,
   palette = POINTATLAS_WARM_PALETTE,
 }) {
   const state = {
@@ -171,11 +172,16 @@ export function createMarquee({
 
   // ── 后台 U²-Net-P 分割 Worker ─────────────────────────────────
   let worker = null;
-  try {
-    worker = new Worker(new URL("./marquee-worker.js", import.meta.url), {type: "module"});
-  } catch {
+  if (!segmentation) {
     state.dead = true;
-    state.reason = "浏览器不支持模块 Worker";
+    state.reason = "未安装可选抠图模型";
+  } else {
+    try {
+      worker = new Worker(new URL("./marquee-worker.js", import.meta.url), {type: "module"});
+    } catch {
+      state.dead = true;
+      state.reason = "浏览器不支持模块 Worker";
+    }
   }
 
   function die(reason) {

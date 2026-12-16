@@ -27,9 +27,8 @@ def main(argv=None):
     args = parse_args(argv)
 
     import uvicorn
-    from backend.agents.point_vision import local_model
-    from backend.explore_web import create_app
-    uvicorn.run(create_app(model_lifespan=local_model), host=args.host, port=args.port,
+    from backend.explore_web import app
+    uvicorn.run(app, host=args.host, port=args.port,
                 proxy_headers=args.proxy_headers, workers=1, limit_concurrency=64, access_log=False)
 
 

@@ -9,6 +9,7 @@ import unittest
 import httpx
 
 from backend import explore_routes
+from backend.agents import explanation, narration_audit, zhida_narrator, zhihu_search
 from backend.agents.point_vision import _parse_hotspots
 from backend.agents.source_match import extract_zhihu_question, match_perspectives, match_source
 from backend.agents.zhida_narrator import generate_zhihu_quiz
@@ -132,6 +133,86 @@ class FinalsRoutesTests(unittest.IsolatedAsyncioTestCase):
     async def _request(self, path, **fields):
         return await self.client.post("/api/explore/" + path, headers=self.headers,
                                       json=dict(version=1, selection=1, **fields))
+
+    async def test_card_question_without_upload_uses_matched_source_speech_quiz_and_followups(self):
+        token = (await self.client.post("/api/explore/session")).json()["token"]
+        self.headers = {"Authorization": f"Bearer {token}"}
+        title = "为什么故宫屋檐上总排着一队小神兽？"
+        point = dict(inspiration=title, request_id="spark", interaction="direct", x=.5, y=.5)
+        text = "屋檐上排着的屋脊兽能罩住固定瓦片的大铁钉，防止雨水顺着钉孔渗进木头里。"
+        with (
+            patch.object(explore_routes, "inspect_detail") as vision,
+            patch.object(explanation, "search_posts", return_value=ROOF_ITEMS[:1]) as search,
+            patch.object(explanation, "narrate", return_value=text) as tell,
+            patch.object(explanation, "qwen_followup_available", return_value=False),
+            patch.object(narration_audit, "qwen_followup_available", return_value=False),
+            patch.object(zhida_narrator, "qwen_followup_available", return_value=False),
+        ):
+            result = await self._request("point", **point)
+            self.assertEqual(result.status_code, 200, result.text)
+            answer = result.json()
+            self.assertEqual(answer["status"], "ok")
+            self.assertEqual(answer["detail"], "屋脊兽")
+            self.assertIsNone(answer["region"])
+            self.assertIn("屋脊兽", search.await_args.args[0])
+            self.assertEqual(tell.await_args.kwargs["question"], title)
+            self.assertEqual(answer["sources"][0]["url"], ROOF_ITEMS[0]["Url"])
+            self.assertTrue(answer["followups"])
+            self.assertEqual((await self._request("point", **point)).json(), answer)
+            search.assert_awaited_once()
+            vision.assert_not_called()
+        with (
+            patch.object(explore_routes, "remote_speech_enabled", return_value=True),
+            patch.object(explore_routes, "_synthesize_speech", return_value=b"voice") as voice,
+            patch.object(explore_routes, "generate_quiz_for_source", return_value={"available": True}) as quiz,
+        ):
+            self.assertEqual((await self._request("speech")).content, b"voice")
+            self.assertIn(text, voice.await_args.args[0])
+            self.assertTrue((await self._request("quiz")).json()["available"])
+            self.assertEqual(quiz.await_args.kwargs["source"]["url"], ROOF_ITEMS[0]["Url"])
+        with patch.object(explore_routes, "explain_detail", return_value={
+            "status": "no_match", "kind": "observation", "text": "没找到合适的原文。"
+        }) as follow:
+            next_turn = await self.client.post("/api/explore/point", headers=self.headers,
+                json=dict(point, version=1, selection=2, question="它们是什么做的？"))
+            self.assertEqual(next_turn.json()["sources"], [])
+            self.assertIn("另一张卡片", next_turn.json()["guide"])
+            detail, question = follow.await_args.args
+            self.assertEqual(question, "它们是什么做的？")
+            self.assertEqual(detail["previous_explanation"]["text"], text)
+
+    async def test_card_only_accepts_server_topics_and_drops_stale_photo_and_card_requests(self):
+        title = "为什么蓝鲸长得这么大？"
+        hot = [{"Title": title, "Url": "https://www.zhihu.com/question/123"}]
+        args = dict(request_id="card", x=.5, y=.5, selection=1, version=2, interaction="direct")
+
+        async def select(card_title, **updates):
+            return await self.client.post("/api/explore/point", headers=self.headers,
+                                          json={**args, "inspiration": card_title, **updates})
+
+        with (
+            patch.object(zhihu_search, "_hot_cache", None),
+            patch.object(zhihu_search, "cli_available", return_value=True),
+            patch.object(zhihu_search, "_hot_via_cli", return_value=hot),
+            patch.object(explore_routes, "explain_detail", return_value={
+                "status": "no_match", "kind": "observation", "text": "没找到合适的原文。"
+            }) as tell,
+        ):
+            self.assertEqual((await select(title)).status_code, 422)
+            cards = (await self.client.get("/api/explore/inspirations")).json()["items"]
+            self.assertEqual(cards[0]["title"], title)
+            self.assertEqual((await select(title, version=1)).status_code, 409)
+            self.assertEqual((await select(title, rename=True, question="更名")).status_code, 422)
+            tell.assert_not_called()
+            self.assertEqual((await select(title)).json()["detail"], "蓝鲸")
+            self.assertEqual((await select(cards[1]["title"], selection=2)).status_code, 409)
+            self.assertEqual((await select("未发布的问题", version=3)).status_code, 422)
+            self.assertEqual((await select("", selection=2)).status_code, 409)
+            upload = await self.client.post("/api/explore/image", headers=self.headers,
+                files={"file": ("roof.png", png(), "image/png")}, data={"version": "3"})
+            self.assertEqual(upload.status_code, 200)
+            self.assertEqual((await select(title, selection=2)).status_code, 409)
+            tell.assert_awaited_once()
 
     async def test_quiz_uses_active_passage_and_detail_even_for_one_url(self):
         await self._roundtable()

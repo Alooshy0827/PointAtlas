@@ -65,7 +65,7 @@ function element() {
   return {
     value: "", textContent: "", hidden: false, disabled: false, children: [],
     style: {setProperty() {}}, naturalWidth: 200, naturalHeight: 100,
-    dataset: {}, clientWidth: 0, scrollWidth: 0,
+    dataset: {}, clientWidth: 0, scrollWidth: 0, scrollTo() {},
     append(child) { this.children.push(child); },
     querySelector(selector) {
       // 命中就按选择器给；没命中时沿用原先的兜底（懒造一个子节点），免得改动既有用例依赖的行为
@@ -119,7 +119,7 @@ const photo = (name = "photo.png") => {
   return file;
 };
 
-async function openDemo({stream, quiz, perspective, hotspots, customSpeech, Audio, AudioContext, createElement = createElementStub,
+async function openDemo({stream, quiz, perspective, hotspots, inspirations, customSpeech, Audio, AudioContext, createElement = createElementStub,
                          globals = {}, upload = true, visualViewport, avatarFrame = false} = {}) {
   const elements = new Map();
   const browser = element();
@@ -141,6 +141,7 @@ async function openDemo({stream, quiz, perspective, hotspots, customSpeech, Audi
   if (customSpeech) get("read-aloud").setAttribute("data-remote-tts", "true");
   const fetch = async (url, options = {}) => {
     requests.push(url);
+    if (url.endsWith("/inspirations")) return jsonResponse({items: inspirations || []});
     if (url.endsWith("/session")) return jsonResponse({token: "private-test-session", version: 0});
     assert.equal(options.headers.Authorization, "Bearer private-test-session");
     if (url.endsWith("/image")) {
@@ -212,7 +213,7 @@ async function openDemo({stream, quiz, perspective, hotspots, customSpeech, Audi
     browser.fire("click", {isTrusted: true});
     get("surface").fire("click", {detail: 1, clientX: x, clientY: y});
   };
-  return {get, points, uploads, stops, clickPoint, speech, files, requests, choose, document, frame, fireDocument, opened};
+  return {get, points, uploads, stops, clickPoint, speech, files, requests, choose, document, frame, fireDocument, opened, browser};
 }
 
 test("手机键盘缩小可视区域时抬高输入栏，失焦后恢复", async () => {
@@ -361,6 +362,22 @@ test("看不清时可放大改指、回到整图或在同一处补充名称", as
   assert.equal(points[2].body.x, points[1].body.x);
   assert.equal(points[2].body.rename, true);
   assert.deepEqual(uploads, [1]);
+});
+
+test("后退恢复页面后等再次点选才恢复图片，不向空会话请求识别", async () => {
+  const {browser, uploads, points, clickPoint} = await openDemo();
+  browser.fire("pagehide", {persisted: true});
+  browser.fire("pageshow", {persisted: true});
+  await flush();
+  assert.deepEqual(uploads, [1]);
+  clickPoint(150, 30);
+  await flush();
+  assert.deepEqual(uploads, [1, 2]);
+  assert.equal(points.length, 1);
+  assert.equal(points[0].body.version, 2);
+  assert.equal(points[0].body.x, .75);
+  points[0].resolve({status: "unclear", text: "还没看清。"});
+  await flush();
 });
 
 test("旧标签页会话过期后，自动恢复当前图片和原始点位", async () => {
@@ -2203,6 +2220,69 @@ function externalAnchor(href) {
   };
 }
 
+test("儿童和家长点灵感都在站内提问，只有点击讲解的出处才触发外链提醒或确认", async () => {
+  const title = "为什么故宫屋檐上总排着一队小神兽？";
+  const url = "https://www.zhihu.com/question/1/answer/2";
+  for (const mode of ["child", "parent"]) {
+    const {get, points, uploads, fireDocument, opened} = await openDemo({
+      upload: false, inspirations: [{title, url: "https://www.zhihu.com/search?q=roof"}]
+    });
+    get("call").setAttribute("data-user-mode", mode);
+    const card = get("hot-sparks-list").children[0];
+    assert.equal(card.tagName, "BUTTON");
+    assert.equal(card.href, undefined);
+    assert.equal(fireDocument("click", {target: card}).defaultPrevented, false);
+    card.fire("click");
+    await flush();
+    assert.equal(points[0].body.inspiration, title);
+    assert.deepEqual(uploads, []);
+    assert.equal(get("surface").disabled, true);
+    points[0].resolve({status: "ok", detail: "屋脊兽", mode: "science", narration: "zhida",
+      text: "屋脊兽能保护屋顶。", sources: [{url, title: "屋脊兽的由来", author: "测试作者"}]});
+    await flush();
+    assert.equal(get("reply-heading").textContent, "屋脊兽");
+    assert.equal(get("name-detail").hidden, true);
+    assert.equal(get("radar-btn").hidden, true);
+    assert.equal(get("sources").children[0].href, url);
+    assert.equal(fireDocument("click", {target: externalAnchor(url)}).defaultPrevented, true);
+    assert.equal(get("link-gate")["data-kind"], mode === "child" ? "reminder" : "confirm");
+    get("link-gate-cancel").fire("click");
+    assert.deepEqual(opened, []);
+    get("options").children[0].fire("click");
+    await flush();
+    assert.equal(points[1].body.inspiration, title);
+    assert.ok(points[1].body.question);
+  }
+});
+
+test("灵感换题、会话过期和重新选图都不会串用前一题", async () => {
+  const titles = ["第一张灵感", "第二张灵感"];
+  const {get, points, uploads, choose, clickPoint} = await openDemo({
+    upload: false, inspirations: titles.map(title => ({title}))
+  });
+  const [first, second] = get("hot-sparks-list").children;
+  first.fire("click");
+  await flush();
+  second.fire("click");
+  await flush();
+  assert.equal(points[0].signal.aborted, true);
+  points[1].expire();
+  await flush();
+  assert.equal(points[2].body.inspiration, titles[1]);
+  points[2].resolve({status: "no_match", detail: "第二题", text: "没找到合适的原文。"});
+  points[0].resolve({status: "ok", detail: "第一题", text: "迟到的结果。"});
+  await flush();
+  assert.equal(get("reply-heading").textContent, "第二题");
+  assert.equal(get("source-box").hidden, true);
+  assert.equal(get("quiz-trigger").hidden, true);
+  choose("photo.png");
+  await flush();
+  clickPoint(40, 30);
+  await flush();
+  assert.equal(uploads.length, 1);
+  assert.equal(points[3].body.inspiration, undefined);
+});
+
 test("中键打开外链也要过儿童提醒或家长确认，右键和站内跳转保持原样", async () => {
   const {get, fireDocument, opened} = await openDemo({upload: false});
   const target = externalAnchor("https://www.zhihu.com/question/1/answer/2");
@@ -2255,4 +2335,88 @@ test("独立探索页：儿童点外链先提醒，家长点外链确认后才�
   get("link-gate-ok").fire("click");
   assert.equal(get("link-gate").hidden, true);
   assert.deepEqual(opened, [["https://www.zhihu.com/question/9/answer/9", "_blank", "noopener,noreferrer"]]);
+});
+
+test("设置打开时焦点进入面板，首尾循环，Esc 关闭后回到入口", async () => {
+  const {get, document, fireDocument} = await openDemo();
+  const entry = get("btn-settings");
+  const first = get("settings-close");
+  const last = get("float-toggle");
+  for (const node of [entry, first, last]) {
+    node.tabIndex = 0;
+    node.getClientRects = () => [{}];
+    node.focus = () => { document.activeElement = node; };
+  }
+  get("memory-panel").querySelectorAll = () => [first, last];
+  entry.focus();
+  entry.fire("click");
+  assert.equal(document.activeElement, first);
+  assert.equal(fireDocument("keydown", {key: "Tab", shiftKey: true}).defaultPrevented, true);
+  assert.equal(document.activeElement, last);
+  assert.equal(fireDocument("keydown", {key: "Tab"}).defaultPrevented, true);
+  assert.equal(document.activeElement, first);
+  fireDocument("keydown", {key: "Escape"});
+  assert.equal(document.activeElement, entry);
+  assert.equal(fireDocument("keydown", {key: "Tab"}).defaultPrevented, false);
+});
+
+test("浏览器语音识别失败时按原因提示，不向孩子显示接口错误码", async () => {
+  const time = fakeClock();
+  let error;
+  class SpeechRecognition {
+    start() { this.onstart(); this.onerror({error}); this.onend(); }
+  }
+  const {get} = await openDemo({globals: {...time.globals, window: {SpeechRecognition, addEventListener() {}}}});
+  for (const [code, hint] of [
+    ["audio-capture", /可用的麦克风/], ["not-allowed", /麦克风权限/],
+    ["no-speech", /没听清/], ["network", /暂时不可用/]
+  ]) {
+    error = code;
+    get("mic").fire("pointerdown", {pointerId: 1});
+    time.advance(500);
+    get("mic").fire("pointerup", {pointerId: 1});
+    assert.match(get("speech-status").textContent, hint);
+    assert.doesNotMatch(get("speech-status").textContent, /[a-z]/i);
+  }
+});
+
+test("未认出物体且未发起检索时，来源不误报检索无结果", async () => {
+  const time = fakeClock();
+  const {stream, calls} = controlledStreams();
+  const {get, clickPoint} = await openDemo({stream, globals: time.globals});
+  clickPoint(60, 40);
+  await flush();
+  const call = calls[0];
+  call.emit("stage", {stage: "vision"});
+  call.emit("result", {...call.body, status: "unclear", detail: "", text: "请再指一处试试。"});
+  await flush();
+  time.advance(5000);
+  await flush();
+  const last = get("chain").children.at(-1);
+  const summary = last.children[0].children.find(node => node.className === "chain-sum-text").textContent;
+  assert.match(summary, /尚未检索/);
+  assert.doesNotMatch(summary, /暂无合适原文/);
+});
+
+test("摄像头及上传错误依次显示五秒，新的提示替换旧提示并重新计时", async () => {
+  const time = fakeClock();
+  const navigator = {mediaDevices: {getUserMedia: async () => { throw new Error("denied"); }}};
+  const {get, uploads} = await openDemo({globals: {navigator, ...time.globals}, upload: false});
+  const toast = get("upload-error");
+  assert.match(toast.textContent, /摄像头没打开/);
+  for (const file of [
+    {type: "text/plain", size: 10},
+    {type: "image/png", size: 9 * 1024 * 1024}
+  ]) {
+    time.advance(4999);
+    assert.equal(toast.hidden, false);
+    get("upload").files = [file];
+    get("upload").fire("change");
+    assert.equal(toast.textContent, imageError(file));
+  }
+  time.advance(4999);
+  assert.equal(toast.hidden, false);
+  time.advance(1);
+  assert.equal(toast.hidden, true);
+  assert.equal(uploads.length, 0);
 });
