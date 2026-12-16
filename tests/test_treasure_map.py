@@ -58,6 +58,7 @@ class TreasureTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(tm, "CACHE_PATH", self.path))
         tm.reset_cache()
         self.addCleanup(tm.reset_cache)
+        self.addAsyncCleanup(tm.shutdown)
         self.search = self.enterContext(patch.object(tm, "search_posts", return_value=[]))
 
     def assert_empty_source(self, item):
@@ -281,12 +282,132 @@ class TreasureTests(unittest.IsolatedAsyncioTestCase):
                 await tm.discover_custom_treasure(query, scene)
         self.search.assert_not_awaited()
 
+    async def test_anonymous_map_is_read_only_on_cold_start_disk_hit_and_expiry(self):
+        with patch.object(tm, "time") as clock:
+            clock.time.return_value = 1000
+            cold = await tm.read_cached_treasure_map()
+            self.assertEqual(cold["cached_at"], 0)
+            self.assertEqual(len(cold["items"]), 16)
+            self.assertFalse(cold["zhihu_live"])
+            cold["items"][0]["aliases"].clear()
+            self.assertTrue((await tm.read_cached_treasure_map())["items"][0]["aliases"])
+            self.search.assert_not_awaited()
+
+            self.search.return_value = [post()]
+            live = await tm.get_treasure_map()
+            tm.reset_cache()
+            restored = await tm.read_cached_treasure_map()
+            self.assertEqual(restored, live)
+            restored["items"][0]["zhihu_title"] = "无关内容"
+            self.assertEqual(await tm.read_cached_treasure_map(), live)
+            clock.time.return_value += 6 * 3600
+            expired = await tm.read_cached_treasure_map()
+            self.assertEqual(expired["cached_at"], 0)
+            self.assert_empty_source(expired["items"][0])
+            self.assertEqual(self.search.await_count, 16)
+
+    async def test_anonymous_reads_do_not_poll_disk_or_resurrect_superseded_results(self):
+        with patch.object(tm, "time") as clock, patch.object(tm, "_read_disk", wraps=tm._read_disk) as read:
+            clock.time.return_value = 1000
+            for _ in range(5):
+                self.assertEqual((await tm.read_cached_treasure_map())["cached_at"], 0)
+            self.search.return_value = [post()]
+            good = await tm.get_treasure_map(min_refresh_age=300)
+            self.assertTrue(good["zhihu_live"])
+            self.search.return_value = []
+            clock.time.return_value += 300
+            missing = await tm.get_treasure_map(refresh=True, min_refresh_age=300)
+            self.assertFalse(missing["zhihu_live"])
+            clock.time.return_value += 300
+            for _ in range(5):
+                self.assertEqual((await tm.read_cached_treasure_map())["cached_at"], 0)
+            read.assert_called_once()
+            self.assertEqual(self.search.await_count, 32)
+
+    async def test_disconnect_does_not_restart_rebuild_or_block_anonymous_reads(self):
+        started, resume = asyncio.Event(), asyncio.Event()
+
+        async def slow(query):
+            started.set()
+            await resume.wait()
+            return [post()]
+
+        self.search.side_effect = slow
+        first = asyncio.create_task(tm.get_treasure_map(min_refresh_age=300))
+        await asyncio.wait_for(started.wait(), timeout=2)
+        first.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await first
+        cold = await asyncio.wait_for(tm.read_cached_treasure_map(), timeout=2)
+        self.assertEqual(cold["cached_at"], 0)
+        resume.set()
+        second = await tm.get_treasure_map(refresh=True, min_refresh_age=300)
+        self.assertTrue(second["zhihu_live"])
+        self.assertEqual(self.search.await_count, 16)
+
+    async def test_shutdown_cancels_detached_build_and_drains_workers(self):
+        started, stopped = asyncio.Event(), asyncio.Event()
+
+        async def blocked(query):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+
+        self.search.side_effect = blocked
+        request = asyncio.create_task(tm.get_treasure_map())
+        await asyncio.wait_for(started.wait(), timeout=2)
+        request.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await request
+        self.assertFalse(stopped.is_set())
+        await asyncio.wait_for(tm.shutdown(), timeout=2)
+        self.assertTrue(stopped.is_set())
+        self.assertIsNone(tm._rebuild)
+        self.assertEqual((await tm.read_cached_treasure_map())["cached_at"], 0)
+
+    async def test_http_empty_map_cooldown_shared_across_sessions_and_refresh(self):
+        app = create_app()
+        self.addCleanup(app.state.sessions.close)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            users = [{"Authorization": "Bearer " + (await client.post("/api/explore/session")).json()["token"]}
+                     for _ in range(2)]
+            with patch.object(tm, "time") as clock:
+                clock.time.return_value = 1000
+                empty = (await client.get(API, headers=users[0])).json()
+                self.assertFalse(empty["zhihu_live"])
+                self.assertEqual(empty["cached_at"], 1000)
+                self.assertEqual(self.search.await_count, 16)
+                clock.time.return_value += 299
+                self.assertEqual((await client.get(API)).json(), empty)
+                self.assertEqual((await client.get(API, headers=users[1])).json(), empty)
+                self.assertEqual((await client.get(API + "?refresh=1", headers=users[1])).json(), empty)
+                clock.time.return_value += 1
+                self.assertEqual((await client.get(API)).json()["cached_at"], 0)
+                self.assertEqual(self.search.await_count, 16)
+                self.search.return_value = [post()]
+                results = await asyncio.gather(client.get(API, headers=users[0]),
+                                               client.get(API + "?refresh=1", headers=users[1]))
+                self.assertTrue(all(r.json()["zhihu_live"] for r in results))
+                self.assertEqual(self.search.await_count, 32)
+
     async def test_http_routes_and_session_boundary(self):
         app = create_app()
         self.addCleanup(app.state.sessions.close)
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             self.search.return_value = [post()]
-            response = await client.get(API)
+            cold = await client.get(API)
+            self.assertEqual(cold.status_code, 200)
+            self.assertEqual(cold.json()["cached_at"], 0)
+            self.assertEqual(len(cold.json()["items"]), 16)
+            self.assert_empty_source(cold.json()["items"][0])
+            self.assertEqual((await client.get(API + "?refresh=0")).json(), cold.json())
+            self.assertEqual((await client.get(API, headers={"Authorization": "Bearer invalid"})).status_code, 401)
+            self.assertEqual((await client.get(API + "?refresh=1")).status_code, 401)
+            self.search.assert_not_awaited()
+            token = (await client.post("/api/explore/session")).json()["token"]
+            response = await client.get(API, headers={"Authorization": "Bearer " + token})
             self.assertEqual(response.status_code, 200)
             self.assertTrue(response.json()["items"][0]["zhihu_ready"])
             self.assertEqual((await client.get(API + "?refresh=0")).json(), response.json())
@@ -297,7 +418,6 @@ class TreasureTests(unittest.IsolatedAsyncioTestCase):
             discover = API + "/discover"
             body = {"query": "井盖", "scene": "小区楼下"}
             self.assertEqual((await client.post(discover, json=body)).status_code, 401)
-            token = (await client.post("/api/explore/session")).json()["token"]
             client.headers["Authorization"] = "Bearer " + token
             self.assertEqual((await client.get(API + "?refresh=1")).json(), response.json())
             self.assertEqual(self.search.await_count, 16)

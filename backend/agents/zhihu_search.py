@@ -12,12 +12,14 @@ from __future__ import annotations
 
 import asyncio
 from collections import OrderedDict
+from dataclasses import dataclass
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import sys
+from threading import Lock
 import time
 
 from .content_safety import check_text
@@ -28,6 +30,7 @@ _HOT_CACHE_TTL = 30 * 60
 _hot_lock = asyncio.Lock()
 # Public results only. Never store raw queries, account data or failed requests.
 _post_cache: OrderedDict[bytes, tuple[float, bytes]] = OrderedDict()
+_post_cache_lock = Lock()
 _POST_TTL = 300
 _POST_LIMIT = 128
 _hot_cache: tuple[float, list[dict]] | None = None
@@ -191,23 +194,68 @@ async def _search_via_cli(query: str) -> list[dict]:
         raise SearchUnavailable("invalid_response") from exc
 
 
-async def search_posts(query: str) -> list[dict]:
-    key = hashlib.sha256(query.encode("utf-8")).digest()
-    cached = _post_cache.get(key)
-    if cached is not None:
-        if time.monotonic() < cached[0]:
-            _post_cache.move_to_end(key)
-            return json.loads(cached[1])
-        del _post_cache[key]
+@dataclass(slots=True)
+class _PendingSearch:
+    task: asyncio.Task[bytes]
+    readers: int = 0
+
+
+# A task may only be awaited in its own event loop. Completed public posts
+# are shared across loops as immutable bytes, with a separate copy per reader.
+_pending_searches: dict[tuple[asyncio.AbstractEventLoop, bytes], _PendingSearch] = {}
+
+
+async def _load_posts(query: str, key: bytes) -> bytes:
     posts = await _fetch_posts(query)
-    if posts:
-        encoded = json.dumps(posts, ensure_ascii=False).encode("utf-8")
-        if len(encoded) <= 128 * 1024:
+    encoded = json.dumps(posts, ensure_ascii=False).encode("utf-8")
+    if posts and len(encoded) <= 128 * 1024:
+        with _post_cache_lock:
             _post_cache[key] = (time.monotonic() + _POST_TTL, encoded)
             _post_cache.move_to_end(key)
             if len(_post_cache) > _POST_LIMIT:
                 _post_cache.popitem(last=False)
-    return posts
+    return encoded
+
+
+async def search_posts(query: str) -> list[dict]:
+    key = hashlib.sha256(query.encode("utf-8")).digest()
+    with _post_cache_lock:
+        cached = _post_cache.get(key)
+        if cached is not None:
+            if time.monotonic() < cached[0]:
+                _post_cache.move_to_end(key)
+            else:
+                del _post_cache[key]
+                cached = None
+    if cached is not None:
+        return json.loads(cached[1])
+
+    slot = (asyncio.get_running_loop(), key)
+    pending = _pending_searches.get(slot)
+    if pending is None or pending.task.done():
+        # Keep the registry bounded even outside the HTTP service.
+        if len(_pending_searches) >= _POST_LIMIT:
+            return json.loads(await _load_posts(query, key))
+        pending = _PendingSearch(asyncio.create_task(_load_posts(query, key)))
+        _pending_searches[slot] = pending
+    pending.readers += 1
+    try:
+        # wait() detaches a cancelled reader without cancelling the task or
+        # reporting a later upstream failure as an unhandled shield exception.
+        await asyncio.wait((pending.task,))
+        return json.loads(pending.task.result())
+    finally:
+        pending.readers -= 1
+        if not pending.readers:
+            if _pending_searches.get(slot) is pending:
+                del _pending_searches[slot]
+            if not pending.task.done():
+                # Drop the slot before cleanup so a retry gets a fresh worker.
+                pending.task.cancel()
+                await asyncio.shield(asyncio.gather(pending.task, return_exceptions=True))
+            elif not pending.task.cancelled():
+                # The last reader may have been cancelled as the worker failed.
+                pending.task.exception()
 
 
 async def _fetch_posts(query: str) -> list[dict]:

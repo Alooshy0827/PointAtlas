@@ -42,7 +42,11 @@ export class ApiError extends Error {
 
 async function readJson(res) {
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new ApiError(res.status, data.detail)
+  if (!res.ok) {
+    const error = new ApiError(res.status, data.detail)
+    if (res.status === 429) error.retryAfter = Number(res.headers?.get('Retry-After')) || 1
+    throw error
+  }
   return data
 }
 
@@ -150,8 +154,10 @@ export async function classifyLabels(labels) {
   return authenticated('/topic/classify', { body: { labels } })
 }
 
-export function getTreasureMap({ refresh = false } = {}) {
+// 首页只查公共缓存，用户需要原帖时才用会话补全。补全不要求强制刷新。
+export function getTreasureMap({ refresh = false, resolve = false } = {}) {
   if (refresh) return authenticated('/treasure-map?refresh=1', { method: 'GET' })
+  if (resolve) return authenticated('/treasure-map', { method: 'GET' })
   return call('/treasure-map', { method: 'GET' })
 }
 

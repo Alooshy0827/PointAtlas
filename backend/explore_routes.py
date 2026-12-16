@@ -1,5 +1,6 @@
 """Private, short-lived exploration sessions for the web and camera clients."""
 import asyncio
+from collections import deque
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from hashlib import sha256
@@ -28,6 +29,7 @@ from backend.agents.native_cache import FrameVisionCache
 from backend.agents.planets import classify_labels, public_planets
 from backend.agents import journal_related, treasure_map
 from backend.explore_asr import MAX_ASR_BYTES, AsrUnavailable, remote_asr_enabled, transcribe_bailian_asr
+from backend.explore_http import WorkBudget, client_network
 from backend.explore_speech import fetch_bailian_speech, read_limited, speech_provider, split_speech_segments
 from backend.explore_timing import PointTiming, timed
 from backend.provenance import attach_source_md5, source_md5
@@ -135,6 +137,7 @@ class Frame:
     native_cache: FrameVisionCache = field(default_factory=FrameVisionCache)
     labels: dict[tuple[int, int], dict] = field(default_factory=dict)
     hotspots: list[dict] | None = None
+    hotspots_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False, compare=False)
 
 
 def prepare_frame(data: bytes, previous: Frame | None = None) -> Frame:
@@ -337,6 +340,11 @@ class Session:
     speech_tasks: dict[tuple[int, int, int | None], asyncio.Task] = field(default_factory=dict, repr=False)
     asr_task: asyncio.Task | None = field(default=None, repr=False)
 
+    network: str = field(default="", repr=False)
+    budget: WorkBudget = field(default_factory=WorkBudget, repr=False)
+    usage: deque = field(default_factory=deque, repr=False)
+    quiz_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
+
     def track(self, task):
         self.workers.add(task)
         task.add_done_callback(self.workers.discard)
@@ -421,7 +429,9 @@ class Session:
 
 
 class Sessions:
-    def __init__(self, clock=time.monotonic, ttl=20 * 60, limit=48):
+    def __init__(self, clock=time.monotonic, ttl=20 * 60, limit=48, network_limit=24):
+        self.network_limit = network_limit
+        self.budget = WorkBudget(clock)
         self.clock = clock
         self.ttl = ttl
         self.limit = limit
@@ -436,12 +446,16 @@ class Sessions:
             if session.touched <= cutoff:
                 self.entries.pop(key).close()
 
-    def create(self):
+    def create(self, network=""):
         self.expire()
-        if len(self.entries) >= self.limit:
-            raise HTTPException(429, "体验人数较多，请稍后再试。")
+        # Multiple tabs and the two homepage clients can share one public IP,
+        # but one network must not monopolize all session slots.
+        if len(self.entries) >= self.limit or sum(
+                s.network == network for s in self.entries.values()) >= self.network_limit:
+            raise HTTPException(429, "体验人数较多，请稍后再试。", headers={"Retry-After": "5"})
         token = secrets.token_urlsafe(32)
-        self.entries[token] = Session(touched=self.clock(), workers=self.workers, local_slot=self.local_slot)
+        self.entries[token] = Session(touched=self.clock(), workers=self.workers, local_slot=self.local_slot,
+                                      network=network, budget=self.budget)
         return token
 
     def release(self, token: str):
@@ -449,13 +463,14 @@ class Sessions:
         if session is not None:
             session.close()
 
-    def lookup(self, auth: str):
+    def lookup(self, auth: str, *, touch=True):
         self.expire()
         scheme, _, token = auth.partition(" ")
         session = self.entries.get(token) if scheme.lower() == "bearer" else None
         if session is None:
             raise HTTPException(401, "请重新开始探索。")
-        session.touched = self.clock()
+        if touch:
+            session.touched = self.clock()
         return session
 
     def close(self):
@@ -470,7 +485,11 @@ async def current_session(request: Request, authorization: str = Header(default=
 
 @router.post("/session")
 async def create_session(request: Request):
-    return {"token": request.app.state.sessions.create(), "version": 0}
+    # Navigation from a shared link loads our own document first. The app
+    # creates its session from that document, never from a third-party page.
+    if request.headers.get("sec-fetch-site", "").lower() == "cross-site":
+        raise HTTPException(403, "请在指间万象页面内开始探索。")
+    return {"token": request.app.state.sessions.create(client_network(request)), "version": 0}
 
 
 class SessionRelease(BaseModel):
@@ -507,6 +526,7 @@ async def upload_image(request: Request, session: Session = Depends(current_sess
         if not isinstance(file, UploadFile):
             raise HTTPException(422, "请上传图片。")
         raw = await file.read(MAX_FILE_BYTES + 1)
+    session.budget.charge(session)
     decoders = request.app.state.decoders
     await decoders.acquire()
     if session.closed or version < session.version:
@@ -846,6 +866,7 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
 def start_point(point: Point, session: Session) -> PointRun:
     if point.rename and (point.interaction != "direct" or not point.question.strip()):
         raise HTTPException(422, "请输入要改成的物品或部位名称。")
+    new_card = None
     if point.inspiration:
         if point.rename or point.live_capture or point.zoomed or point.interaction != "direct":
             raise HTTPException(422, "灵感问题不需要选图或改名。")
@@ -854,24 +875,30 @@ def start_point(point: Point, session: Session) -> PointRun:
             label = inspiration_label(point.inspiration)
             if not label:
                 raise HTTPException(422, "这张灵感卡已更新，请刷新后再试。")
-            session.switch_subject(point.version, Inspiration(point.inspiration, label))
-        if session.inspiration is None or session.inspiration.title != point.inspiration:
+            new_card = Inspiration(point.inspiration, label)
+        elif session.inspiration is None or session.inspiration.title != point.inspiration:
             raise stale()
     elif session.frame is None:
         raise stale()
-    if point.version != session.version or point.selection < session.selection:
-        raise stale()
-    if point.selection == session.selection:
-        if point != session.operation:
+    if new_card is None:
+        if point.version != session.version or point.selection < session.selection:
             raise stale()
-        if session.run is not None:
-            return session.run
-        # All stream readers disconnected. An identical retry can restart the work.
+        if point.selection == session.selection:
+            if point != session.operation:
+                raise stale()
+            if session.run is not None:
+                return session.run
+            # All stream readers disconnected. An identical retry can restart the work.
     same_detail = bool(point.question.strip()) and (
-        session.inspiration is not None or session.point == (point.x, point.y)
+        new_card is not None or session.inspiration is not None or session.point == (point.x, point.y)
     )
     if point.interaction == "direct" and point.question.strip() and not point.rename and not same_detail:
         raise stale()
+    # Only charge a new worker. A rejection must leave the current photo,
+    # card and any in-flight answer untouched.
+    session.budget.charge(session, 3, point=True)
+    if new_card is not None:
+        session.switch_subject(point.version, new_card)
     previous = session.detail if same_detail else None
     answer = session.explanation if same_detail else None
     session.interrupt()
@@ -881,6 +908,7 @@ def start_point(point: Point, session: Session) -> PointRun:
     session.selection = point.selection
     session.operation = point
     session.run = PointRun(session, point, previous, answer)
+    session.budget.track_point(session, session.run.task)
     return session.run
 
 
@@ -1064,6 +1092,7 @@ async def speak_answer(selection: SpeechSelection, request: Request, session: Se
         if existing is not None and not existing.cancelled():
             if not existing.done() or existing.exception() is None:
                 return existing
+        session.budget.charge(session)
         index = 0 if idx is None else idx
         task = asyncio.create_task(_synthesize_speech(
             segments[index], gate, trim_leading=index > 0, trim_trailing=index < len(segments) - 1,
@@ -1083,7 +1112,12 @@ async def speak_answer(selection: SpeechSelection, request: Request, session: Se
     # Pre-warm subsequent segments concurrently while segment 0 synthesizes & plays.
     if selection.segment == 0 and len(segments) > 1:
         for nxt in range(1, len(segments)):
-            ensure_segment(nxt)
+            try:
+                ensure_segment(nxt)
+            except HTTPException as exc:
+                if exc.status_code != 429:
+                    raise
+                break  # Exhausting optional prefetch must not discard the requested audio.
 
     try:
         wav = await asyncio.shield(primary)
@@ -1129,6 +1163,7 @@ async def transcribe_voice(request: Request, session: Session = Depends(current_
         raise stale()
     if gate.locked() or session.asr_task is not None:
         raise HTTPException(429, "语音识别正在忙，稍等一下再说吧。")
+    session.budget.charge(session)
     async with gate:
         task = asyncio.create_task(transcribe_bailian_asr(raw, declared))
         session.asr_task = task
@@ -1307,6 +1342,7 @@ async def switch_perspective(body: PerspectiveRequest, session: Session = Depend
     cache_key = (body.version, body.selection, body.perspective_id)
     explanation = session.perspective_cache.get(cache_key)
     if explanation is None:
+        session.budget.charge(session)
         explanation = await explain_perspective_source(
             picked, label, query=query,
             persona_style=session.memory.persona.content_style,
@@ -1366,11 +1402,15 @@ async def discover_hotspots(body: HotspotsRequest, session: Session = Depends(cu
     if body.version != session.version or session.frame is None:
         raise stale()
     frame = session.frame
-    if frame.hotspots is None:
-        hotspots = await scan_frame_hotspots(frame)
+    async with frame.hotspots_lock:
         if session.closed or body.version != session.version or session.frame is not frame:
             raise stale()
-        frame.hotspots = hotspots
+        if frame.hotspots is None:
+            session.budget.charge(session)
+            hotspots = await scan_frame_hotspots(frame)
+            if session.closed or body.version != session.version or session.frame is not frame:
+                raise stale()
+            frame.hotspots = hotspots
     return {"version": body.version, "hotspots": list(frame.hotspots)}
 
 
@@ -1389,17 +1429,21 @@ async def build_quiz(body: QuizRequest, session: Session = Depends(current_sessi
         return {"available": False}
     label = (session.detail or {}).get("label") or result.get("detail") or "这个细节"
     cache_key = (body.version, label, source_md5(source) or source.get("url", ""), source["evidence"])
-    if cache_key in session.quiz_cache:
-        return dict(session.quiz_cache[cache_key])
-    quiz = await generate_quiz_for_source(label=label, source=source)
-    if session.closed or session.run is not run or session.explanation is not previous:
-        raise stale()
-    if not quiz:
-        return {"available": False}
-    if len(session.quiz_cache) >= 24:
-        del session.quiz_cache[next(iter(session.quiz_cache))]
-    session.quiz_cache[cache_key] = quiz
-    return dict(quiz)
+    async with session.quiz_lock:
+        if session.closed or session.run is not run or session.explanation is not previous:
+            raise stale()
+        if cache_key in session.quiz_cache:
+            return dict(session.quiz_cache[cache_key])
+        session.budget.charge(session)
+        quiz = await generate_quiz_for_source(label=label, source=source)
+        if session.closed or session.run is not run or session.explanation is not previous:
+            raise stale()
+        if not quiz:
+            return {"available": False}
+        if len(session.quiz_cache) >= 24:
+            del session.quiz_cache[next(iter(session.quiz_cache))]
+        session.quiz_cache[cache_key] = quiz
+        return dict(quiz)
 
 
 @router.get("/inspirations")
@@ -1421,9 +1465,12 @@ async def list_planets():
 
 
 @router.post("/topic/classify")
-async def classify_topic(body: ClassifyRequest, session: Session = Depends(current_session)):
+async def classify_topic(body: ClassifyRequest, request: Request, session: Session = Depends(current_session)):
     """把印章名称归入主题星球。规则优先，必要时用知乎搜索辅助细分。"""
-    result = await classify_labels(body.labels)
+    result = await classify_labels(
+        body.labels, before_search=lambda count: session.budget.charge(session, count * 2),
+        search_gate=request.app.state.classification_searches,
+    )
     if not result:
         raise HTTPException(422, "需要至少一枚印章的名称。")
     return {"planets": result}
@@ -1437,13 +1484,17 @@ class DiscoverTreasureRequest(BaseModel):
 
 @router.get("/treasure-map")
 async def list_treasures(request: Request, refresh: bool = False):
-    if refresh:
-        request.app.state.sessions.lookup(request.headers.get("authorization", ""))
-    return await treasure_map.get_treasure_map(refresh=refresh, min_refresh_age=300)
+    if not refresh and "authorization" not in request.headers:
+        return await treasure_map.read_cached_treasure_map()
+    request.app.state.sessions.lookup(request.headers.get("authorization", ""))
+    return await treasure_map.get_treasure_map(
+        refresh=refresh, min_refresh_age=treasure_map.HTTP_MIN_REFRESH_AGE
+    )
 
 
 @router.post("/treasure-map/discover")
 async def discover_treasure(body: DiscoverTreasureRequest, session: Session = Depends(current_session)):
+    session.budget.charge(session, 2)
     try:
         item = await treasure_map.discover_custom_treasure(body.query, body.scene)
     except ValueError as exc:
@@ -1465,6 +1516,7 @@ class JournalRelatedRequest(BaseModel):
 @router.post("/journal/related")
 async def related_journal_posts(body: JournalRelatedRequest, session: Session = Depends(current_session)):
     """为探索手记检索 2–3 篇不同的真实知乎延伸阅读原帖。"""
+    session.budget.charge(session, 2)
     try:
         items = await journal_related.fetch_related_posts(
             body.label,

@@ -15,6 +15,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Redire
 
 from backend.explore_asr import MAX_ASR_BYTES, remote_asr_enabled
 from backend.explore_http import PublicCompression, RequestBudget, response_policy
+from backend.agents import treasure_map
 from backend.agents.point_vision import local_model
 from backend.explore_routes import MAX_FILE_BYTES, Sessions, remote_speech_enabled, router
 from backend.explore_speech import speech_provider
@@ -78,6 +79,14 @@ class RequestLimits:
         too_large = JSONResponse({"detail": "请求太大，请缩小图片或文字。"}, 413)
         if declared > limit:
             return await too_large(scope, receive, send)
+        if scope["path"] in ("/api/explore/image", "/api/explore/asr", "/api/explore/memory"):
+            # Reject missing or stale credentials before buffering a large body.
+            # The route checks again after upload in case the session expired.
+            try:
+                scope["app"].state.sessions.lookup(
+                    headers.get(b"authorization", b"").decode("latin-1"), touch=False)
+            except HTTPException as exc:
+                return await JSONResponse({"detail": exc.detail}, exc.status_code)(scope, receive, send)
         # Keep single ASGI chunks as-is. With fragmented uploads release the
         # aggregate buffer as soon as the downstream parser receives its bytes.
         buffer = BytesIO()
@@ -125,6 +134,7 @@ def create_app(*, model_lifespan=nullcontext):
             finally:
                 cleanup.cancel()
                 app.state.sessions.close()
+                await treasure_map.shutdown()
                 await asyncio.gather(*app.state.sessions.workers, return_exceptions=True)
                 with suppress(asyncio.CancelledError):
                     await cleanup
@@ -134,6 +144,7 @@ def create_app(*, model_lifespan=nullcontext):
     app.state.sessions = Sessions()
     app.state.zhihu_oauth = ZhihuOAuthStore()
     app.state.decoders = asyncio.Semaphore(2)
+    app.state.classification_searches = asyncio.Semaphore(8)
     app.state.remote_speech = asyncio.Semaphore(4)
     app.state.remote_asr = asyncio.Semaphore(4)
     app.add_middleware(RequestLimits)

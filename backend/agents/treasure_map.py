@@ -264,15 +264,28 @@ async def _find_source(query: str, terms: list[str], shared_url: str = "") -> di
 CACHE_PATH = DATA_DIR / "treasure_map_cache.json"
 _LIVE_TTL = 6 * 60 * 60
 _OFFLINE_TTL = 60
+HTTP_MIN_REFRESH_AGE = 5 * 60
+_disk_checked = False
 _cache: dict | None = None
-_cache_lock = asyncio.Lock()
+_rebuild: asyncio.Task[dict] | None = None
 
 
 def reset_cache() -> None:
     """清空进程内状态。测试可替换 CACHE_PATH，在临时目录模拟重启和磁盘命中。"""
-    global _cache, _cache_lock
+    global _cache, _disk_checked, _rebuild
+    if _rebuild is not None:
+        _rebuild.cancel()
+        _rebuild = None
     _cache = None
-    _cache_lock = asyncio.Lock()
+    _disk_checked = False
+
+
+async def shutdown() -> None:
+    """结束服务所持有的重建任务，包括已经没有客户端在等待的任务。"""
+    task = _rebuild
+    if task is not None:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 def _zhihu_mission(target: str, where: str, source: dict, fallback: str) -> str:
@@ -346,37 +359,64 @@ def _write_disk(stamp: int, sources: dict) -> None:
             tmp.unlink(missing_ok=True)
 
 
-async def get_treasure_map(refresh: bool = False, *, min_refresh_age: int = 0) -> dict:
+def _cached(refresh: bool, min_refresh_age: int) -> dict | None:
+    global _cache, _disk_checked
+    # 单进程中只在首次读取时恢复磁盘。旧的成功记录不能覆盖本轮较新的无结果状态。
+    if not _disk_checked:
+        _cache = _read_disk()
+        _disk_checked = True
+    if _cache is None:
+        return None
+    ttl = _LIVE_TTL if _cache["zhihu_live"] else _OFFLINE_TTL
+    # 公开服务即使一条都没命中，也要让普通读取和强刷共享最短间隔。
+    age_limit = min_refresh_age if refresh else max(ttl, min_refresh_age)
+    if 0 <= time.time() - _cache["cached_at"] < age_limit:
+        return _cache
+    return None
+
+
+async def read_cached_treasure_map() -> dict:
+    """匿名读取只返回有效缓存或内置路线，绝不发起或等待上游检索。"""
+    # 0 表示尚未查询，不能写入缓存阻止后续已授权的首次加载。
+    return deepcopy(_cached(False, HTTP_MIN_REFRESH_AGE) or _map_payload(0, {}))
+
+
+async def _build_map() -> dict:
     global _cache
-    # Serve a fresh map during a refresh. Recheck inside the lock so concurrent
-    # refreshes share the result even when all of them arrived on a cold cache.
-    def fresh():
-        if _cache is None:
-            return False
-        ttl = _LIVE_TTL if _cache["zhihu_live"] else _OFFLINE_TTL
-        return 0 <= time.time() - _cache["cached_at"] < (min_refresh_age if refresh else ttl)
+    gate = asyncio.Semaphore(2)
 
-    if fresh():
-        return deepcopy(_cache)
-    async with _cache_lock:
-        if _cache is None:
-            _cache = _read_disk()
-        if fresh():
-            return deepcopy(_cache)
+    async def resolve(point):
+        async with gate:
+            return await _find_source(point["zhihu_query"], [point["target"], *point["aliases"]])
 
-        gate = asyncio.Semaphore(2)
+    async with asyncio.TaskGroup() as group:
+        tasks = [group.create_task(resolve(point)) for point in TREASURES]
+    sources = {point["id"]: source for point, task in zip(TREASURES, tasks) if (source := task.result())}
+    stamp = int(time.time())
+    if sources:
+        _write_disk(stamp, sources)
+    _cache = _map_payload(stamp, sources)
+    return _cache
 
-        async def resolve(point):
-            async with gate:
-                return await _find_source(point["zhihu_query"], [point["target"], *point["aliases"]])
 
-        results = await asyncio.gather(*(resolve(point) for point in TREASURES))
-        sources = {point["id"]: result for point, result in zip(TREASURES, results) if result}
-        stamp = int(time.time())
-        if sources:
-            _write_disk(stamp, sources)
-        _cache = _map_payload(stamp, sources)
-        return deepcopy(_cache)
+def _finished(task: asyncio.Task) -> None:
+    global _rebuild
+    if task is _rebuild:
+        _rebuild = None
+    if not task.cancelled():
+        task.exception()  # 所有请求都断开时也要回收异常，仍在等待的请求会照常收到异常。
+
+
+async def get_treasure_map(refresh: bool = False, *, min_refresh_age: int = 0) -> dict:
+    global _rebuild
+    cached = _cached(refresh, min_refresh_age)
+    if cached is not None:
+        return deepcopy(cached)
+    # 单进程事件循环内先登记再等待。客户端断开只取消自己的等待，其他请求复用同一轮检索。
+    if _rebuild is None:
+        _rebuild = asyncio.create_task(_build_map())
+        _rebuild.add_done_callback(_finished)
+    return deepcopy(await asyncio.shield(_rebuild))
 
 
 # 场景快捷词落到一个具体可拍的目标，避免把地点本身当作宝藏。
