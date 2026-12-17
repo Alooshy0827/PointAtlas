@@ -15,7 +15,7 @@ from functools import lru_cache
 from importlib import resources
 from pathlib import Path
 
-from PIL import Image, ImageStat
+from PIL import Image, ImageFilter, ImageStat
 
 from .content_safety import _BENIGN_EXPLORE_SOFT_TERMS, check_text, contains_private_disclosure
 
@@ -407,6 +407,20 @@ def _hit_text(lines, x, y):
     return min(hits, key=lambda hit: hit[0])[1:] if hits else None
 
 
+def _featureless_center(image, x, y):
+    """Nearby contrast alone cannot substantiate a finely named part at a blurred tap."""
+    radius = max(4, round(min(image.size) * .024))
+    px, py = round(x * (image.width - 1)), round(y * (image.height - 1))
+    center = image.crop((max(0, px-radius), max(0, py-radius),
+                         min(image.width, px+radius+1), min(image.height, py+radius+1)))
+    center.thumbnail((40, 40))
+    gray = center.convert("L")
+    if ImageStat.Stat(gray).stddev[0] >= 6 or min(gray.size) < 6:
+        return False
+    edges = gray.filter(ImageFilter.FIND_EDGES).crop((1, 1, gray.width-1, gray.height-1))
+    return ImageStat.Stat(edges).stddev[0] < 9
+
+
 def _inspect(path, x, y, native_cache=None, *, direct=False):
     box = _roi(x, y)
     def located(data):
@@ -437,7 +451,7 @@ def _inspect(path, x, y, native_cache=None, *, direct=False):
         return subject
     is_ticket = bool(obj)
     choices, neighboring_only = _class_candidates(data)
-    has_feature = context_has_edges = False
+    has_feature = context_has_edges = featureless = False
     if is_ticket or not choices:
         with Image.open(path) as im:
             if _circle(im, x, y):
@@ -448,6 +462,8 @@ def _inspect(path, x, y, native_cache=None, *, direct=False):
             px, py = int(x*im.width), int(y*im.height)
             small = im.crop((max(0, px-radius), max(0, py-radius), min(im.width, px+radius), min(im.height, py+radius)))
             has_feature = max(ImageStat.Stat(small.convert("RGB")).stddev) >= 10
+            if direct:
+                featureless = _featureless_center(im, x, y)
             # A finger may land on a uniform interior while the crop includes an edge.
             context_has_edges = not has_feature and max(ImageStat.Stat(_crop(im, box).convert("RGB")).stddev) >= 25
     if choices and (not is_ticket or has_feature or _class_scores(data, "local")):
@@ -472,6 +488,8 @@ def _inspect(path, x, y, native_cache=None, *, direct=False):
         detail = _detail("unclear", "", obj, box, "pixels" if has_feature or context_has_edges else "blank",
                          prompt=prompt)
         detail["native_available"] = data.get("native_available")
+    if featureless:
+        detail["_featureless"] = True
     if direct and not obj and detail["method"] != "blank":
         detail["_crop_species"] = _agreed_crop_species(data)
     if direct and detail["method"] != "blank":
@@ -1124,14 +1142,62 @@ async def _name_context(label, raw_name, detail, owner, path, x, y, cache):
     return _part_owner(label, owner, named_owner, scene, detail.get("candidates", []))
 
 
+# First taps should name a visible component. Models sometimes describe a
+# subcomponent as if it were the main object, or infer a hidden fitting from
+# the texture. Only reduce *validated* terms and never invent a new owner.
+def _component_level(obj, part):
+    for component in ("琴码", "琴桥", "琴马", "目镜", "物镜", "门环", "门钉", "窗户", "蜗牛壳", "螺壳"):
+        if obj.endswith(component) and (component in part or re.search(
+                r"中心|边缘|接缝|纹|间隙|槽|面$|环身|衔环|孔$|壳口|壳顶|窗格|窗扇|分隔条", part)):
+            return safe_open_noun(obj[:-len(component)]), component
+    if obj.endswith(("蜗牛", "田螺", "海螺")) and re.fullmatch(r"(?:螺|蜗牛)?壳(?:口|顶|面|纹)(?:中心)?", part):
+        return obj, "蜗牛壳" if obj.endswith("蜗牛") else "螺壳"
+    if obj.endswith(("水车轮辐", "车轮轮辐", "水轮轮辐")):
+        obj, part = safe_open_noun(obj[:-2]), "轮辐"
+    if obj.endswith("水车") and part in {"水斗", "刮板", "挡板"}:
+        return obj, "水轮"
+    if obj.endswith(("水车", "水轮", "车轮")) and re.search(r"辐条|轮辐|连接节点", part):
+        # The wheel distinguishes a rotary machine from other water lifts.
+        return (obj, "水轮") if obj.endswith("水车") else ("", obj)
+    if re.fullmatch(r"[前后]翅翅[膜脉面]", part):
+        return obj, part[:2]
+    if part.startswith(("琴码", "琴桥", "琴马", "门环", "门钉")):
+        return obj, part[:2]
+    if obj.startswith("投币") and part in ("投币口", "投币孔", "投币槽", "投币器"):
+        # The coin interface can be labelled without assuming a working
+        # slot, a power supply or how this particular machine unlocks.
+        return obj, "投币装置"
+    return obj, part
+
+
 def _cloud_selection(hier, x, y, cache, prefer_detail, explored_objects):
     """Use only validated fields. A scene is frame-wide, ownership is point-specific."""
     from . import point_vision
     confidence = hier.get("confidence", 1)  # Older object/part replies have no score.
     if type(confidence) not in (int, float) or not .5 <= confidence <= 1:
         return {}
+    target = hier.get("target")
+    if target in ("background", "unclear"):
+        return {}
     obj = safe_open_noun(hier.get("object"))
-    part = safe_open_noun(hier.get("part"))
+    if target == "part" and hier.get("object") == "窗" and hier.get("domain") in {"建筑", "古建筑"}:
+        obj = "窗户"
+    raw_part = hier.get("part")
+    # Short technical names are not free-form OCR. Normalize only the complete term.
+    if isinstance(raw_part, str) and re.fullmatch(r"[fFＦｆ](?:形|型)?(?:音)?孔", raw_part.strip()):
+        raw_part = "音孔"
+    if (target == "part" and not prefer_detail and obj.endswith(("望远镜", "显微镜"))
+            and isinstance(raw_part, str)
+            and (optics := re.fullmatch(r"[左右]?(目镜|物镜)(?:十字线|镜片|镜筒)?", raw_part))):
+        raw_part = optics[1]
+    part = safe_open_noun(raw_part)
+    if target == "part":
+        if not part or (not obj and part in {"标识", "方向标识", "提示标识", "符号", "图案", "标志"}):
+            return {}
+        if obj and not prefer_detail:
+            obj, part = _component_level(obj, part)
+    if target == "object":
+        part = ""
     if obj in {"机器", "设备", "器具"}:
         obj = ""
     if _redundant_part(obj, part) or not safe_instrument_pair(obj, part):
@@ -1152,8 +1218,12 @@ def _cloud_selection(hier, x, y, cache, prefer_detail, explored_objects):
         cache.scene_terms = terms
         cache.scene_ready = True
 
-    fine = part and (not obj or prefer_detail or obj in (explored_objects or ()))
+    # New replies distinguish the exact target from a suggested sub-detail.
+    # Older providers retain the whole-first and zoom-to-drill interaction.
+    fine = part and (target == "part" or not obj or prefer_detail or obj in (explored_objects or ()))
     result = {"label": part if fine else obj, "object": obj if fine else "", "open_label": True}
+    if target in ("part", "object"):
+        result["point_target"] = target
     if hier.get("domain") in point_vision.VISION_DOMAINS:
         result["domain"] = hier["domain"]
     if "confidence" in hier:
@@ -1180,6 +1250,7 @@ def _cloud_selection(hier, x, y, cache, prefer_detail, explored_objects):
 async def _direct_detail(detail, path, x, y, native_cache=None, crop_species="", native_scene=(),
                          *, prefer_detail=False, explored_objects=()):
     from . import point_vision
+    featureless = detail.pop("_featureless", False)
     method = detail["method"]
     if detail.get("private_text") or detail["status"] == "recognized":
         return detail
@@ -1200,6 +1271,12 @@ async def _direct_detail(detail, path, x, y, native_cache=None, crop_species="",
                 # A transport failure may fall back locally, never upload twice.
                 provider = "local" if point_vision.available() else None
             else:
+                target = hier.get("target")
+                if target in ("background", "unclear") or (featureless and target == "part"):
+                    # Do not fall back to an adjacent classifier hit, OCR, or a cached owner.
+                    return _detail("unclear", "", "", detail["bbox"], "pixels", prompt=(
+                        "这里更像背景，试试点一下有轮廓的物品。" if target == "background"
+                        else "这一小块看不清具体细节。可以放大一点，再指给我看。"))
                 selected = _cloud_selection(hier, x, y, native_cache, prefer_detail, explored_objects)
                 if selected:
                     label, owner = selected["label"], selected["object"]

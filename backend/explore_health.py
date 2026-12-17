@@ -89,6 +89,11 @@ class ModerationHealth:
         status = self._probe_status
         review = narration_audit.last_qwen_audit
         if review and (not status or review[0] > status[0]):
+            # A full narrative review can time out even when the review
+            # channel is available. Confirm a regression of a working probe
+            # once per app, never treat an unconfirmed failure as ready.
+            if not review[1] and status and status[1] and time.monotonic() - status[0] >= 8:
+                return None
             status = review
         if status:
             checked, ready = status

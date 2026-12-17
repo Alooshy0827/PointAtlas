@@ -17,6 +17,9 @@ from ..provenance import attach_source_md5
 
 
 RELATED = {
+    "音孔": ("音孔", "共鸣孔", "f孔", "F孔", "f形孔", "F形孔"),
+    "琴码": ("琴码", "琴桥", "琴马"), "琴桥": ("琴桥", "琴码", "琴马"),
+    "前翅": ("前翅", "前后翅"), "后翅": ("后翅", "前后翅"),
     "剪票孔": ("剪票孔", "剪票", "剪口", "票钳", "检票钳", "检票打孔", "车票打孔", "剪一个小口", "剪一个缺口"),
     "圆孔": ("圆孔", "小孔", "孔洞"), "树叶": ("树叶", "叶子", "叶片"),
     "车票": ("车票", "纸票"), "火车票": ("火车票", "铁路车票", "车票"),
@@ -134,6 +137,11 @@ def _domain(detail):
     return domain if domain in VISION_DOMAINS else ""
 
 
+_BUSINESS_CONTEXT = re.compile(
+    r"电商|鞋企|鞋业|皮鞋|营业收入|业绩|市值|股价|股东|净利润|营收|财报|上市公司|品牌营销|市场份额|连锁门店")
+_NATURAL_DOMAINS = {"动物", "昆虫", "植物", "水果"}
+
+
 def _scope_supported(anchors, detail, title, sentence, *, context=None):
     # Keep the original grounding even when the second query omits soft hints.
     if context is None:
@@ -142,6 +150,28 @@ def _scope_supported(anchors, detail, title, sentence, *, context=None):
     subject = " ".join([*context, *anchors])
     # Keep collisions out of whole-object rescues and continuations too.
     passage = (title + " " + sentence).casefold()
+    natural = domain in _NATURAL_DOMAINS or any(
+        is_animal_owner(t) or is_animal_owner(_without_color(t)) for t in (*context, *anchors))
+    if natural and _BUSINESS_CONTEXT.search(passage):
+        return False
+    if (detail.get("point_target") and re.search(r"标配|全系搭载|旗舰款|高配版|新品上市|出厂配置", passage)):
+        return False
+    if "窗" in subject and ("建筑" in domain or detail.get("point_target")):
+        if re.search(r"多标签|浏览器|(?:资源|文件)管理器|任务栏|菜单栏|快捷键|操作系统|选项卡|对话框|文件树", passage):
+            return False
+        # 窗格 and 窗口 also refer to software panes. A matching string
+        # alone is not evidence about a physical building.
+        if (any(a in {"窗格", "窗口"} for a in anchors)
+                and not re.search(r"建筑|窗户|门窗|窗框|窗棂|玻璃|窗扇|窗台|木窗|房间|采光|通风|房屋|墙", passage)):
+            return False
+    if detail.get("point_target") == "part" and context:
+        # An owner mentioned only as a comparator is not the subject of the
+        # explanation. Require the passage to be about the tapped part.
+        for owner in context:
+            name = _without_color(owner)
+            compared = re.search(rf"(?:与|和|比|像|不同于|区别于|相对于)(?:{re.escape(owner)}|{re.escape(name)})", sentence)
+            if compared and name not in sentence[:compared.start()]:
+                return False
     if (any(t in subject for t in ("打字机", "航天服", "宇航服", "太空服", "墨斗"))
             and any(t in passage for t in _AUDIO)
             or any(t in subject for t in ("航天服", "宇航服", "太空服"))
@@ -334,11 +364,19 @@ def _broader_name(term):
     return core
 
 
+def _without_color(noun):
+    # Relax a visual colour qualifier only if the remainder is a known animal.
+    base = re.sub(r"^[红橙黄绿青蓝紫黑白灰褐棕粉金银]色?", "", noun)
+    return base if base != noun and len(base) >= 2 and is_animal_owner(base) else noun
+
+
 def _context_terms(detail, anchors, use_scene_context):
     owners = _context_for(_detail_terms(detail, "object"), anchors)
     if not use_scene_context:
         if not owners and len(anchors) == 1 and anchors[0] in OWNER_REQUIRED:
             owners = _context_for(_detail_terms(detail, "scene_context"), anchors)
+        if detail.get("point_target") == "part" and _domain(detail) in {"动物", "昆虫"}:
+            owners = [_without_color(t) for t in owners]
         return [_broader_name(t) for t in owners]
     return owners or _context_for(_detail_terms(detail, "scene_context"), anchors)
 
@@ -374,6 +412,9 @@ def plan_search(detail, question="", *, include_extra=True, use_scene_context=Tr
           and (anchors[-1] in SOURCE_DOMAINS or (not obj and anchors[-1] in OWNER_REQUIRED)
                or _broader_name(anchors[-1]) in CONTEXTUAL_SEARCH_PARTS)
           and not any(domain in t for t in ordered)):
+        ordered.append(domain)
+    if (use_scene_context and (domain := _domain(detail)) in _NATURAL_DOMAINS
+            and detail.get("point_target") and domain not in ordered):
         ordered.append(domain)
     focus = next(((key, re.compile(pattern)) for key, prompt, pattern in FOCUS if re.search(prompt, question)), None)
     # Preserve public nouns and concrete science/concept terms from a follow-up,
@@ -449,7 +490,13 @@ def search_steps(detail, question, first):
 
     add(query, detail, anchors, scene=True)
     core, relaxed, _ = plan_search(detail, question, include_extra=False, use_scene_context=False)
-    parent = _parent_name(detail, anchors)
+    # A confirmed tap on a part is not a request for an arbitrary story
+    # about its owner. Relax scene hints, never the part itself.
+    part_target = detail.get("point_target") == "part"
+    if part_target and relaxed != anchors:
+        relaxed = anchors
+        core = " ".join(dict.fromkeys(_context_terms(detail, anchors, False) + anchors))
+    parent = "" if part_target else _parent_name(detail, anchors)
     if parent and relaxed == [parent] and len(anchors) == 1:
         parts = _compound_parts(anchors[0])
         if parts and parts[1] in _SUBPART_SUFFIXES:
@@ -694,6 +741,8 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
                     continue
             covered = [any(t in sentence for t in RELATED.get(a, (a,))) for a in anchors]
             inferred = not all(covered)
+            if detail.get("point_target") == "part" and inferred:
+                continue
             if inferred and (orig_end != 0 or was_split or focus and focus[0] == "经历"
                              or not _title_reference(title, sentence, anchors, context_terms)):
                 continue
@@ -770,7 +819,8 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
             # Enrich a complete anchor sentence with up to 2 immediately following
             # safe, on-topic sentences from the same paragraph so Liu Kanshan has
             # enough grounded detail to tell 2-4 engaging sentences instead of one.
-            if not was_split and not (re.search(r"头盔", " ".join(anchors)) and not context_terms):
+            if (not was_split and detail.get("point_target") != "part"
+                    and not (re.search(r"头盔", " ".join(anchors)) and not context_terms)):
                 detail_words = [t for a in (*anchors, *context_terms) for t in RELATED.get(a, (a,))]
                 cur_end = orig_end
                 for _ in range(2):

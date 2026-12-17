@@ -1,5 +1,5 @@
 <script setup>
-import { computed, defineAsyncComponent, onMounted, onBeforeUnmount } from 'vue'
+import { computed, ref, defineAsyncComponent, onMounted, onBeforeUnmount } from 'vue'
 import {
   state,
   boot,
@@ -32,6 +32,7 @@ const TopicOverlay = defineAsyncComponent(() => import('./components/TopicOverla
 const JournalDetail = defineAsyncComponent(() => import('./components/JournalDetail.vue'))
 const TreasureSheet = defineAsyncComponent(() => import('./components/TreasureSheet.vue'))
 
+const stage = ref(null)
 const limited = computed(() => state.page === 'explore' && state.userMode === 'child' && state.moderation !== 'ready')
 const prompt = computed(() => limited.value && state.moderation === 'offline'
   && !state.exampleOnly && !state.parentGate && !state.modeSwitch)
@@ -82,7 +83,7 @@ onBeforeUnmount(() => {
     :data-limited="limited || undefined"
     :inert="state.recheckingAccess && state.userMode === 'child' && state.page === 'explore'">
     <!-- 探索页：镜头、点选、识别、讲述都在这里；换页时不卸载，状态留着 -->
-    <ExploreStage />
+    <ExploreStage ref="stage" />
 
     <TopBar v-if="!limited" />
     <div v-else-if="state.exampleOnly" class="example-access" :inert="state.parentGate || !!state.modeSwitch">
@@ -111,10 +112,13 @@ onBeforeUnmount(() => {
     <!-- 新手引导由顶栏或设置主动打开 -->
     <OnboardingOverlay v-if="!limited" />
 
-    <!-- 只有家长验证或固定示例两个出口。家长验证取消后重新显示提示。 -->
+    <!-- 重试只复查服务状态，不重发照片或问题。 -->
     <ModerationGate
       v-if="prompt"
       :failed="state.moderationReason === 'sample_failed'"
+      :paused="stage?.pausedPhoto"
+      :checking="stage?.checking"
+      @retry="stage?.inspectServices()"
       @sample="state.exampleOnly = true"
       @request-parent="toggleUserMode"
     />

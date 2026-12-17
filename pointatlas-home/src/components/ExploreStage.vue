@@ -295,7 +295,10 @@ function enterStage() {
   firstView = ''
 }
 
+const pausedPhoto = ref(false)
+defineExpose({ inspectServices, checking, pausedPhoto })
 watch(() => [state.moderation, state.userMode], () => {
+  pausedPhoto.value = limited() && !!controls.hasPhoto?.()
   if (limited()) {
     answerSafety(false)
     cameraStream.value = null

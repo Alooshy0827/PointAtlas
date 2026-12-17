@@ -74,11 +74,19 @@ VISION_DOMAINS = (
     "动物", "昆虫", "服饰", "运动", "玩具", "文具", "自然", "天文",
 )
 _QWEN_HIERARCHY = (
+    '先判断绿色准星中心的实际落点 target，只能是 part、object、background、unclear 之一。'
+    '中心直接压在可辨识的构件、纹理、孔洞、透明部位、器官或功能标志上就选 part，'
+    'part 填这个部件在科普中的通用名称，object 填它所属的整体。标志只描述功能类型，不转录内容。'
+    '实物轮廓内没有更具体部位才选 object。中心是虚化景物、空隙、空白底色或无特征的平面选 background。'
+    '模糊遮挡无法分辨选 unclear。后两者 object 和 part 必须留空，不要用附近最显眼的实物补齐。'
+    '先确认中心是实心结构、反光面、开口还是印刷标志。不能把螺纹中心当开口，把印着的标记当成孔。'
+    '无法确认小部件的形状和边界时只说所属实物，不要臆测内部结构或材料。'
+    '仅根据看得见的形状命名，无法辨别具体亚型时用通称。名称只写简体汉字，外语字母用中文部件名替代。'
     'scene 填整图主题，scene_terms 填最多三个场景或配套实物名词。domain 仅指落点所属领域，从'
     + '、'.join(VISION_DOMAINS) + '中选一个，未知留空。confidence 为落点识别的可信度，0到1。'
     'bbox 框住整个所指实物，可另给 part_bbox 框住部件。两个框都用第一张整图归一化的'
     '[左上角x,左上角y,宽,高]，均须包含落点，无法确定就给空数组。'
-    '格式 {"object":"","part":"","scene":"","scene_terms":[],"domain":"","confidence":0,"bbox":[],"part_bbox":[]}。'
+    '格式 {"target":"","object":"","part":"","scene":"","scene_terms":[],"domain":"","confidence":0,"bbox":[],"part_bbox":[]}。'
 )
 _HIERARCHY_SCHEMA = {
     "type": "object",
@@ -244,7 +252,7 @@ def _image_part(image):
     return {'type': 'image_url', 'image_url': {'url': uri}}
 
 
-def _views(path, x, y, *, zoomed=False):
+def _views(path, x, y, *, zoomed=False, marked=True):
     with Image.open(BytesIO(path) if isinstance(path, bytes) else path) as source:
         scene = source.convert('RGB')
     w, h = scene.size
@@ -256,6 +264,9 @@ def _views(path, x, y, *, zoomed=False):
     left = max(0, min(w - span, px - span // 2))
     top = max(0, min(h - span, py - span // 2))
     region = scene.crop((left, top, left + span, top + span)).resize((448, 448), Image.Resampling.LANCZOS)
+    if not marked:
+        scene.thumbnail((420, 420), Image.Resampling.LANCZOS)
+        return scene, region
     draw = ImageDraw.Draw(region)
     # Map pixel centres using the actual clipped crop origin, including corners.
     ax = round((px - left + .5) * region.width / span - .5)
@@ -269,8 +280,8 @@ def _views(path, x, y, *, zoomed=False):
     return scene, region
 
 
-def _point_message(path, x, y, prompt, zoomed=False):
-    scene, region = _views(path, x, y, zoomed=zoomed)
+def _point_message(path, x, y, prompt, zoomed=False, marked=True):
+    scene, region = _views(path, x, y, zoomed=zoomed, marked=marked)
     content = [{'type': 'text', 'text': '第一张是场景参考。'}, _image_part(scene),
                {'type': 'text', 'text': '第二张是用户所指位置的放大图。'}, _image_part(region),
                {'type': 'text', 'text': prompt}]
@@ -452,6 +463,9 @@ async def point_hierarchy(path, x, y, *, provider="local", zoomed=False):
                 raise ValueError("hierarchy label too long")
             result = {"object": obj, "part": part}
             if combined:
+                target = raw.get("target")
+                if target is not None:
+                    result["target"] = target if target in ("part", "object", "background", "unclear") else "unclear"
                 if isinstance(raw.get("scene"), str) and len(raw["scene"]) <= 24:
                     result["scene"] = raw["scene"].strip()
                 if isinstance(raw.get("scene_terms"), list):

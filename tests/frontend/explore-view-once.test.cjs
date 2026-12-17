@@ -42,7 +42,7 @@ async function load(window, inspect, checkStartup = async () => "ok", {mode = "c
   };
   const ref = value => ({value});
   const ui = vm.runInNewContext(script + "\n;({host, status, state, demo, showStart, safety, serviceIssue, inspectServices, openOffline, checking, answerSafety, cameraUnavailable, cameraIssue})", {
-    window, history: window.history, location: window.location, document, navigator: {},
+    window, history: window.history, location: window.location, document, navigator: {}, defineExpose: noop,
     checkStartup, AbortController, watchHealth: () => ({stop: noop, schedule: noop}),
     moderationReady: data => data?.moderation === "ready", publishHealth: noop,
     URL, URLSearchParams, setTimeout, clearTimeout, ref, shallowRef: ref, watch: noop,

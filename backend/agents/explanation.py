@@ -16,6 +16,7 @@ from .source_match import (
     match_source, plan_search, property_supported, search_steps,
 )
 from .zhida_narrator import (
+    AlbumActionRejected,
     ZhidaInsufficient,
     ZhidaUnavailable,
     _safe_input,
@@ -369,6 +370,8 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
                 return {"status": "fallback", "kind": "companion", "text": fb["text"],
                         "guide": fb.get("guide", ""), "followups": fb.get("followups", []),
                         "query": query, "source": None, "narration": "third_party_ai"}
+            except AlbumActionRejected:
+                hint = "只客观说明构造、功能或原理，不要提及用身体接触物品的动作。"
             except NarrationRejected as refusal:
                 hint = refusal.decision.hint
                 if attempt_index or not hint or not safe_followup_context(hint):

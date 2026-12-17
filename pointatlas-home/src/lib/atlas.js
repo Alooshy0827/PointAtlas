@@ -24,11 +24,18 @@ function deriveStage(item, growth) {
 // 同一轮的摘要和出处一起读写。旧版在 AI 补充时可能保留了同名印章的旧链接。
 export function discoveryFields(item) {
   const text = (value, limit) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, limit)
-  const url = item.mode === 'companion' || item.needsBounty ? '' : String(item.url || '').trim()
+  // 隔离旧版误收的同名文章。保留原始记录、照片、感言、复习进度和藏宝图。
+  const subject = String(item.label || '').trim()
+  const passage = [item.title, item.summary, item.excerpt].join(' ')
+  const conflict = (/(?:蜻蜓|蝴蝶|甲虫|昆虫|蜗牛|翅脉|复眼)$/.test(subject)
+    && /电商|鞋企|鞋业|皮鞋|业绩|市值|股价|股东|净利润|营收|财报|上市公司|品牌营销|市场份额|连锁门店/.test(passage))
+    || (item.captureKind !== 'inspiration' && /(?:窗格|窗框|窗户)$/.test(subject)
+      && /多标签|文件管理器|资源管理器|任务栏|菜单栏|快捷键|操作系统|选项卡|对话框|文件树/.test(passage))
+  const url = conflict || item.mode === 'companion' || item.needsBounty ? '' : String(item.url || '').trim()
   return {
     captureKind: ['inspiration', 'camera', 'sample', 'upload'].includes(item.captureKind) ? item.captureKind : 'unknown',
     mode: url ? item.mode || 'science' : 'companion',
-    summary: text(item.summary, 420),
+    summary: conflict ? '这条旧讲述与照片主题不符，重新点选可以更新。' : text(item.summary, 420),
     author: url ? text(item.author, 40) : '',
     title: url ? text(item.title, 120) : '',
     url,

@@ -1,8 +1,8 @@
 <script setup>
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 
-defineProps({ failed: Boolean })
-const emit = defineEmits(['request-parent', 'sample'])
+defineProps({ failed: Boolean, paused: Boolean, checking: Boolean })
+const emit = defineEmits(['request-parent', 'sample', 'retry'])
 const dialog = ref(null)
 onMounted(() => dialog.value?.showModal())
 onBeforeUnmount(() => dialog.value?.close())
@@ -14,10 +14,12 @@ onBeforeUnmount(() => dialog.value?.close())
     <section class="mg-card">
       <span class="mg-badge" aria-hidden="true">知</span>
       <p class="mg-kicker">内容安全提醒</p>
-      <h2 id="mg-title">请家长来帮忙</h2>
+      <h2 id="mg-title">{{ paused ? '探索暂停了一下' : '请家长来帮忙' }}</h2>
       <p id="mg-desc" v-if="failed">示例暂时打不开，请家长检查一下服务，或稍后再试。</p>
+      <p id="mg-desc" v-else-if="paused">暂时连不上内容安全服务。照片和之前的对话还在，连接恢复后可以接着问。</p>
       <p id="mg-desc" v-else>暂时连不上内容安全服务。你可以先听屋脊兽的故事。要拍照或提问，请家长先确认。</p>
-      <button type="button" class="mg-action" autofocus @click="emit('sample')">{{ failed ? '重试示例' : '体验屋脊兽示例' }}</button>
+      <button type="button" class="mg-action" autofocus :disabled="checking" @click="emit('retry')">{{ checking ? '正在检查连接…' : '重新检查连接' }}</button>
+      <button type="button" class="mg-action" @click="emit('sample')">{{ failed ? '重试示例' : '体验屋脊兽示例' }}</button>
       <button type="button" class="mg-action mg-parent" @click="emit('request-parent')">请家长切换到家长模式</button>
     </section>
   </dialog>

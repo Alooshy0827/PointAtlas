@@ -957,7 +957,8 @@ def _safe_question(question):
 def _keep_point(session, point, detail, question):
     """Remember a recognized detail for button and voice retries, never a partial telling."""
     frame = session.frame
-    stable_label = not point.zoomed and (not detail.get("point_hierarchy") or detail.get("sub_detail"))
+    stable_label = not point.zoomed and (detail.get("point_target") or not detail.get("point_hierarchy")
+                                        or detail.get("sub_detail"))
     if (frame is not None and point.interaction == "direct" and not question and detail.get("status") == "recognized"
             and (stable_label or detail.get("method") == "child_confirmed")):
         pixel = round(point.x * (frame.width - 1)), round(point.y * (frame.height - 1))
@@ -1108,7 +1109,7 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
         run.recognized = (detail, question, prior_answer)
         await run.progress("recognized", {"detail": result["detail"], "region": result["region"]})
         key = (detail.get("object", ""), detail["label"], detail.get("scene_context", ""),
-               detail.get("domain", ""), point.live_capture)
+               detail.get("domain", ""), point.live_capture, detail.get("point_target"))
         persona = session.memory.persona
         content_style = persona.content_style
         preferred_kind = content_style if content_style in {"science", "story"} else ""
@@ -1150,7 +1151,12 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
             # Keep the request deadline server-side. The search and narration
             # layers share it with recognition, even after waiting in the queue.
             query_detail["deadline"] = run.deadline
-            explanation = await explain_detail(query_detail, question, on_progress=run.progress)
+            # Only the general question goes to search and narration. Keep
+            # the observed location out of third-party prompts and citations.
+            reason = photo_followup.location_and_reason(question) if visual_intent == "cause" else None
+            explanation = await explain_detail(query_detail, reason[1] if reason else question, on_progress=run.progress)
+            if reason and not visual and explanation["status"] in {"matched", "fallback"}:
+                result["visual_note"] = "照片里的具体位置我没看清。"
             if visual and visual_intent == "cause":
                 if explanation["status"] in {"matched", "fallback"}:
                     # Keep the observation separate from the cited claim.

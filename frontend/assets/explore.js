@@ -386,6 +386,22 @@
         if (pendingCameraGate) pendingCameraGate.deny();
         stopBrowserRecognition(true);
         dropMicStream();
+        // 复核暂不可用时只暂停已上传的照片，保留版本、选点、草稿和对话。
+        // 切换到固定示例仍走 startExample 的快照和恢复路径。
+        if (ready && currentFile && !isLive() && !isExample() && !inspiration) {
+          stopCamera();
+          hideMediaGate();
+          const resume = busy ? pendingRetry : null;
+          stopCurrentTurn();
+          if (resume) {
+            retryAction = resume;
+            retry.textContent = "继续刚才的问题";
+            showNote("探索已暂停", "连接恢复后可以继续", "点下方按钮重试这一轮，也可以换个地方点。");
+          }
+          showMedia();
+          actions();
+          return;
+        }
         if (homeClient) homeClient.controls.useSamples();
         else {
           clock.image();
@@ -5840,6 +5856,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       if (uploadError.textContent === RESTORED_DRAFT_NOTICE) toast("");
       if (pointController) pointController.abort();
       pointController = null;
+      pendingRetry = null;
       busy = false;
       retryAction = null;
       stopVoiceCapture(true);
@@ -6609,6 +6626,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       }
     }
 
+    let pendingRetry = null;
     let followupInFlight = false;  // 停止追问仍保留已经确认的落点，首次识别和改名则需要重新确认。
     let busyTimer = 0;      // 「从头像框里长出来再收卡」那 800ms：换落点时要能撤掉
     let revealTimer = 0;    // 兜底展开讲稿那 2600ms：换落点时要能撤掉
@@ -6682,6 +6700,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       setWhisper(message || inspiration ? "让我查查这个问题…" : "让我仔细瞧瞧…", 0);
       question.value = "";
       busy = true;
+      pendingRetry = () => explore(position, message, {rename, emotion});
       pointController = typeof AbortController === "function" ? new AbortController() : null;
       const controller = pointController;
       const signal = controller?.signal;
@@ -6758,11 +6777,12 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         scheduleHome(2600);
       } finally {
         cancelLater(slowTimer);
-        if (clock.current(stamp)) { busy = false; actions(); }
+        if (clock.current(stamp)) { pendingRetry = null; busy = false; actions(); }
       }
     }
 
-    stop.addEventListener("click", () => {
+    stop.addEventListener("click", stopCurrentTurn);
+    function stopCurrentTurn() {
       if (!busy) {
         // 只停止声音或录音。保留本轮序号，让讲解、问答和出处继续有效。
         cancelPerspectiveAutoplay();
@@ -6793,7 +6813,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       mascotHome();
       actions();
       if (tokenPromise && ready) tokenPromise.then(token => post("/stop", {body: stamp, token})).catch(() => {});
-    });
+    }
 
     // ── 布局闸门 ────────────────────────────────────────────────
     // 岛一收矮（收起成气泡 / 折叠历史 / 换形态），原来被岛盖住的那一片画面就露出来了。
@@ -9020,6 +9040,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     if (homeClient?.controls) {
       homeClient.controls.greet = play3d;
       homeClient.controls.setRestricted = setExploreRestricted;
+      homeClient.controls.hasPhoto = () => !!(ready && currentFile && !isLive() && !isExample() && !inspiration);
       homeClient.controls.choose = chooseImage;
       // 与独立探索页共用一个相机流。首页只能请求视频，按下画面才抓取单帧。
       homeClient.controls.pauseCamera = () => {

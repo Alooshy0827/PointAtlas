@@ -100,3 +100,25 @@ test("场景随印章和手记保留，分享不把灵感、示例或历史记�
     if (kind === "upload") assert.match(texts[0], /照片中/);
   }
 });
+
+test("旧动物印章读到同名企业报道时隐藏错误讲述和署名，保留原始记录、照片和笔记", () => {
+  const old = {...first, label: "红蜻蜓", title: "某皮鞋公司业绩", summary: "红蜻蜓拥抱电商", myNote: "有四片翅膀"};
+  const raw = JSON.stringify({红蜻蜓: old});
+  data.set(keys.journal, raw);
+  data.set(keys.atlasV1, JSON.stringify([old]));
+  const [entry] = journal.readJournal(atlas.readAtlas());
+  assert.equal(entry.myNote, old.myNote);
+  assert.equal(entry.photo, old.photo);
+  for (const field of ["author", "url", "title", "excerpt"]) assert.equal(entry[field], "");
+  assert.doesNotMatch(entry.summary, /电商/);
+  assert.equal(data.get(keys.journal), raw);
+  journal.upsertJournalEntry({...last, label: old.label, summary: "蜻蜓有两对翅膀。"});
+  assert.equal(journal.readJournal(atlas.readAtlas())[0].url, last.url);
+});
+
+test("照片中的窗格不展示软件教程，保留真实建筑来源和主动查阅的软件主题", () => {
+  const wrong = {...first, label: "窗格", title: "资源管理器的窗格", summary: "切换水平或垂直布局。"};
+  assert.equal(atlas.discoveryFields(wrong).url, "");
+  assert.equal(atlas.discoveryFields({...wrong, captureKind: "inspiration"}).url, first.url);
+  assert.equal(atlas.discoveryFields({...wrong, title: "传统民居的木窗格"}).url, first.url);
+});

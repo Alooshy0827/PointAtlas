@@ -381,7 +381,7 @@ async function openChildCamera(permission) {
     }}
   };
   const gate = vm.runInNewContext(script + "\n;({loadScript, answerSafety, safety, samples, cameraStream, visibility})", {
-    state, document, AbortController, ref, shallowRef: ref, watch(read, update) { watchers.push([read, update]); },
+    state, document, AbortController, ref, shallowRef: ref, defineExpose(api) { state.stage = api; }, watch(read, update) { watchers.push([read, update]); },
     onMounted() {}, onBeforeUnmount() {},
     getInspirations() {}, getSession() {}, invalidateSession() {}, checkStartup: async () => "ok"
   });
@@ -711,4 +711,52 @@ test("离线后迟到的镜头权限被释放，不恢复预览", async () => {
   assert.equal(await pending, false);
   assert.equal(stopped(), true);
   assert.equal(previews.at(-1), null);
+});
+
+test("已上传的照片在复核暂停时保留草稿和讲述，恢复不自动再请求", async () => {
+  const {controls, get, points, uploads} = await openStart();
+  const first = controls.pointSample("sample-coffee.png", fallback);
+  await flush();
+  points[0].resolve({status: "ok", mode: "science", detail: "杯柄", text: "这是杯柄。"});
+  await first;
+  const reply = get("reply").textContent;
+  get("question").value = "为什么要弯起来？";
+  controls.setRestricted(true);
+  assert.equal(controls.hasPhoto(), true);
+  assert.equal(get("question").disabled, true);
+  get("question-form").fire("submit", {preventDefault() {}});
+  await flush();
+  controls.setRestricted(false);
+  assert.equal(get("reply").textContent, reply);
+  assert.equal(get("question").value, "为什么要弯起来？");
+  assert.equal(points.length, 1);
+  get("question-form").fire("submit", {preventDefault() {}});
+  await flush();
+  assert.equal(points[1].body.version, points[0].body.version);
+  assert.equal(points[1].body.question, "为什么要弯起来？");
+  assert.deepEqual(uploads, [1]);
+  points[1].resolve({status: "ok", mode: "science", detail: "杯柄", text: "弯起来更方便握住。"});
+  await flush();
+});
+
+test("识别途中暂停会屏蔽迟到结果，恢复后只允许用户主动重试", async () => {
+  const {controls, get, points, uploads} = await openStart();
+  const first = controls.pointSample("sample-coffee.png", fallback);
+  await flush();
+  controls.setRestricted(true);
+  points[0].resolve({status: "ok", mode: "science", detail: "错误结果", text: "这是迟到的旧讲述。"});
+  await first;
+  assert.doesNotMatch(get("reply").textContent, /迟到/);
+  controls.setRestricted(false);
+  await flush();
+  assert.equal(points.length, 1);
+  assert.equal(get("retry").hidden, false);
+  get("retry").fire("click");
+  await flush();
+  assert.equal(points[1].body.version, points[0].body.version);
+  assert.equal(points[1].body.x, points[0].body.x);
+  assert.equal(points[1].body.y, points[0].body.y);
+  assert.deepEqual(uploads, [1]);
+  points[1].resolve({status: "ok", mode: "science", detail: "杯柄", text: "这是杯柄。"});
+  await flush();
 });
