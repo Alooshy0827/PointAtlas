@@ -45,7 +45,7 @@ def main():
     print("指间万象 | 正在打开屋脊兽互动示例，请保留此窗口。", flush=True)
     try:
         import uvicorn
-        from run_explore import HTTP_CONCURRENCY
+        from run_explore import http_concurrency
         from backend.explore_web import app
     except ImportError as error:
         raise SystemExit("网页运行环境不完整。请使用完整 Windows 离线包，或按 README 安装网页依赖。\n" + str(error))
@@ -56,7 +56,7 @@ def main():
         url = f"http://{host}:{port}{DEMO}"
         print("本机预览", url, "\n按 Ctrl+C 结束体验。", flush=True)
         server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, proxy_headers=False,
-                                limit_concurrency=HTTP_CONCURRENCY, access_log=False, log_level="warning"))
+                                limit_concurrency=http_concurrency(), access_log=False, log_level="warning"))
         stop = threading.Event()
         try:
             if not options.no_browser:

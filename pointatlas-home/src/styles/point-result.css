@@ -340,7 +340,8 @@
     }
     & #receipt-toggle:is(:hover, :focus-visible, [aria-expanded="true"]) { background: var(--result-wash); }
   }
-  & #peek-more, & #name-detail, & #guide-actions .pill, & #dock .kbd-toggle {
+  & #peek-more, & #name-detail, & .guide-title-row #stop, & #confirm-targets .pill,
+  & #guide-actions .pill, & #dock .kbd-toggle {
     background: #f4f8fc;
     color: #245984;
     border: 1px solid #d3e1ee;
@@ -357,9 +358,36 @@
     font-size: 14px;
     padding-inline: 6px;
   }
-  & #name-detail:hover, & #guide-actions .pill:hover, & #dock .kbd-toggle:hover,
+  & #name-detail:hover, & #confirm-targets .pill:hover,
+  & #guide-actions .pill:hover, & #dock .kbd-toggle:hover,
   & .dock-above .nudge-set button:not(:disabled):hover { background: #e7f2fd; }
+  & #guide-head-bar .guide-title-row #stop {
+    color: #075abf;
+    background: white;
+    border-color: #bfdafa;
+    font-size: var(--atlas-meta-size);
+  }
+  & #guide-head-bar .guide-title-row #stop:hover { background: #f4f9ff; }
+  & #guide-head-bar .guide-title-row #stop::after { content: none; }
   & #guide-actions { gap: 10px; }
+  @media (max-width: 899px), (max-height: 559px) {
+    & #call #island #guide-head-bar .guide-title-row:has(#stop:not([hidden])) {
+      gap: 4px;
+      & :is(#name-detail, #stop, #example-journal) { padding-inline: 8px; }
+      & #peek-more { min-width: 0; padding-inline: 2px; }
+    }
+    & #call:not([data-chat-full="true"]) #guide-actions {
+      max-height: min(104px, 23dvh);
+      overflow-y: auto;
+      gap: 6px;
+      margin: 4px 8px;
+    }
+    & #call:not([data-chat-full="true"]) #guide-actions:has(#demo-video:not([hidden])) #offline-hint { display: none; }
+    & #call:not([data-chat-full="true"]) #sheet[data-more="true"] {
+      mask-image: none;
+      scrollbar-width: thin;
+    }
+  }
   /* 按钮已有完整触控区，旧的扩展热区会触发正文滚动和「往下看」。 */
   & #guide-actions .pill.small::after { content: none; }
   & #guide-actions #offline-discovery { min-height: 44px; }
@@ -462,6 +490,12 @@
     max-height: none;
     overflow: visible;
   }
+  /* 全屏对话由外层滚动，朗读时让标题停在“返回”下面，正文继续滚动。 */
+  & #call[data-chat-full="true"] #island[data-state="sheet"] #guide-head-bar:has(#stop:not([hidden])) {
+    position: sticky;
+    top: var(--chat-head-height, 0px);
+    z-index: 2;
+  }
   /* 输入框上方只留两项，操作本身仍由探索脚本控制。 */
   & #call #island > .dock-above {
     & .nudge-side { overflow: visible; }
@@ -518,7 +552,7 @@
        原帖截图晚加载时也不会把头像、标题、证据链和输入栏顶出视口。 */
     & #call #island[data-state="sheet"] #guide:not([data-scroll-card], [data-lookup-outcome], [data-point-unclear="true"]) {
       /* followCurrentTurn 最多保留 86px 的提问，--result-room 已扣除内边距。 */
-      height: calc(var(--result-room, 100%) - 80px);
+      height: calc(var(--result-room, 100%) - var(--question-room, 80px));
       & .sheet-card, & #sheet {
         flex: 1 1 auto;
         min-height: 0;
@@ -545,17 +579,7 @@
         font-weight: 500;
         color: #43688e;
       }
-      @media (min-height: 710px) {
-        & #sheet:has(#guide-actions:not([hidden])) { scroll-padding-bottom: 56px; }
-        & #guide-actions {
-          position: sticky;
-          bottom: 0;
-          z-index: 1;
-          margin-top: 0;
-          padding-top: 8px;
-          background: var(--result-paper);
-        }
-      }
+      & #guide-actions { flex: none; margin-top: 8px; }
     }
     & .scrapbook-decor { top: calc(var(--bar-edge) + 22px); }
     & #island {

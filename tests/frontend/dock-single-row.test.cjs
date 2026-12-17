@@ -23,7 +23,8 @@ test("底栏单行保留语音/输入与发送，相册、翻转镜头和实时�
   assert.ok(!controls.includes('id="btn-flip"'), "翻转镜头已迁至画面区左下角 #stage-tools");
   assert.ok(stageTools.includes('id="btn-album"') && stageTools.includes('id="btn-flip"'), "#stage-tools 应并排承载相册和翻转镜头");
   assert.ok(stageTools.includes('id="resume-live"'), "#stage-tools 应承载实时返回按钮");
-  assert.ok(controls.includes('id="typing-toggle"'), "结果态保留键盘按钮用于打字提问");
+  assert.equal(controls.match(/id="typing-toggle"/g)?.length, 1);
+  assert.match(controls, /id="typing-toggle"[^>]*aria-controls="question-form"/);
   assert.match(html, /placeholder="有什么想问看山吗～"/);
 });
 

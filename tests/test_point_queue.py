@@ -1,6 +1,7 @@
 """Offline selection admission and cancellation through the public API."""
 import asyncio
 import json
+import os
 import unittest
 from unittest.mock import patch
 
@@ -12,6 +13,19 @@ from backend.explore_web import create_app
 
 
 API = "/api/explore/"
+
+
+class PointCapacityTests(unittest.TestCase):
+    def test_point_capacity_bounds_and_defaults(self):
+        for running, waiting, expected in [("40", "160", (40, 160)), ("bad", "161", (24, 32)),
+                                           ("41", "0", (24, 32)), ("2", "5", (2, 5))]:
+            with patch.dict(os.environ, POINTATLAS_POINT_CONCURRENCY=running,
+                            POINTATLAS_POINT_BACKLOG=waiting, clear=True):
+                sessions = routes.Sessions()
+                self.addCleanup(sessions.close)
+                queue = sessions.point_queue
+                self.assertEqual((queue.limit, queue.backlog), expected)
+                self.assertEqual(queue.timeout, 7)
 
 
 def card(key, version=1, selection=1):

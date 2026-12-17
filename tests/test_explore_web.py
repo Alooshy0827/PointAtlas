@@ -121,6 +121,9 @@ class ExploreWebTests(unittest.IsolatedAsyncioTestCase):
             asset = await self.client.get("/assets/" + name)
             self.assertEqual(asset.status_code, 200, name)
             self.assertIn(content_type, asset.headers["content-type"])
+        demo = await self.client.get("/home/demo/pointatlas.mp4")
+        self.assertEqual(demo.status_code, 200)
+        self.assertIn("video/mp4", demo.headers["content-type"])
         for route in ("/outputs/test.jpg", "/api/state", "/api/health", "/frontend/index.html",
                       "/assets/mascot-front.png", "/docs", "/redoc", "/openapi.json", "/.env"):
             self.assertEqual((await self.client.get(route)).status_code, 404, route)

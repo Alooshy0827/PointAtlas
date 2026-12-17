@@ -5,6 +5,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const file = path.join(__dirname, "../../frontend/assets/explore.js");
+const html = fs.readFileSync(path.join(__dirname, "../../frontend/explore.html"), "utf8");
 const script = fs.readFileSync(file, "utf8").replaceAll("\r\n", "\n");
 const {safeSourceUrl} = require(file);
 
@@ -119,6 +120,7 @@ test("示例的留存片段可展开和收起，不继承上轮原文或作者�
     assert.equal(app.showSources({...result, narration}), source);
     assert.match(el("receipt-kind").textContent, /示例.*留存/);
     assert.equal(el("receipt-provenance").hidden, false);
+    assert.match(html, /id="receipt-provenance"[^>]*>留存截图.*未核实/);
     assert.equal(el("receipt-title").textContent, source.title);
     assert.equal(el("receipt-author").href, undefined);
     assert.equal(el("receipt-title").href, undefined);

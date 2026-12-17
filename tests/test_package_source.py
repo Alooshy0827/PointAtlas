@@ -13,7 +13,7 @@ class TestExperiencePackage(unittest.TestCase):
 
     def test_web_and_guide_assets(self):
         required = {START, GUIDE, VIDEO, "tools/launch_experience.py", "run_explore.py",
-                    "backend/explore_web.py", "frontend/explore.html", "frontend/assets/explore.js",
+                    "backend/explore_web.py", "backend/explore_limits.py", "frontend/explore.html", "frontend/assets/explore.js",
                     "frontend/home/index.html", "pointatlas-home/src/components/MaterialCredits.vue"}
         guide = (ROOT / GUIDE).read_text(encoding="utf-8")
         required.update(re.findall(r'(?:src|href)="(frontend/[^"]+)"', guide))

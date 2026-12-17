@@ -3,10 +3,16 @@ import argparse
 import os
 from pathlib import Path
 
+from backend.explore_limits import capacity
+
 
 # Each of the 50 browsers may open several keep-alive sockets for the UI.
 # The app limits uploads and model work separately from transport concurrency.
-HTTP_CONCURRENCY = 384
+HTTP_CONCURRENCY = 1024
+
+
+def http_concurrency():
+    return capacity("POINTATLAS_HTTP_CONCURRENCY", HTTP_CONCURRENCY, 2048, minimum=64)
 
 
 def parse_args(argv=None):
@@ -34,7 +40,7 @@ def main(argv=None):
     import uvicorn
     from backend.explore_web import app
     uvicorn.run(app, host=args.host, port=args.port,
-                proxy_headers=args.proxy_headers, workers=1, limit_concurrency=HTTP_CONCURRENCY, access_log=False)
+                proxy_headers=args.proxy_headers, workers=1, limit_concurrency=http_concurrency(), access_log=False)
 
 
 if __name__ == "__main__":

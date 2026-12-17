@@ -166,9 +166,44 @@
     return {events, remainder};
   }
 
-  function requestError(status, detail) {
+  // 照片只压缩上传副本。预览、手记和触点始终基于原图，示例文件须保持原始校验值。
+  async function uploadCopy(file, signal) {
+    const budget = 500000;
+    if (file.size <= budget || signal?.aborted || typeof createImageBitmap !== "function") return file;
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(file, {imageOrientation: "from-image"});
+      const {width, height} = bitmap;
+      if (signal?.aborted || width * height > 16000000 || Math.min(width, height) < 2) return file;
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d");
+      if (!ctx || !canvas.toBlob) return file;
+      // 与服务端一致地等比缩放、透明处铺白。先试高质量，再按实测字节数降低尺寸。
+      let scale = Math.min(1, 2048 / Math.max(width, height));
+      for (const quality of [0.92, 0.86, 0.82, 0.78]) {
+        if (signal?.aborted) return file;
+        canvas.width = Math.max(2, Math.round(width * scale));
+        canvas.height = Math.max(2, Math.round(height * scale));
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", quality));
+        if (!blob?.size || blob.type !== "image/jpeg") return file;
+        if (blob.size <= budget) return new File([blob], "photo.jpg", {type: blob.type});
+        scale *= Math.sqrt(budget / blob.size);
+      }
+    } catch {
+      // 旧浏览器不支持解码或画布内存不足时交给原有上传流程处理。
+    } finally {
+      bitmap?.close();
+    }
+    return file;
+  }
+
+  function requestError(status, detail, retryAfter) {
     const error = new Error(typeof detail === "string" ? detail : "暂时没能连上探索服务，请再试一次。");
     error.status = status;
+    error.retryAfter = retryAfter;
     return error;
   }
 
@@ -409,6 +444,8 @@
     const offlineHint = el("offline-hint");
     const exampleJournal = el("example-journal");
     const stop = el("stop");
+    const stopProgressRow = stop.parentElement;
+    const stopTitleRow = el("name-detail").parentElement;
     const question = el("question");
     const speechButton = el("read-aloud");
     const uploadError = el("upload-error");
@@ -644,7 +681,14 @@
     // 以实际剩余空间为准，扣除手机吸顶栏、上下内边距与卡片阴影，避免滚到底后标题被遮住。
     function fitResultCard() {
       if (island.getAttribute("data-state") !== "sheet") return;
-      const room = chatIslandInner.clientHeight - chatHead.offsetHeight - 18;
+      const headHeight = chatHead.offsetHeight;
+      const room = chatIslandInner.clientHeight - headHeight - 18;
+      // 标题、操作和出处由 flex 分配空间，外层只需留出最后一条提问的高度。
+      const last = chatList.lastElementChild;
+      const gap = homeClient && !inspiration && twoColumns?.matches && last?.getAttribute("data-role") === "user"
+        ? Math.min(86, Math.max(0, guide.getBoundingClientRect().top - last.getBoundingClientRect().top)) : 0;
+      guide.style.setProperty("--question-room", Math.ceil(gap) + "px");
+      guide.style.setProperty("--chat-head-height", headHeight + "px");
       if (room > 0) guide.style.setProperty("--result-room", room + "px");
       // 矮屏下标题与证据链可能占满整张卡，让卡片整体滚动，保证正文仍能读到。
       guide.toggleAttribute("data-scroll-card", room < 330);
@@ -783,8 +827,9 @@
         if (e.buttons && e.target === chatIslandInner) chatMarkUserInput();
       }, { passive: true, capture: true });
       chatIslandInner.addEventListener("scroll", () => {
+        // 手机全屏的跟随位置是本轮开头。手动滑到文末后，朗读高亮不应把它拉回开头。
         if (Date.now() - chatUserInputAt < 220) {
-          chatStickBottom = chatScrollAtBottom();
+          chatStickBottom = chatScrollAtBottom() && call.getAttribute("data-chat-full") !== "true";
         } else if (chatScrollAtBottom()) {
           chatStickBottom = true;
         }
@@ -1156,7 +1201,7 @@
         // 根据讲稿的实际位置停在底部工具区，横屏时跟随左侧照片。
         const frame = stage.getBoundingClientRect();
         if (frame.right <= box.left) return {x: frame.left + 10, y: Math.min(frame.bottom - size - 6, window.innerHeight - size - foot)};
-        if (window.innerHeight >= 620) return {x: box.left + 6, y: box.bottom + 14};
+        if (window.innerHeight >= 560) return {x: box.left + 6, y: box.bottom};
       }
       const rawY = box.top - size + 6;
       // 桌面双栏下 .island 紧贴 52px 顶栏（rawY < 62 会被顶栏吃掉）：
@@ -3900,6 +3945,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
 
     // ── 讲述正文 ───────────────────────────────────────────────
     function showNote(label, heading, body) {
+      clearTargetChoices();
       el("speech-retry").hidden = true;
       el("reply-label").textContent = label;
       el("reply-heading").textContent = heading;
@@ -4334,6 +4380,10 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
 
     function actions() {
       stop.hidden = !(busy || remoteSpeech || recording);
+      // 检索中跟随进度行。朗读和录音共用同一个按钮，留在可见的标题栏。
+      const stopRow = !busy && !stop.hidden ? stopTitleRow : stopProgressRow;
+      if (stopRow && stop.parentElement !== stopRow) stopRow.append(stop);
+      if (!stop.hidden) stop.setAttribute("aria-label", busy ? "停止探索" : recording ? "停止录音" : "停止朗读");
       retry.hidden = !retryAction;
       surface.disabled = !!inspiration || !(ready || isLive());
       question.disabled = restricted || !(ready && point) || busy || transcribing;
@@ -5676,7 +5726,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
 
     async function readJson(res) {
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw requestError(res.status, data.detail);
+      if (!res.ok) throw requestError(res.status, data.detail, res.headers?.get?.("Retry-After"));
       return data;
     }
 
@@ -5759,7 +5809,11 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     }
 
     function errorText(error) {
-      if (error.status === 429) return "现在一起探索的人有点多，请稍等片刻再试一次。";
+      if (error.status === 429) {
+        const seconds = Number(error.retryAfter);
+        const wait = Number.isFinite(seconds) && seconds > 0 ? "请约 " + Math.ceil(seconds) + " 秒后" : "请稍等片刻";
+        return "现在一起探索的人有点多，" + wait + "再试一次。";
+      }
       if (typeof navigator !== "undefined" && navigator.onLine === false) return "网络断开了。连上网络后，请再试一次。";
       if (error.status === 408 || error.status === 504 || error.name === "TimeoutError") {
         return "这次等得有点久，还没收到结果。请稍后再试一次。";
@@ -5776,7 +5830,8 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
 
     function reportConnectionFailure(error) {
       // 换图、取消、无效输入和限流都有各自的恢复方法，不当作功能缺失。
-      if (error instanceof TypeError || error.status >= 500 || [401, 403, 404, 405, 408].includes(error.status)) {
+      if ([408, 429, 504].includes(error.status) || error.name === "TimeoutError") return;
+      if (error instanceof TypeError || error.status >= 500 || [401, 403, 404, 405].includes(error.status)) {
         reportServiceIssue("unreachable");
       }
     }
@@ -5972,7 +6027,9 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         if (typeof FormData !== "function") throw new Error("这个浏览器无法上传探索图片。");
         const form = new FormData();
         form.append("version", String(stamp.version));
-        form.append("file", file, file.name);
+        const upload = isExample() ? file : await uploadCopy(file, signal);
+        if (!clock.current(stamp) || signal?.aborted) return;
+        form.append("file", upload, upload.name);
         let data;
         try {
           data = await withDeadline(post(imagePath, {body: form, token, signal}), 25000, uploadController);
@@ -6022,7 +6079,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         if (error.status === 401) invalidateSession(token);
         retryAction = () => loadImage(currentFile, restoring, fromCamera);
         setMood("error");
-        setWhisper("哎呀，没加载成功…", 2600);
+        setWhisper(error.status === 429 ? "稍等一下再试吧。" : "哎呀，没加载成功…", 2600);
         setHint(restricted ? "可以重试，或请家长帮忙。" : "可以重试，或换一张图");
         showNote("图片未就绪", "再试着打开这张图。", restricted ? "示例暂时打不开。请稍后重试，或请家长检查服务。" : errorText(error));
         showSheet();
@@ -6216,7 +6273,9 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       clearTargetChoices();
       el("options").replaceChildren();
       // 候选是本轮识别的一部分，主页直接列在问题下方，普通追问仍归输入栏。
-      const choices = homeClient && data.status === "clarify" && el("confirm-targets");
+      const confirming = data.status === "clarify";
+      const choices = homeClient && confirming && el("confirm-targets");
+      const target = confirming && {stamp: clock.snapshot(), position: point};
       function addOption(label, questionText, spot) {
         // 首屏的标签最多 3 颗：再多这一行就得滚动，一滚动就会克隆出第二份、左边那颗还会被裁掉半截。
         const box = choices || el("options");
@@ -6226,12 +6285,13 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         button.className = "pill small";
         button.textContent = label;
         button.addEventListener("click", () => {
+          if (target && (busy || box.hidden || !clock.current(target.stamp))) return;
           if (spot) {
             chatUserAction("point", button.textContent);
             explore({x: spot.x, y: spot.y});
           } else {
             chatUserAction("followup", button.textContent);
-            explore(point, questionText);
+            explore(target ? target.position : point, questionText);
           }
         });
         box.append(button);
@@ -6260,7 +6320,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
           : [data.mode === "story" ? "它有什么用？" : "有人讲过它的故事吗？"];
         for (const item of followups) addOption(item, item);
       } else if (data.status === "clarify" && Array.isArray(data.options)) {
-        const labels = data.options.filter(o => typeof o === "string").map(o => o.trim()).filter(Boolean);
+        const labels = data.options.filter(o => typeof o === "string").map(o => o.trim()).filter(o => o && o.length <= 200);
         for (const option of new Set(labels)) addOption(option, option);
         if (choices) choices.hidden = !choices.children.length;
       }
@@ -6341,7 +6401,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         no_match: data.visual_issue ? ["看图观察", data.visual_issue === "privacy" ? "保护隐私" : "这次没看清"]
           : ["暂无合适出处", detail],
         unavailable: ["检索暂时不可用", detail],
-        clarify: ["想确认一下", detail]
+        clarify: ["想确认一下", data.detail || "选择物品"]
       };
       if (!labels[data.status]) throw new Error("这次探索未能完成，可以再试一次。");
       const lookupIssue = !!homeClient && !isExample() && !data.visual_issue && (data.status === "unavailable" || data.status === "no_match");
@@ -6349,6 +6409,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       // 需要看图确认或保护隐私时留在原处。单纯检索失败仍随回答回到头像框。
       stayInPlace = !!inspiration || !!data.visual_issue || data.status === "unclear" || data.status === "clarify";
       let displayBody = cleanDisplayText(data.text || "", data);
+      if (data.status === "clarify") displayBody ||= "选一个名字，或者直接告诉我你指的是什么。";
       showGuide(needsName || lookupIssue ? "" : data.guide);
       // 区分服务不可用和已经检索但无匹配。保留超时、问题范围等确切原因，不把技术提示当作答主发言。
       if (lookupIssue) {
@@ -6409,7 +6470,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       if (currentLabel && (data.status === "ok" || data.status === "no_match")) {
         recordTurn(questionText, source?.author, data);
       } else renderConversation(true);
-      missingName = !isExample() && data.status === "unclear";
+      missingName = !isExample() && (data.status === "unclear" || data.status === "clarify");
       setNameInput(missingName);
       chatFinalizePointName();
       if (lookupIssue) {
@@ -6418,10 +6479,10 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         el("reply-heading").textContent = heading;
         syncSearchAccessNote();
       }
-      el("name-detail").hidden = !!inspiration || isExample();
-      el("zoom-detail").hidden = !missingName || needsName || zoomed;
+      el("name-detail").hidden = !!inspiration || isExample() || data.status === "clarify";
+      el("zoom-detail").hidden = !missingName || data.status === "clarify" || needsName || zoomed;
       // 「换个角度重拍」不再单独占一行：需要重拍时强调底部操作岛里的「实时」按钮。
-      const suggestRetake = !needsName && data.visual_issue !== "privacy" && (missingName || data.status === "no_match"
+      const suggestRetake = !needsName && data.visual_issue !== "privacy" && (data.status === "unclear" || data.status === "no_match"
         || data.photo_quality === "dark" || data.photo_quality === "blurry");
       el("resume-live").setAttribute("data-emphasis", String(!!suggestRetake));
       renderResponseOptions(data, detail);
@@ -6492,12 +6553,10 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
           : missingName ? "换个角度重拍，或放大再指吧～" : "换个角度拍拍全身，或换一处点点看～", 3000);
       }
       setHint(needsName ? "填写物品或部位的名字" : inspiration ? "可以接着问，也可以换个问题" : idleHint("也可以指指别的细节"));
-      if (!isExample() && noVision) reportServiceIssue("vision");
-      else if (lookupIssue && data.status === "unavailable") {
-        // 整轮超时也会返回 unavailable；尚未认出物品时，检索还没有开始。
-        const visionTimeout = !data.detail && !data.query && data.text?.startsWith("这次识别等得有点久。");
-        reportServiceIssue(visionTimeout ? "vision" : "zhihu");
-      }
+      // 流式请求也可能在 200 响应中超时。保留照片、重试和家长演示入口。
+      const timedOut = data.status === "unavailable" && /超时|等得有点久|但讲解还没准备好/.test(data.text || "");
+      if (!timedOut && !isExample() && noVision) reportServiceIssue("vision");
+      else if (!timedOut && lookupIssue && data.status === "unavailable") reportServiceIssue("zhihu");
       if (pendingVoiceAsk) {
         const queued = pendingVoiceAsk;
         pendingVoiceAsk = null;
@@ -6687,8 +6746,9 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         play3d("encourage");
         if (homeClient && ready && !inspiration) setNameInput(false);
         setHint(inspiration ? "可以重试，或换个问题" : idleHint("可以重试，或指一处新细节"));
-        setWhisper(error.status === 409 ? "这个位置变了，再指给我看吧～" : "这次没查完，再试一次吧～", 2600);
-        showNote("未能完成", "再找一次？", errorText(error));
+        const crowded = error.status === 429;
+        setWhisper(crowded ? "稍等一下，轮到我们再试。" : error.status === 409 ? "这个位置变了，再指给我看吧～" : "这次没查完，再试一次吧～", 2600);
+        showNote("未能完成", crowded ? "有点忙，稍等一下" : "再找一次？", errorText(error));
         renderConversation(true);
         if (awaitingPoint) reportConnectionFailure(error);
         chainReset();              // 这次没走完的链直接撤掉
@@ -9834,6 +9894,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       safeSourceUrl,
       isExternalLinkHref,
       imageError,
+      uploadCopy,
       makeClock,
       parseSseEvents,
       encodeWav16k

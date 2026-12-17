@@ -56,7 +56,8 @@ test("儿童仅在识图或检索功能异常时请家长帮忙，事件不含�
     [{status: "unclear", photo_quality: "dark", text: "光线太暗。"}, null],
     [{status: "no_match", detail: "茶杯", text: "没有匹配的原文。"}, null],
     [{status: "unclear", vision_unavailable: true, text: "请填名。"}, "vision"],
-    [{status: "unavailable", text: "这次识别等得有点久。请再试一次。"}, "vision"],
+    [{status: "unavailable", text: "这次识别等得有点久。请再试一次。"}, null],
+    [{status: "unavailable", detail: "茶杯", text: "我认出了「茶杯」，但讲解还没准备好。"}, null],
     [{status: "unavailable", detail: "茶杯", text: "我暂时连不上知乎。"}, "zhihu"],
     [{status: "unavailable", search_access_unavailable: true, detail: "茶杯", text: "fixture-private"}, "zhihu"]
   ]) {
@@ -65,6 +66,7 @@ test("儿童仅在识图或检索功能异常时请家长帮忙，事件不含�
     points.at(-1).resolve(result);
     await pending;
     assert.deepEqual(issues.splice(0), kind ? [{kind}] : []);
+    assert.equal(get("demo-video").hidden, true, "儿童不挂载家长演示入口");
     assert.equal(get("offline-discovery").hidden, true);
     assert.equal(get("offline-hint").hidden, true);
     get("offline-discovery").fire("click");
@@ -95,6 +97,48 @@ test("儿童改名未识别时保留文字输入，不触发识图故障", async
   assert.deepEqual(issues, []);
   assert.equal(get("question").disabled, false);
   assert.equal(get("offline-discovery").hidden, true);
+});
+
+test("确认细节只展示有效候选词，选择时沿用照片和触点，下一轮不重复提交", async () => {
+  const {controls, get, points, issues} = await openIssueStage();
+  const result = controls.pointSample("sample-ticket.png", fallback);
+  await flush();
+  points[0].resolve({status: "clarify", options: ["小孔", "", null, "数字", "小孔"], text: "指的是哪儿？"});
+  await result;
+  const box = get("confirm-targets");
+  assert.equal(box.hidden, false);
+  assert.deepEqual(Array.from(box.children, button => button.textContent), ["小孔", "数字"]);
+  const old = box.children[1];
+  old.fire("click");
+  await flush();
+  assert.equal(points.length, 2);
+  assert.equal(points[1].body.question, "数字");
+  for (const key of ["version", "x", "y"]) assert.equal(points[1].body[key], points[0].body[key]);
+  assert.ok(!points[1].body.rename);
+  points[1].resolve({status: "ok", mode: "science", detail: "数字", text: "车票上的数字。"});
+  await flush();
+  old.fire("click");
+  await flush();
+  assert.equal(box.hidden, true);
+  assert.equal(points.length, 2);
+  assert.deepEqual(issues, []);
+});
+
+test("上传限流或超时支持原图重试，家长可看演示，限流提示遵守 Retry-After", async () => {
+  const {controls, get, homeClient, issues, switchMode} = await openIssueStage();
+  for (const status of [429, 408, 504, 422]) {
+    homeClient.getSession = async () => { throw Object.assign(new Error("fixture-only"), {status, retryAfter: "3"}); };
+    await controls.pointSample("sample-coffee.png", fallback);
+    assert.equal(get("demo-video").hidden, true);
+    switchMode("parent");
+    assert.equal(get("demo-video").hidden, false);
+    assert.match(get("demo-video").href, /demo\/pointatlas\.mp4$/);
+    switchMode("child");
+    assert.equal(get("demo-video").hidden, true);
+    if (status === 429) assert.match(get("reply").textContent, /3 秒/);
+    if (status !== 422) assert.doesNotMatch(get("reply").textContent, /fixture-only/);
+    assert.deepEqual(issues, []);
+  }
 });
 
 test("儿童准备照片时区分服务故障与失效点位、格式错误、暂时限流", async () => {

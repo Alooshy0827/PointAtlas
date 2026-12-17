@@ -141,6 +141,10 @@ async function openDemo({stream, quiz, perspective, hotspots, inspirations, home
     if (!elements.has(id)) elements.set(id, element());
     return elements.get(id);
   };
+  // 仅模拟停止按钮在进度条与标题栏间移动的父节点关系。
+  const row = className => ({className, append(button) { button.parentElement = this; }});
+  get("stop").parentElement = row("reply-meta");
+  get("name-detail").parentElement = row("guide-title-row");
   // 头像框：默认测试里没有这张卡（frameEl() 为 null，看山只会站在岛角）。
   // 要验「缩在框里 / 站在外面」的分类时传 avatarFrame，用 frame.shown = false 模拟主内容框让位（display:none → 没有 rects）。
   const frame = avatarFrame ? Object.assign(element(), {
@@ -156,7 +160,7 @@ async function openDemo({stream, quiz, perspective, hotspots, inspirations, home
   if (remoteAsr) get("mic").setAttribute("data-remote-asr", "true");
   const fetch = async (url, options = {}) => {
     requests.push(url);
-    if (url === "/assets/sample-coffee.png" || url === "/assets/sample-eaves.jpg") return {ok: true, blob: async () => photo()};
+    if (url === "/assets/sample-coffee.png" || url === "/assets/sample-ticket.png" || url === "/assets/sample-eaves.jpg") return {ok: true, blob: async () => photo()};
     if (url.endsWith("/inspirations")) return jsonResponse({items: inspirations || []});
     if (url.endsWith("/session")) return jsonResponse({token: "private-test-session", version: 0});
     assert.equal(options.headers.Authorization, "Bearer private-test-session");
@@ -2130,6 +2134,36 @@ test("没有 WebGL 时刘看山保留线稿：3D 模块不加载，情绪与动�
   assert.notEqual(avatar["data-mascot"], "3d");
 });
 
+test("停止按钮在朗读时跟随标题，停止后保留正文，再点选时回到进度行", async () => {
+  const voice = deferred();
+  const {get, clickPoint, points} = await openDemo({Audio: class {}, customSpeech: () => voice.promise});
+  const stop = get("stop");
+  const progress = stop.parentElement;
+  clickPoint(60, 40);
+  await flush();
+  assert.equal(stop.parentElement, progress);
+  assert.equal(stop["aria-label"], "停止探索");
+  points[0].resolve({status: "ok", detail: "网布", text: "这是网布。", mode: "science", sources: []});
+  await flush();
+  assert.equal(stop.hidden, false);
+  assert.equal(stop.parentElement, get("name-detail").parentElement);
+  assert.equal(stop["aria-label"], "停止朗读");
+  stop.fire("click");
+  await flush();
+  assert.equal(stop.hidden, true);
+  assert.equal(get("reply").textContent, "这是网布。");
+  clickPoint(100, 40);
+  await flush();
+  assert.equal(stop.parentElement, progress);
+  assert.equal(stop.hidden, false);
+  assert.equal(stop["aria-label"], "停止探索");
+  stop.fire("click");
+  voice.resolve(jsonResponse({}, 503));
+  await flush();
+  assert.equal(points[1].signal.aborted, true);
+  assert.equal(stop.hidden, true);
+});
+
 test("全程只用定制 TTS（永不回退浏览器朗读），换点后忽略迟到的语音", async () => {
   const attempts = [];
   const players = [];
@@ -3363,4 +3397,36 @@ test("上传错误依次显示五秒，新的提示替换旧提示并重新计�
   time.advance(1);
   assert.equal(toast.hidden, true);
   assert.equal(uploads.length, 0);
+});
+
+test("上传副本按字节预算缩放，保留原图并释放临时位图", async () => {
+  const draws = [], sizes = [800000, 432100];
+  let closed = 0;
+  const canvas = {
+    getContext: () => ({fillRect() {}, drawImage(bitmap, x, y, w, h) { draws.push([w, h]); }}),
+    toBlob(callback, type) { callback({size: sizes.shift(), type}); }
+  };
+  const context = {
+    module: {exports: {}},
+    createImageBitmap: async () => ({width: 3000, height: 2000, close() { closed++; }}),
+    File: class {constructor([blob], name) { Object.assign(this, blob, {name}); }}
+  };
+  vm.runInNewContext(fs.readFileSync(scriptPath, "utf8"), context);
+  context.document = {createElement: () => canvas};
+  const {uploadCopy} = context.module.exports;
+  const original = {name: "photo.png", size: 1800000};
+  const small = {size: 500000};
+  assert.equal(await uploadCopy(small), small);
+  assert.equal(await uploadCopy(original, {aborted: true}), original);
+  assert.deepEqual(draws, []);
+  const copy = await uploadCopy(original);
+  assert.equal(copy.size, 432100);
+  assert.equal(copy.type, "image/jpeg");
+  assert.equal(original.size, 1800000);
+  assert.equal(closed, 1);
+  assert.equal(draws.length, 2);
+  assert.equal(draws[0][0], 2048);
+  assert.ok(draws[1][0] < 2048 && Math.abs(draws[1][0] / draws[1][1] - 1.5) < .002);
+  context.createImageBitmap = async () => { throw new Error("no decoder"); };
+  assert.equal(await uploadCopy(original), original);
 });

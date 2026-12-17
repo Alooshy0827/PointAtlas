@@ -40,7 +40,7 @@ test("出处图只连相邻步骤，相邻列 1 至 4 张卡片之间的连线�
 test("桌面和手机对话按可用空间限制结果卡，吸顶栏不能盖住标题", () => {
   const styles = {};
   const ctx = {
-    chatIslandInner: {clientHeight: 515}, chatHead: {offsetHeight: 0},
+    chatIslandInner: {clientHeight: 515}, chatHead: {offsetHeight: 0}, chatList: {}, homeClient: null,
     island: {getAttribute: () => "sheet"},
     guide: {toggleAttribute(key, value) { styles[key] = value; }, style: {setProperty(key, value) { styles[key] = value; }}}
   };
@@ -53,6 +53,7 @@ test("桌面和手机对话按可用空间限制结果卡，吸顶栏不能盖�
   fitResultCard();
   const mobile = parseFloat(styles["--result-room"]);
   assert.equal(desktop - mobile, 515 - 449 + 62);
+  assert.equal(styles["--chat-head-height"], "62px");
   assert.equal(styles["data-scroll-card"], false);
   ctx.chatIslandInner.clientHeight = 171;
   fitResultCard();
@@ -65,9 +66,12 @@ test("桌面和手机对话按可用空间限制结果卡，吸顶栏不能盖�
 test("打开对话清除未读提示，新回复与追问均从正文起始位置阅读", () => {
   const attrs = () => ({setAttribute(key, value) { this[key] = value; }});
   const call = attrs(), chatToggle = attrs();
-  const nodes = {sheet: {scrollTop: 155, parentElement: {scrollTop: 42}}};
+  const nodes = {
+    sheet: {scrollTop: 155, parentElement: {scrollTop: 42}},
+    "confirm-targets": {children: ["旧选项"], replaceChildren() { this.children = []; }}
+  };
   const el = id => nodes[id] ||= {};
-  const {chatUnread, openChat, showNote} = handlers(["chatUnread", "openChat", "showNote", "resetResultScroll"],
+  const {chatUnread, openChat, showNote} = handlers(["chatUnread", "openChat", "showNote", "clearTargetChoices", "resetResultScroll"],
     {call, chatToggle, el, peekText: {}, stopTalking() {}});
   chatUnread(true);
   assert.equal(chatToggle["data-unread"], "true");
@@ -82,6 +86,8 @@ test("打开对话清除未读提示，新回复与追问均从正文起始位�
   showNote("知识发现", "杯把手", "这是追问的第一句。");
   assert.equal(nodes.sheet.scrollTop, 0);
   assert.equal(nodes.reply.textContent, "这是追问的第一句。");
+  assert.equal(nodes["confirm-targets"].hidden, true);
+  assert.deepEqual(nodes["confirm-targets"].children, []);
 });
 
 test("小屏全屏对话长回答从吸顶栏下方开始，短答和上翻阅读不受干扰", () => {
@@ -150,3 +156,23 @@ for (const [id, name] of [["receipt-toggle", "依据"], ["history-toggle", "历�
     assert.equal(inner.scrollTop, 316, "收起后恢复自动跟随本轮问题");
   });
 }
+
+test("双栏照片给问题和头像留出高度，操作按钮独立于正文滚动", () => {
+  const sizes = {};
+  const ctx = {
+    homeClient: {}, twoColumns: {matches: true}, inspiration: "",
+    island: {getAttribute: () => "sheet"}, chatHead: {offsetHeight: 0},
+    chatIslandInner: {clientHeight: 515},
+    chatList: {lastElementChild: {getBoundingClientRect: () => ({top: 99}), getAttribute: () => "user"}},
+    guide: {getBoundingClientRect: () => ({top: 158}), toggleAttribute() {},
+      style: {setProperty(key, value) { sizes[key] = parseInt(value); }}}
+  };
+  const {fitResultCard} = handlers(["fitResultCard"], ctx);
+  fitResultCard();
+  assert.equal(sizes["--result-room"], 515 - 18);
+  assert.equal(sizes["--question-room"], 59);
+  ctx.guide.getBoundingClientRect = () => ({top: 260});
+  fitResultCard();
+  assert.equal(sizes["--question-room"], 86);
+  assert.match(html, /id="qa-thread"[^>]*><\/ol>\s*<\/div>\s*<div class="guide-actions"/);
+});

@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _runtime_keys() -> set[str]:
     keys: set[str] = set()
-    for path in sorted((ROOT / "backend").rglob("*.py")):
+    for path in [ROOT / "run_explore.py", *(ROOT / "backend").rglob("*.py")]:
         if "__pycache__" in path.parts:
             continue
         text = path.read_text(encoding="utf-8-sig", errors="replace")
@@ -23,7 +23,7 @@ def _runtime_keys() -> set[str]:
             text))
         # 封装函数（video_cloud._env 等）同样算登记范围
         keys |= set(re.findall(
-            r'_env(?:_float|_int|_bool)?\(\s*["\']([A-Z][A-Z0-9_]+)["\']',
+            r'(?:_env(?:_float|_int|_bool)?|\bcapacity)\(\s*["\']([A-Z][A-Z0-9_]+)["\']',
             text))
     return keys
 

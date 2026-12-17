@@ -28,15 +28,16 @@ if (typeof window !== 'undefined') {
 }
 
 export class ApiError extends Error {
-  constructor(status, detail) {
-    super(detail || '探索服务暂时没有回应。')
+  constructor(status, detail, retryAfter) {
+    super(status === 429 ? '大家都在探索，稍等一下再试吧。' : detail || '探索服务暂时没有回应。')
+    this.retryAfter = retryAfter
     this.status = status
   }
 }
 
 async function readJson(res) {
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new ApiError(res.status, data.detail)
+  if (!res.ok) throw new ApiError(res.status, data.detail, res.headers?.get?.('Retry-After'))
   return data
 }
 

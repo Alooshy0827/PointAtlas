@@ -73,12 +73,68 @@
     & #island #guide #guide-head-bar { padding-inline: 8px; }
     & #island #guide .guide-title-row > #example-journal { padding-inline: 8px; }
     & #island #guide #peek-title { font-size: 17px; }
-    & #avatar[data-away="false"]:not([data-talking="true"]) { width: 64px; height: 64px; }
-    & #avatar[data-away="false"]:not([data-talking="true"]) .mascot-3d { width: 86px; height: 86px; }
   }
 }
 
 @media (min-width: 520px) and (max-width: 720px) and (max-height: 559px) {
   /* 贴近左右栏分界时，浮动提示会盖住回答。讲稿和「看依据」本身仍可读。 */
   .home .explore-root #call[data-example]:has(#island[data-state="sheet"]) #avatar .whisper { display: none; }
+}
+
+/* 讲稿打开后给照片和触点留出空间。透明命中区随看山一起缩放。 */
+@media (max-width: 899px), (max-height: 559px) {
+  .home[data-page="explore"] .explore-root #call:not([data-chat-full="true"]):has(#island[data-state="sheet"]) {
+    & #avatar[data-away="false"]:not([data-talking="true"]) { width: 64px; height: 64px; }
+    & #avatar:not([data-talking="true"]) :is(.mascot-3d, .mascot-hit) {
+      width: 84px;
+      height: 84px;
+    }
+    & #avatar:not([data-talking="true"]) .mascot-hit { clip-path: ellipse(34% 47% at 50% 49%); }
+    &[data-example] #island #guide #guide-head-bar:has(#stop:not([hidden])) {
+      padding-inline: 10px;
+      & #example-journal { padding-inline: 6px; }
+    }
+  }
+  .home[data-page="explore"] .explore-root #call #island #guide #guide-head-bar:has(#stop:not([hidden])) #peek-title {
+    font-size: 17px;
+    text-wrap: balance;
+    line-height: 1.25;
+  }
+}
+
+/* 小横屏将两个工具和输入框并排，给标题与正文留出一整行的高度。 */
+@media (min-width: 520px) and (max-height: 500px) {
+  .home[data-page="explore"] .explore-root #call[data-chat-full="true"] #island[data-state="sheet"]:has(.dock-above :is(#quiz-trigger, #radar-btn):not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(222px, 37%) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px 10px;
+    padding-block: 0 calc(6px + var(--safe-foot));
+    & > #island-body { grid-area: 1 / 1 / 2 / -1; align-self: stretch; }
+    & .chat-thread-head { padding-block: 2px; margin-bottom: 0; }
+    & > .dock-above, & > #dock { width: 100%; margin: 0; min-width: 0; }
+    & > .dock-above .nudge-set { gap: 6px; }
+    & > .dock-above .nudge-set :is(#quiz-trigger, #radar-btn) { gap: 3px; padding-inline: 2px; font-size: 14px; }
+    & > .dock-above { grid-area: 2 / 1; padding-inline: 0; }
+    & > #memory-island[data-open="false"] { display: none; }
+    & > #dock { grid-area: 2 / 2; }
+  }
+}
+@media (min-width: 520px) and (max-width: 639px) and (max-height: 559px) {
+  .home[data-page="explore"] .explore-root #call:not([data-chat-full="true"]) #island #guide-head-bar:has(#perspective-avatars:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    & #perspective-switch-meta { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  }
+}
+
+/* 低于 720px 的全屏对话也让作者和标题同行，避免挡住出处。 */
+@media (min-width: 520px) and (max-width: 719px) and (max-height: 500px) {
+  .home[data-page="explore"] .explore-root #call[data-chat-full="true"] #island[data-state="sheet"]
+    #guide-head-bar:has(> #perspective-avatars:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 16%) max-content;
+    padding-inline: 8px;
+    & .guide-title-row { order: -1; grid-column: auto; }
+    & #perspective-switch-meta { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  }
 }

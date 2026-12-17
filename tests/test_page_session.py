@@ -156,10 +156,10 @@ class PageSessionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_handoff_is_bounded_and_does_not_bypass_shared_budget(self):
         self.pool.limit = 2
-        for i in range(120):
+        for i in range(240):
             token = (await self.begin(i)).json()["token"]
             await self.claim(token)
             await self.leave(token=token)
         self.assertLessEqual(len(self.pool.reloads), 4)
         self.assertFalse(self.pool.entries)
-        self.assertEqual((await self.begin(121, 119)).status_code, 429)
+        self.assertEqual((await self.begin(241, 239)).status_code, 429)

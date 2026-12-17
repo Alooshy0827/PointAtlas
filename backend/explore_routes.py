@@ -1,7 +1,7 @@
 """Private, short-lived exploration sessions for the web and camera clients."""
 import asyncio
 from collections import deque
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from hashlib import sha256
 from io import BytesIO
@@ -31,6 +31,7 @@ from backend.agents.planets import classify_labels, public_planets
 from backend.agents import journal_related, treasure_map
 from backend.explore_asr import MAX_ASR_BYTES, AsrUnavailable, remote_asr_enabled, transcribe_bailian_asr
 from backend.explore_speech import fetch_bailian_speech, read_limited, speech_provider, split_speech_segments
+from backend.explore_limits import capacity
 from backend.explore_voice import SpeechSlots
 from backend.explore_timing import PointTiming, timed
 from backend.provenance import attach_source_md5, source_md5
@@ -353,10 +354,18 @@ def _points_busy():
 class PointQueue:
     """One FIFO per server. Each distinct selection holds a slot until its worker finishes."""
 
-    def __init__(self, limit=24, backlog=24, timeout=4):
+    def __init__(self, limit=24, backlog=32, timeout=7):
         self.limit, self.backlog, self.timeout = limit, backlog, timeout
         self.running = 0
         self.waiting = deque()
+
+    @classmethod
+    def configured(cls):
+        queue = cls()
+        queue.limit = capacity("POINTATLAS_POINT_CONCURRENCY", queue.limit, 40)
+        queue.backlog = capacity("POINTATLAS_POINT_BACKLOG", queue.backlog, 160)
+        queue.timeout = capacity("POINTATLAS_POINT_WAIT_SECONDS", queue.timeout, 10)
+        return queue
 
     def wake_next(self):
         if self.waiting and self.running < self.limit:
@@ -486,7 +495,9 @@ class Session:
     custom_sources: dict[tuple[str, str], str] = field(default_factory=dict, repr=False)
     workers: set[asyncio.Task] = field(default_factory=set, repr=False)
     local_slot: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(1), repr=False)
+    local_flows: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(2), repr=False)
     scene_task: asyncio.Task | None = field(default=None, repr=False)
+    scene_deferred: bool = False
     speech_tasks: dict[tuple[int, int, int | None], asyncio.Task] = field(default_factory=dict, repr=False)
     speech_readers: dict[asyncio.Task, int] = field(default_factory=dict, repr=False)
     asr_task: asyncio.Task | None = field(default=None, repr=False)
@@ -494,9 +505,24 @@ class Session:
     point_queue: PointQueue = field(default_factory=PointQueue, repr=False, compare=False)
     waiting_point: WaitingPoint | None = field(default=None, repr=False, compare=False)
 
+    # workers is shared for shutdown. Idle eviction must only consider this
+    # session's requests and its own work, including disconnected decoders.
+    active_requests: int = field(default=0, repr=False, compare=False)
+    active_tasks: set[asyncio.Task] = field(default_factory=set, repr=False, compare=False)
+
+    @contextmanager
+    def hold(self):
+        self.active_requests += 1
+        try:
+            yield
+        finally:
+            self.active_requests -= 1
+
     def track(self, task):
         self.workers.add(task)
+        self.active_tasks.add(task)
         task.add_done_callback(self.workers.discard)
+        task.add_done_callback(self.active_tasks.discard)
 
     def cancel_speech(self):
         for task in self.speech_tasks.values():
@@ -527,6 +553,7 @@ class Session:
         if self.scene_task is not None and not self.scene_task.done():
             self.scene_task.cancel()
         self.scene_task = None
+        self.scene_deferred = False
 
     @property
     def live_capture(self):
@@ -583,17 +610,51 @@ class Session:
             pass
 
         async def run_warm():
-            try:
-                await analyze_frame_scene(frame)
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                pass
+            # Never enqueue a whole room of speculative scene calls ahead
+            # of taps. The same analysis can run on demand at the first tap.
+            if self.local_flows.locked() or self.local_slot.locked():
+                self.scene_deferred = True
+                return
+            async with self.local_flows:
+                await self._read_scene(frame)
 
         with PointTiming(self.local_slot, _noop).activate():
             task = asyncio.create_task(run_warm())
         self.scene_task = task
         self.track(task)
+
+    async def _read_scene(self, frame):
+        try:
+            await analyze_frame_scene(frame)
+        except Exception:
+            # Scene hints are optional. Cancellation still propagates.
+            pass
+
+    @asynccontextmanager
+    async def detail_turn(self, frame, run):
+        if self.scene_task is None:
+            # Cloud providers and installations without a local model.
+            yield
+            return
+        if not self.scene_task.done() and not frame.native_cache.scene_ready:
+            await asyncio.shield(self.scene_task)
+        # Allow image preparation to overlap one inference, but finish a
+        # photo's scene + detail before starting another wave of scenes.
+        queued = self.local_flows.locked()
+        if queued:
+            await run.progress("stage", {"stage": "vision_queue"})
+        with timed("local_wait"):
+            await self.local_flows.acquire()
+        try:
+            if queued:
+                await run.progress("stage", {"stage": "vision"})
+            if self.scene_deferred and not frame.native_cache.scene_ready:
+                await self._read_scene(frame)
+                if self.frame is frame:
+                    self.scene_deferred = False
+            yield
+        finally:
+            self.local_flows.release()
 
     def forget_detail(self):
         self.cancel_speech()
@@ -612,25 +673,27 @@ class Session:
 # A page that never received its first response cannot authenticate a release.
 # Limit that window without changing the idle timeout for an active exploration.
 UNCLAIMED_SECONDS = 30
+EVICTION_IDLE_SECONDS = 120
 RELOAD_SECONDS = 60
 DIALOGUE_SECONDS = 300
 DIALOGUE_IMAGE_BYTES = 64 * 1024 * 1024
 
 
 class Sessions:
-    def __init__(self, clock=time.monotonic, ttl=20 * 60, limit=96):
+    def __init__(self, clock=time.monotonic, ttl=20 * 60, limit=None):
         self.clock = clock
         self.ttl = ttl
-        self.limit = limit
+        self.limit = capacity("POINTATLAS_SESSION_LIMIT", 128, 256) if limit is None else limit
         self.entries: dict[str, Session] = {}
         # Ordinary releases retain only quota history. A separate bounded
         # handoff requires the client to confirm the last completed answer.
         self.dialogues: dict[str, tuple[float, Dialogue]] = {}
         self.reloads: dict[str, tuple[float, dict[str, deque]]] = {}
-        self.point_queue = PointQueue()
+        self.point_queue = PointQueue.configured()
         # Workers can outlive the selection or session while native cleanup runs.
         self.workers: set[asyncio.Task] = set()
         self.local_slot = asyncio.Semaphore(1)
+        self.local_flows = asyncio.Semaphore(2)
 
     def expire(self):
         now = self.clock()
@@ -648,10 +711,17 @@ class Sessions:
     def create(self):
         self.expire()
         if len(self.entries) >= self.limit:
-            raise HTTPException(429, "体验人数较多，请稍后再试。", headers={"Retry-After": "5"})
+            cutoff = self.clock() - EVICTION_IDLE_SECONDS
+            candidates = ((s.touched, key) for key, s in self.entries.items()
+                          if s.touched <= cutoff and not s.active_requests
+                          and not s.active_tasks and s.waiting_point is None)
+            oldest = min(candidates, key=lambda item: item[0], default=None)
+            if oldest is None:
+                raise HTTPException(429, "体验人数较多，请稍后再试。", headers={"Retry-After": "5"})
+            self.release(oldest[1])
         token = secrets.token_urlsafe(32)
         self.entries[token] = Session(touched=self.clock(), workers=self.workers, local_slot=self.local_slot,
-                                      point_queue=self.point_queue)
+                                      local_flows=self.local_flows, point_queue=self.point_queue)
         return token
 
     def _page_token(self, key: str):
@@ -742,7 +812,9 @@ class Sessions:
 
 
 async def current_session(request: Request, authorization: str = Header(default="")):
-    return request.app.state.sessions.lookup(authorization)
+    session = request.app.state.sessions.lookup(authorization)
+    with session.hold():
+        yield session
 
 
 class PageStart(BaseModel):
@@ -989,13 +1061,9 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
         if detail is None:
             await run.progress("stage", {"stage": "vision"})
             with timed("vision"):
-                if session.scene_task is not None and not session.scene_task.done() and not frame.native_cache.scene_ready:
-                    try:
-                        await asyncio.shield(session.scene_task)
-                    except Exception:
-                        pass
-                explored_objects = set(session.memory.photo_items)
-                detail = await get_detail(frame, point, hint, explored_objects=explored_objects)
+                async with session.detail_turn(frame, run):
+                    explored_objects = set(session.memory.photo_items)
+                    detail = await get_detail(frame, point, hint, explored_objects=explored_objects)
         if hint:
             question = ""
             if detail.get("method") != "child_confirmed" or detail["status"] != "recognized":

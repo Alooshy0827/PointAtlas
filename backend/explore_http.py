@@ -7,12 +7,14 @@ import time
 from starlette.exceptions import HTTPException
 from starlette.middleware.gzip import GZipMiddleware
 
+from backend.explore_limits import capacity
+
 # Use the ASGI peer address resolved by the configured trusted proxy, never
 # an arbitrary forwarding header. Session cleanup and stop must always work.
 # Public endpoints use an IP window. Private endpoints keep their original
 # limits per live session, plus a larger ceiling for everyone behind one NAT.
 _BUCKETS = {
-    ("POST", "/api/explore/session"): ("session", 120),
+    ("POST", "/api/explore/session"): ("session", 240),
     ("POST", "/api/explore/image"): ("image", 60),
     ("POST", "/api/explore/point"): ("point", 60),
     ("POST", "/api/explore/point/stream"): ("point", 60),
@@ -38,6 +40,7 @@ class RequestBudget:
     def __init__(self, clock=time.monotonic):
         self.windows = OrderedDict()
         self.clock = clock
+        self.point_ip_factor = capacity("POINTATLAS_POINT_IP_FACTOR", 6, 12)
 
     def retry_after(self, request, sessions=None) -> int:
         path = request.url.path
@@ -53,8 +56,10 @@ class RequestBudget:
             except HTTPException as exc:
                 if exc.status_code != 401:
                     raise
-                # Missing/invalid credentials keep their own IP-only bucket.
-                # Let the route report its regular authentication error.
+                # A restart can invalidate a whole venue at once. Allow the
+                # client to see 401 and renew, still bounded separately by IP.
+                if request.headers.get("authorization", "").lower().startswith("bearer "):
+                    limit = 240
 
         now = self.clock()
         personal = None
@@ -65,7 +70,7 @@ class RequestBudget:
             wait = _wait(personal, limit, now)
             if wait:
                 return wait
-            limit *= 4
+            limit *= self.point_ip_factor if category == "point" else 4
         key = (request.client.host if request.client else "", category, session is not None)
         while self.windows and next(iter(self.windows.values()))[-1] <= now - 60:
             self.windows.popitem(last=False)

@@ -1098,7 +1098,7 @@
   background: var(--surface-sunk);
   font-size: 0.875rem; line-height: 1; color: var(--ink-soft);
 }
-.msg-whisper {
+.msg-stack > .msg-whisper {
   pointer-events: none;
   margin: 0; padding: 6px 10px;
   background: var(--surface);
@@ -1110,6 +1110,10 @@
 .home .explore-root .pip .whisper { visibility: hidden; opacity: 0; }
 /* 过程窗口自己在图下显示看山的话，头顶不再重复。 */
 .home:has(#call[data-vision-float="true"]) .msg-whisper { display: none; }
+@media (max-width: 899px), (max-height: 559px) {
+  /* 紧凑结果页已有文字提示，避免悬浮副本挡住照片和输入。 */
+  .home:has(#call:not([data-chat-full="true"]) #island[data-state="sheet"]) .msg-whisper { display: none; }
+}
 
 /* 看山的投影：脚下一块贴地的椭圆影 + 身上一层跟着轮廓走的淡影。
    椭圆挂在 .pip 上而不是 .kanshan-body 上：他上下浮动时影子留在地上。

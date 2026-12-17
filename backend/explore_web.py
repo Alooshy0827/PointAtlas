@@ -16,6 +16,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Redire
 from backend.explore_asr import MAX_ASR_BYTES, remote_asr_enabled
 from backend.explore_health import ModerationHealth, SearchHealth, vision_health
 from backend.explore_http import PublicCompression, RequestBudget, response_policy
+from backend.explore_limits import capacity
 from backend.agents.point_vision import local_model
 from backend.explore_routes import MAX_FILE_BYTES, Sessions, remote_speech_enabled, router
 from backend.explore_speech import speech_provider
@@ -62,7 +63,8 @@ class RequestLimits:
         self.app = app
         # Keep the memory cost of large request bodies independent of the
         # socket budget reserved for simultaneous browser page loads.
-        self.uploads = asyncio.Semaphore(24)
+        self.uploads = asyncio.Semaphore(capacity("POINTATLAS_UPLOAD_SLOTS", 24, 48))
+        self.upload_wait = capacity("POINTATLAS_UPLOAD_WAIT_SECONDS", 6, 10)
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or scope["method"] != "POST":
@@ -87,21 +89,23 @@ class RequestLimits:
             return await too_large(scope, receive, send)
         if scope["path"] in ("/api/explore/image", "/api/explore/asr"):
             try:
-                scope["app"].state.sessions.lookup(
+                session = scope["app"].state.sessions.lookup(
                     headers.get(b"authorization", b"").decode("latin-1"), touch=False)
             except HTTPException as exc:
                 return await JSONResponse({"detail": exc.detail}, exc.status_code)(scope, receive, send)
-            try:
-                async with asyncio.timeout(4):
-                    await self.uploads.acquire()
-            except TimeoutError:
-                busy = JSONResponse({"detail": "上传人数较多，请稍后再试。"}, 429,
-                                    headers={"Retry-After": "2"})
-                return await busy(scope, receive, send)
-            try:
-                return await self.buffered(scope, receive, send, limit, too_large)
-            finally:
-                self.uploads.release()
+            # Protect the upload even before FastAPI reads the buffered body.
+            with session.hold():
+                try:
+                    async with asyncio.timeout(self.upload_wait):
+                        await self.uploads.acquire()
+                except TimeoutError:
+                    busy = JSONResponse({"detail": "上传人数较多，请稍后再试。"}, 429,
+                                        headers={"Retry-After": "2"})
+                    return await busy(scope, receive, send)
+                try:
+                    return await self.buffered(scope, receive, send, limit, too_large)
+                finally:
+                    self.uploads.release()
         return await self.buffered(scope, receive, send, limit, too_large)
 
     async def buffered(self, scope, receive, send, limit, too_large):
@@ -162,7 +166,7 @@ def create_app(*, model_lifespan=nullcontext):
                   lifespan=lifespan)
     app.state.sessions = Sessions()
     app.state.zhihu_oauth = ZhihuOAuthStore()
-    app.state.decoders = asyncio.Semaphore(2)
+    app.state.decoders = asyncio.Semaphore(capacity("POINTATLAS_DECODERS", 3, 4))
     app.state.remote_speech = SpeechSlots(voice_concurrency("POINTATLAS_TTS_CONCURRENCY"))
     app.state.remote_asr = asyncio.Semaphore(voice_concurrency("POINTATLAS_ASR_CONCURRENCY"))
     app.add_middleware(RequestLimits)

@@ -35,6 +35,11 @@ class LauncherTests(unittest.TestCase):
         args = run_explore.parse_args(["--host", "::1", "--port", "8900", "--proxy-headers"])
         self.assertEqual((args.host, args.port, args.proxy_headers), ("::1", 8900, True))
 
+    def test_transport_limit_does_not_add_session_workers(self):
+        for value, expected in (("512", 512), ("63", 1024), ("2049", 1024), ("bad", 1024)):
+            with self.subTest(value=value), patch.dict(os.environ, POINTATLAS_HTTP_CONCURRENCY=value):
+                self.assertEqual(run_explore.http_concurrency(), expected)
+
     def test_invalid_settings_stop_before_launch(self):
         for name, value in (("POINTATLAS_EXPLORE_PORT", "http"), ("POINTATLAS_EXPLORE_PORT", "65536"),
                             ("POINTATLAS_PROXY_HEADERS", "maybe")):
@@ -46,12 +51,12 @@ class LauncherTests(unittest.TestCase):
     def test_dotenv_and_process_environment_reach_uvicorn(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         (root / ".env").write_text("POINTATLAS_EXPLORE_HOST=::1\nPOINTATLAS_EXPLORE_PORT=8181\n"
-                                   "POINTATLAS_PROXY_HEADERS=true\n", encoding="utf-8")
+                                   "POINTATLAS_PROXY_HEADERS=true\nPOINTATLAS_HTTP_CONCURRENCY=768\n", encoding="utf-8")
         os.environ["POINTATLAS_EXPLORE_PORT"] = "8282"
         with patch.object(run_explore, "__file__", str(root / "run_explore.py")), patch("uvicorn.run") as run:
             run_explore.main([])
         self.assertEqual(run.call_args.kwargs, {"host": "::1", "port": 8282, "proxy_headers": True,
-                                                "workers": 1, "limit_concurrency": 384, "access_log": False})
+                                                "workers": 1, "limit_concurrency": 768, "access_log": False})
 
 
 class DeployTests(unittest.TestCase):

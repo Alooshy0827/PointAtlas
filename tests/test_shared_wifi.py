@@ -1,5 +1,6 @@
 """Single-IP venue regressions. Neither search, vision nor voice uses a live provider."""
 import asyncio
+import os
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, patch
@@ -36,7 +37,7 @@ class SharedNetworkLimits(unittest.TestCase):
         self.assertEqual(sessions.entries[first].touched, 100.)
         sessions.release(first)
         # Switching session or endpoint cannot replenish the aggregate window.
-        for _ in range(3):
+        for _ in range(5):
             token = sessions.create()
             for _ in range(60):
                 self.assertEqual(attempt(token), 0)
@@ -50,16 +51,31 @@ class SharedNetworkLimits(unittest.TestCase):
         self.assertEqual(attempt(fresh), 0)
         self.assertNotIn(fresh, repr(budget.windows))
 
+    def test_custom_ip_factor_only_applies_to_authenticated_points(self):
+        sessions = routes.Sessions()
+        self.addCleanup(sessions.close)
+        with patch.dict(os.environ, POINTATLAS_POINT_IP_FACTOR="1"):
+            budget = RequestBudget()
+        request = SimpleNamespace(method="POST", url=SimpleNamespace(path=API + "point"),
+                                  client=SimpleNamespace(host="192.0.2.1"), headers={})
+        for path in ("point", "image"):
+            request.url.path = API + path
+            request.headers = {"authorization": "Bearer " + sessions.create()}
+            for _ in range(60):
+                self.assertEqual(budget.retry_after(request, sessions), 0)
+            request.headers = {"authorization": "Bearer " + sessions.create()}
+            self.assertEqual(budget.retry_after(request, sessions) > 0, path == "point")
+
     def test_invalid_credentials_do_not_create_private_buckets_or_consume_live_quota(self):
         sessions = routes.Sessions()
         self.addCleanup(sessions.close)
         budget = RequestBudget()
         request = SimpleNamespace(method="POST", url=SimpleNamespace(path=API + "image"),
                                   client=SimpleNamespace(host="192.0.2.1"), headers={})
-        for i in range(61):
+        for i in range(240):
             request.headers = {"authorization": f"Bearer expired-{i}"}
-            wait = budget.retry_after(request, sessions)
-        self.assertGreater(wait, 0)
+            self.assertEqual(budget.retry_after(request, sessions), 0)
+        self.assertGreater(budget.retry_after(request, sessions), 0)
         self.assertEqual(len(budget.windows), 1)
         request.headers = {"authorization": "Bearer " + sessions.create()}
         self.assertEqual(budget.retry_after(request, sessions), 0)
@@ -79,6 +95,30 @@ class SharedWifiTests(unittest.IsolatedAsyncioTestCase):
         tokens = [r.json()["token"] for r in responses]
         self.assertEqual(len(set(tokens)), count)
         return [{"Authorization": "Bearer " + token} for token in tokens]
+
+    async def test_expired_bearers_let_shared_browsers_renew_after_restart(self):
+        responses = await asyncio.gather(*(self.client.post(
+            API + "image", headers={"Authorization": f"Bearer expired-{i}"}) for i in range(70)))
+        self.assertEqual([r.status_code for r in responses], [401] * 70)
+        self.assertEqual(len(await self.visitors(70)), 70)
+
+    async def test_fifty_visitors_can_each_complete_five_points_on_one_ip(self):
+        visitors = await self.visitors(50)
+
+        async def answer(session, point, *args):
+            return {"status": "ok", "version": point.version, "selection": point.selection}
+
+        with patch.object(routes, "resolve", side_effect=answer) as upstream:
+            for n in range(1, 6):
+                point = dict(version=n, selection=n, x=.5, y=.5, interaction="direct",
+                             request_id=f"venue-{n}", inspiration=_FALLBACK_INSPIRATIONS[0]["title"])
+                responses = await asyncio.gather(*(self.client.post(
+                    API + "point", json=point, headers=h) for h in visitors))
+                for response in responses:
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.json()["status"], "ok")
+        self.assertEqual(upstream.await_count, 250)
+        self.assertTrue(all(s.active_requests == 0 for s in self.sessions.entries.values()))
 
     async def test_fifty_returning_visitors_and_twenty_simultaneous_explorers(self):
         visitors = await self.visitors(50)
@@ -107,6 +147,32 @@ class SharedWifiTests(unittest.IsolatedAsyncioTestCase):
         for h in visitors:
             self.assertEqual((await self.client.delete(API + "session", headers=h)).status_code, 204)
         self.assertFalse(self.sessions.entries)
+
+    async def test_fifty_simultaneous_points_wait_without_raising_provider_concurrency(self):
+        queue = self.sessions.point_queue = routes.PointQueue()
+        visitors = await self.visitors(50)
+        hold = asyncio.Event()
+
+        async def answer(session, point, previous, prior, run):
+            await hold.wait()
+            return {"status": "ok", "version": point.version, "selection": point.selection}
+
+        point = dict(version=1, selection=1, x=.5, y=.5, interaction="direct",
+                     request_id="card-all", inspiration=_FALLBACK_INSPIRATIONS[0]["title"])
+        with patch.object(routes, "resolve", side_effect=answer) as upstream:
+            tasks = [asyncio.create_task(self.client.post(API + "point/stream", json=point, headers=h))
+                     for h in visitors]
+            try:
+                async with asyncio.timeout(3):
+                    while queue.running + len(queue.waiting) + sum(t.done() for t in tasks) < 50:
+                        await asyncio.sleep(.01)
+                self.assertEqual((queue.running, len(queue.waiting)), (24, 26))
+            finally:
+                hold.set()
+                responses = await asyncio.gather(*tasks)
+            self.assertTrue(all(r.status_code == 200 and "event: result" in r.text for r in responses))
+            self.assertEqual(upstream.await_count, 50)
+            self.assertEqual((queue.running, len(queue.waiting)), (0, 0))
 
     async def test_twenty_visitors_wait_for_voice_slots_without_increasing_provider_concurrency(self):
         visitors = await self.visitors(20)

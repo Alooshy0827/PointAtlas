@@ -94,7 +94,7 @@ py -3.12 -m venv .venv
 - **刷新**不会重新上传上一张照片、重发问题、重播讲解或重复发放印章。重新进入主页时会再做启动检查，儿童每次打开相机前都有安全提醒。
 - **网站更新**时，沿用相同协议、域名、端口和兼容的[存储键](pointatlas-home/src/config.js)，通常可以继续读取本机记录。修改任务 ID 要考虑旧进度的对应关系。换设备、换浏览器或清除站点数据后，登录知乎也无法恢复这些本机记录。重要手记建议先导出。
 - **共用设备**时，家长可在设置里清空本机陪伴记忆、手记和寻宝进度。独立探索页管理的已有图鉴印章仍会保留。
-- **拍摄前**请避开人脸、门牌和证件。服务接受 JPEG、PNG、WebP，单张上限 8 MiB 和 1,600 万像素，处理时去除 EXIF。`local` 指运行服务的机器。使用云端识图、讲解或语音服务时，相应的图片、文本或录音会交给所选服务处理。
+- **拍摄前**请避开人脸、门牌和证件。服务接受 JPEG、PNG、WebP，单张上限 8 MiB 和 1,600 万像素，处理时去除 EXIF。浏览器会为超过 500 KB 的普通照片生成等比例 JPEG 上传副本，目标大小为 500,000 字节以内，预览保留原图。内置屋脊兽示例保持原文件，浏览器不支持压缩或转换失败时沿用原上传流程。`local` 指运行服务的机器。使用云端识图、讲解或语音服务时，相应的图片、文本或录音会交给所选服务处理。
 
 ## 接入真实服务
 
@@ -194,27 +194,48 @@ py -3.12 -m venv .venv
 
 **公开部署只暴露 [`run_explore.py`](run_explore.py) 提供的页面与接口。** 保持页面和 API 同源，使用单个工作进程。会话和限流计数都在进程内。调试接口、`/outputs` 和项目目录都应留在内网。
 
-[共享网络回归](tests/test_shared_wifi.py)模拟同一出口 IP 的 50 个会话，其中 20 个同时点选。测试替代了上游服务，现场速度和可用人数还取决于网络、模型响应与服务商额度。遇到 `429` 时按 `Retry-After` 给出的秒数等待，反复刷新仍会消耗共享额度。
+50 人同时体验时，建议从 [屋脊兽示例](http://127.0.0.1:18765/home/?view=offline) 进入，个人照片分批尝试。示例有本地配套内容。个人照片需要现场识图，单槽每张占用 3 秒时，21 秒内理论上至多处理 7 张，检索和讲解还需要时间。扩大排队名额无法提高模型吞吐。
+
+[共享网络回归](tests/test_shared_wifi.py)覆盖同一出口 IP 下 50 个会话同时点选，使用模拟上游。现场体验还取决于网络、模型响应与服务商额度。遇到 `429` 时按 `Retry-After` 给出的秒数等待，反复刷新仍会消耗共享额度。
 
 <details>
 <summary>查看反向代理、会话回收、请求限额与排队规则</summary>
 
 - 用 `POINTATLAS_EXPLORE_HOST`、`POINTATLAS_EXPLORE_PORT` 设置**监听地址和端口**，命令行参数优先。由可信反向代理终止 HTTPS 时加 `--proxy-headers`，或设 `POINTATLAS_PROXY_HEADERS=true`。用 `FORWARDED_ALLOW_IPS` 指定可信代理地址，避免所有访客都被识别为同一个代理。
 - 主页和内嵌探索页在同一标签页内**按需共用会话**。灵感、星球和藏宝图的公开数据缓存 90 秒，健康检查与登录状态单独读取。离开页面时尝试释放会话，60 秒内重新操作可沿用限流计数。刷新后首次操作走正常建会话流程，无需额外请求恢复接口。
-- 单进程最多保留 **96 个活动会话**。新版页面创建后未进行有效鉴权操作的会话 30 秒过期，已使用的会话闲置 20 分钟过期。新版页面离开时不申请保留对话。为兼容旧版客户端，服务端仍支持显式申请暂存，最长 5 分钟，最多 96 份，图片合计不超过 64 MiB。
+- 单进程默认最多保留 **128 个活动会话**（`POINTATLAS_SESSION_LIMIT`）。未认领的新页面 30 秒过期，已使用的会话闲置 20 分钟过期。满员时优先回收空闲至少 120 秒且没有进行中请求、排队点选或后台任务的最久未用会话。所有人都在使用时，新访客收到 429。被回收的旧凭证会收到 401，页面需重新建会话。
+- 新版页面离开时不申请保留对话。旧客户端可显式申请暂存，最长 5 分钟，份数受会话上限约束，图片合计不超过 64 MiB。
 
 以下额度按滚动 60 秒计算，同一出口 IP 的设备共享最后一列的额度。
 
 | 请求 | 每个有效会话 | 每个出口 IP |
 | --- | ---: | ---: |
-| 创建会话、读取灵感、读取藏宝图 | — | 各 120 次 |
-| 点选与流式点选合计 | 60 次 | 240 次 |
+| 创建会话 | — | 240 次 |
+| 读取灵感、读取藏宝图 | — | 各 120 次 |
+| 点选与流式点选合计 | 60 次 | 360 次 |
 | 上传、语音识别、雷达、问答、视角切换、分类、自定义宝藏、手记延伸阅读 | 各 60 次 | 各 240 次 |
 | 朗读 | 180 次 | 720 次 |
 
-无效凭证按 IP 单独计数。停止任务和释放会话不消耗上表额度。藏宝图普通读取公开，强制刷新需要会话，5 分钟内复用刚生成的结果。
+`POINTATLAS_POINT_IP_FACTOR` 只调整有效点选的共享额度，默认值为 6。过期或无效的 Bearer 凭证按 IP 和接口组单独计数，每分钟最多 240 次，便于服务重启后客户端收到 401 并重建会话。停止任务和释放会话不消耗上表额度。藏宝图普通读取公开，强制刷新需要会话，5 分钟内复用刚生成的结果。
 
-启动脚本的 HTTP 并发上限为 384。单进程同时处理 24 个点选，另有 24 个排队名额，最多等 4 秒。图片和语音共用 24 个上传名额。本机视觉推理一次只处理一个任务。
+- HTTP 并发上限默认 1024（`POINTATLAS_HTTP_CONCURRENCY`），包含浏览器保持的连接。工作进程保持为 1。
+- 点选同时处理 24 个，另有 32 个排队名额，最多等 7 秒。排队时间计入 21 秒总预算。排队超时返回 429，已开始的点选耗尽预算会返回 `unavailable`。评估成功率时应检查流式结果中的 `status`。
+- 本机视觉模型保持单槽。模型忙时，后台整图预分析推迟到首次点选，最多同时准备两张照片的识别任务。不同会话各自保留照片和结果。
+- 图片和语音共用 24 个上传名额，最多等 6 秒，同时解码最多 3 张图。调高上传或解码并发会增加内存占用。
+- 并发参数和取值范围见 [环境配置示例](.env.example)。越界时回退默认值，修改配置后重启生效。
+
+同机 Nginx 直接接收访客请求时，可在现有 HTTPS 站点中配置以下转发，并在应用侧设置 `POINTATLAS_PROXY_HEADERS=true`、`FORWARDED_ALLOW_IPS=127.0.0.1`，只监听回环地址。若前方还有 CDN 或其他代理，先按实际拓扑确定可信来源。
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:18765;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_buffering off;
+    client_max_body_size 9m;
+}
+```
 
 语音合成与识别默认各允许 4 个并发请求，可分别设置 `POINTATLAS_TTS_CONCURRENCY` 和 `POINTATLAS_ASR_CONCURRENCY`，范围 1–16。识别最多等待 12 秒。合成最多排队 64 项、等待 20 秒，优先播放首段，续段等待 5 秒后优先于新请求。改动配置后重启服务。
 
@@ -266,7 +287,7 @@ for module in \
   tests.test_explore_session tests.test_explore_timing tests.test_vision_optimization \
   tests.test_zhihu_oauth tests.test_planets_and_fallback tests.test_fallback_algorithm \
   tests.test_check_deploy tests.test_explore_reliability tests.test_treasure_map \
-  tests.test_shared_wifi tests.test_point_queue tests.test_source_context_mismatch \
+  tests.test_shared_wifi tests.test_point_queue tests.test_explore_capacity tests.test_source_context_mismatch \
   tests.test_topic_explain tests.test_zhihu_cli_auth tests.test_explore_example \
   tests.test_explore_health tests.test_companion_memory_and_asr tests.test_narration_audit \
   tests.test_voice_venue tests.test_companion_context tests.test_photo_followup \
