@@ -97,7 +97,7 @@ class PublicCompression:
     async def __call__(self, scope, receive, send):
         path = scope.get("path", "")
         if (scope["type"] == "http" and scope["method"] == "GET"
-                and (path in ("/", "/home/", "/home/index.html") or
+                and (path in ("/", "/explore-page", "/home/", "/home/index.html") or
                      (path.startswith(("/assets/", "/home/assets/"))
                       and path.endswith((".css", ".js", ".mjs", ".json", ".svg", ".ttf", ".txt"))))
                 and not any(k == b"range" for k, _ in scope["headers"])):

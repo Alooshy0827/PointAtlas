@@ -63,6 +63,7 @@ class PlanetsAndHomeRouteTests(unittest.TestCase):
     def test_home_mount_and_root_both_serve_cleanly(self) -> None:
         root_resp = self.client.get("/")
         self.assertEqual(root_resp.status_code, 200)
+        self.assertEqual(root_resp.url.path, "/home/")
         self.assertIn("指间万象", root_resp.text)
 
         home_resp = self.client.get("/home/")

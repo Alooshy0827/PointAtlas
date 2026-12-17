@@ -22,7 +22,7 @@ function tab(query, type = "navigate") {
 }
 
 // 刷新时只复用地址和历史记录。每次创建独立的组件实例，走真实挂载回调和儿童提醒。
-async function load(window, inspect, checkStartup = async () => "ok", {mode = "child", loadError = false} = {}) {
+async function load(window, inspect, checkStartup = async () => "ok", {mode = "child", loadError = false, fetch} = {}) {
   let mount, unmount;
   const actions = [];
   const document = {
@@ -49,8 +49,8 @@ async function load(window, inspect, checkStartup = async () => "ok", {mode = "c
     onMounted: fn => {mount = fn;}, onBeforeUnmount: fn => {unmount = fn;},
     state: {page: "explore", userMode: mode, moderation: "ready", parentGate: false, parentGateHelp: ""},
     DOMParser: class {parseFromString() {return {getElementById: () => ({})};}},
-    fetch: async () => ({ok: !loadError, text: async () => ""}),
-    EXPLORE_HTML_URL: "/", EXPLORE_ASSET_BASE: "/assets/", scopeCss: noop,
+    fetch: fetch || (async () => ({ok: !loadError, text: async () => ""})),
+    EXPLORE_HTML_URL: "/explore-page", EXPLORE_ASSET_BASE: "/assets/", scopeCss: noop,
     getInspirations: noop, getSession: noop, invalidateSession: noop,
     applyUserMode: noop, applySpeechPref: noop, toast: assert.fail
   });
@@ -62,6 +62,22 @@ async function load(window, inspect, checkStartup = async () => "ok", {mode = "c
   unmount();
   return view;
 }
+
+test("新版首页只在旧服务缺少探索地址时回退一次，并禁止跟随首页跳转", async () => {
+  for (const status of [200, 404, 500]) {
+    const templates = [];
+    await load(tab(""), null, undefined, {
+      loadError: status === 500,
+      fetch: async (url, options) => {
+        if (url === "/" || url === "/explore-page") templates.push(url);
+        if (url === "/") assert.equal(options.redirect, "error");
+        const code = url === "/explore-page" ? status : 200;
+        return {status: code, ok: code === 200, text: async () => ""};
+      }
+    });
+    assert.deepEqual(templates, status === 404 ? ["/explore-page", "/"] : ["/explore-page"]);
+  }
+});
 
 const report = (win, kind) => win.dispatchEvent(new CustomEvent("pointatlas:service-issue", {detail: {kind}}));
 const dismiss = state => {state.parentGate = false; state.parentGateHelp = "";};

@@ -109,10 +109,31 @@ class ExploreWebTests(unittest.IsolatedAsyncioTestCase):
         with patch("pathlib.Path.read_text", side_effect=FileNotFoundError):
             self.assertEqual((await self.client.get("/api/version")).json()["commit"], "unknown")
 
+    async def test_root_redirects_to_home_without_forwarding_oauth_parameters(self):
+        for method in ("GET", "HEAD"):
+            root = await self.client.request(method, "/")
+            self.assertEqual(root.status_code, 302)
+            self.assertEqual(root.headers["location"], "/home/")
+            self.assertEqual(root.headers["cache-control"], "no-store")
+        entry = await self.client.get("/?page=map&tag=a%26b&tag=c&state=secret&code=&authorization_code=")
+        self.assertEqual(entry.headers["location"], "/home/?page=map&tag=a%26b&tag=c")
+        sample = await self.client.get("/?view=offline", follow_redirects=True)
+        self.assertEqual(len(sample.history), 1)
+        self.assertEqual(sample.url.path, "/home/")
+        self.assertEqual(sample.url.params["view"], "offline")
+        self.assertIn('id="app"', sample.text)
+
+    async def test_root_without_home_bundle_still_serves_exploration(self):
+        with patch("pathlib.Path.is_file", return_value=False):
+            response = await self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('id="call"', response.text)
+
     async def test_public_surface(self):
-        page = await self.client.get("/")
+        page = await self.client.get("/explore-page")
         self.assertEqual(page.status_code, 200)
         self.assertIn("指间万象", page.text)
+        self.assertIn('id="call"', page.text)
         for name, content_type in (("explore.css", "text/css"), ("explore.js", "javascript"),
                                    ("sample-cat.png", "image/png"), ("sample-coffee.png", "image/png"),
                                    ("sample-astronaut.png", "image/png"),
@@ -135,7 +156,7 @@ class ExploreWebTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(provider=provider, has_key=bool(key)), patch.dict(
                     os.environ, {"POINTATLAS_VISION_PROVIDER": provider, "POINTATLAS_DEEPSEEK_API_KEY": key,
                                  "DEEPSEEK_API_KEY": ""}):
-                page = await self.client.get("/")
+                page = await self.client.get("/explore-page")
                 self.assertEqual(page.status_code, 200)
                 self.assertEqual("DeepSeek" in page.text, shown)
                 if shown:
@@ -168,7 +189,7 @@ class ExploreWebTests(unittest.IsolatedAsyncioTestCase):
     async def test_custom_voice_uses_only_the_current_sessions_answer(self):
         stamp = {"version": 1, "selection": 1}
         with patch.dict(os.environ, {"POINTATLAS_REMOTE_TTS": "1", "POINTATLAS_TTS_PROVIDER": "loopback"}):
-            self.assertIn('data-remote-tts="true"', (await self.client.get("/")).text)
+            self.assertIn('data-remote-tts="true"', (await self.client.get("/explore-page")).text)
             self.assertEqual((await self.client.post("/api/explore/speech", json=stamp)).status_code, 401)
             self.assertEqual((await self.client.post("/api/explore/speech", headers=self.auth, json=stamp)).status_code, 409)
             self.completed_speech_answer()
@@ -198,7 +219,7 @@ class ExploreWebTests(unittest.IsolatedAsyncioTestCase):
             "backend.explore_speech.httpx.AsyncClient",
             side_effect=lambda **options: AsyncClient(transport=MockTransport(upstream), **options),
         ):
-            page = (await self.client.get("/")).text
+            page = (await self.client.get("/explore-page")).text
             self.assertIn('data-remote-tts="true"', page)
             self.assertIn("讲解文字将发送给阿里云百炼", page)
             self.assertNotIn("test-key", page)

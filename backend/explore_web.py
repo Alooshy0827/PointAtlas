@@ -7,11 +7,12 @@ import time
 from contextlib import asynccontextmanager, nullcontext, suppress
 from io import BytesIO
 from pathlib import Path
+from urllib.parse import urlencode
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
-from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from backend.explore_asr import MAX_ASR_BYTES, remote_asr_enabled
 from backend.explore_health import ModerationHealth, SearchHealth, vision_health
@@ -367,13 +368,8 @@ def create_app(*, model_lifespan=nullcontext):
                            if res.action in ("block", "care", "privacy") else "")
         return data
 
-    @app.head("/")
-    async def head_page():
-        # A probe must never consume an OAuth callback code.
-        return FileResponse(FRONTEND / "explore.html", media_type="text/html")
-
-    @app.get("/")
-    async def explore_page(request: Request):
+    @app.api_route("/", methods=["GET", "HEAD"])
+    async def home_entry(request: Request):
         # 黑客松登记的回调地址为根路径（如 https://60.205.184.168/）：收到 authorization_code / code 时立即完成服务端换票并重定向清理 URL
         oauth_code = (
             request.query_params.get("authorization_code")
@@ -381,9 +377,22 @@ def create_app(*, model_lifespan=nullcontext):
             or ""
         ).strip()
         if oauth_code:
+            if request.method == "HEAD":
+                return Response(status_code=200)  # 探测请求不能消耗一次性授权码
             return await _complete_oauth_callback(
                 request, oauth_code, request.query_params.get("state", "").strip()
             )
+        if not (home_dir / "index.html").is_file():
+            return await explore_page()  # 兼容未附带 Vue 构建产物的离线包
+        query = urlencode([
+            (key, value) for key, value in request.query_params.multi_items()
+            if key not in {"authorization_code", "code", "state"}
+        ])
+        return RedirectResponse("/home/" + ("?" + query if query else ""), status_code=302)
+
+    @app.api_route("/explore-page", methods=["GET", "HEAD"])
+    async def explore_page():
+        # 主页从这个地址加载带运行时配置的探索界面，不能再请求根路径。
         from backend.agents.point_vision import point_name_provider
         from backend.agents.zhida_narrator import qwen_followup_available
         vision_provider = point_name_provider()

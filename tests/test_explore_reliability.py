@@ -76,7 +76,7 @@ class PublicSurface(unittest.IsolatedAsyncioTestCase):
         for name in ("kuai-le.css", "ZCOOLKuaiLe-ui.woff2", "ZCOOLKuaiLe-extra.woff2"):
             self.assertEqual((await self.client.get("/assets/" + name)).status_code, 200)
         with patch.object(explore_web, "marquee_installed", return_value=False):
-            main = await self.client.get("/")
+            main = await self.client.get("/explore-page")
             self.assertIn('data-segmentation="off"', main.text)
         self.assertIn("script-src 'self'", main.headers["content-security-policy"])
         self.assertEqual(main.headers["cache-control"], "no-store")

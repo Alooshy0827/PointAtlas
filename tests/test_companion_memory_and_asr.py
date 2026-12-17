@@ -325,7 +325,7 @@ class QwenAsrAndMemoryWebTests(unittest.IsolatedAsyncioTestCase):
             "backend.explore_asr.httpx.AsyncClient",
             side_effect=lambda **opts: AsyncClient(transport=MockTransport(upstream), **opts),
         ):
-            page = await self.client.get("/")
+            page = await self.client.get("/explore-page")
             self.assertIn('id="mic" data-remote-asr="true"', page.text)
             self.assertIn("录音将发送给阿里云百炼识别", page.text)
 
@@ -612,7 +612,7 @@ class QwenAsrAndMemoryWebTests(unittest.IsolatedAsyncioTestCase):
             side_effect=lambda **opts: AsyncClient(transport=MockTransport(upstream), **opts),
         ):
             self.assertEqual(point_vision.point_name_provider(), "qwen")
-            page = await self.client.get("/")
+            page = await self.client.get("/explore-page")
             self.assertIn("阿里云百炼 Qwen 识图", page.text)
             self.assertNotIn("test-qwen-key", page.text)
 

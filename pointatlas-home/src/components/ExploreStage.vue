@@ -316,7 +316,11 @@ watch(() => state.exampleOnly, chosen => {
 })
 
 async function fetchText(url, { optional = false } = {}) {
-  const response = await fetch(url, { cache: url === EXPLORE_HTML_URL ? 'no-store' : 'default' })
+  let response = await fetch(url, { cache: url === EXPLORE_HTML_URL ? 'no-store' : 'default' })
+  // 静态文件已更新、旧服务还没重启时，旧版只在根路径提供探索界面。
+  if (url === '/explore-page' && response.status === 404) {
+    response = await fetch('/', { cache: 'no-store', redirect: 'error' })
+  }
   if (!response.ok) {
     if (optional) return ''
     throw new Error(`explore asset failed: ${url}`)

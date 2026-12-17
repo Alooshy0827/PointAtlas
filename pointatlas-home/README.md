@@ -34,7 +34,7 @@ npm run build    # 产出 dist/
 
 ### 合并是怎么做的
 
-- **DOM**：从探索页 HTML 取 `#call` 注入（`GET /` 或开发期的 `/explore-page`）。
+- **DOM**：从探索页 HTML 取 `#call` 注入（开发和生产环境均使用 `GET /explore-page`）。
 - **样式**：把 `explore.css` 拉回来后按 `.explore-root` 作用域化（`lib/scopeCss.js`），
   避免两套类名互相污染；主页自己与探索页同名的 8 个类加了 `h-` 前缀。
 - **脚本**：探索页的 `explore.js` 是自启动的 IIFE，DOM 就位后再加载。

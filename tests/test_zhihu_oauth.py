@@ -69,9 +69,15 @@ class TestZhihuOAuth(unittest.TestCase):
                 self.assertIn("Secure", set_cookie)
 
                 # 2. Zhihu redirects back to root `/?authorization_code=...` (without state)
+                probe = client.head("/?authorization_code=auth_code_xyz", follow_redirects=False)
+                self.assertEqual(probe.status_code, 200)
+                ex_mock.assert_not_awaited()
                 r_cb = client.get("/?authorization_code=auth_code_xyz", follow_redirects=False)
                 self.assertEqual(r_cb.status_code, 302)
                 self.assertEqual(r_cb.headers["location"], "/")
+                landing = client.get(r_cb.headers["location"], follow_redirects=True)
+                self.assertEqual(landing.status_code, 200)
+                self.assertEqual(str(landing.url), "https://60.205.184.168/home/")
                 ex_mock.assert_awaited_once()
                 cb_cookie = r_cb.headers.get("set-cookie", "")
                 self.assertIn(zhihu_oauth.SESSION_COOKIE, cb_cookie)
@@ -104,6 +110,9 @@ class TestZhihuOAuth(unittest.TestCase):
                 r = client.get("/?authorization_code=forged_code", follow_redirects=False)
                 self.assertEqual(r.status_code, 302)
                 self.assertEqual(r.headers["location"], "/?oauth_error=invalid_state")
+                landing = client.get(r.headers["location"], follow_redirects=True)
+                self.assertEqual(landing.url.path, "/home/")
+                self.assertEqual(dict(landing.url.params), {"oauth_error": "invalid_state"})
 
     def test_parse_user_profile_accepts_code_20000_and_rejects_404(self):
         ok = zhihu_oauth._parse_user_profile({

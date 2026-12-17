@@ -28,8 +28,8 @@ const proxy = {
   '/home/assets/inspirations/': { target: EXPLORE_TARGET, changeOrigin: true },
   // 探索页的样式、脚本与图片资源
   '/assets': { target: EXPLORE_TARGET, changeOrigin: true },
-  // 探索页 HTML（后端把它挂在 /），主页从这里取 #call
-  '/explore-page': { target: EXPLORE_TARGET, changeOrigin: true, rewrite: () => '/' }
+  // 与生产环境使用同一路径，主页从这里取 #call
+  '/explore-page': { target: EXPLORE_TARGET, changeOrigin: true }
 }
 
 export default defineConfig({

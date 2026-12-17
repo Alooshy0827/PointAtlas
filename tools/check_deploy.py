@@ -199,7 +199,8 @@ async def check_asgi():
     from backend.explore_web import ASSETS, create_app
 
     app = create_app()
-    routes = [("GET", "/", 200), ("GET", "/home/", 200), ("GET", "/api/explore/health", 200)]
+    routes = [("GET", "/", 302), ("GET", "/home/", 200), ("GET", "/explore-page", 200),
+              ("GET", "/api/explore/health", 200)]
     routes.extend(("GET", f"/assets/{name}", 200) for name in sorted(ASSETS))
     routes.extend(("GET", path, 404) for path in DISABLED_ROUTES)
     routes.append(("POST", "/api/explore/session", 200))
@@ -211,6 +212,10 @@ async def check_asgi():
                 response = await client.request(method, path)
                 if response.status_code != expected:
                     problems.append(f"{method} {path} 返回 {response.status_code}，预期 {expected}")
+                elif path == "/" and response.headers.get("location") != "/home/":
+                    problems.append("根路径未跳转到 /home/")
+                elif path == "/explore-page" and 'id="call"' not in response.text:
+                    problems.append("探索页缺少 #call，主页无法加载探索界面")
                 elif path == "/home/":
                     # HTML alone can return 200 after deploying an incomplete Vite bundle.
                     entries = re.findall(r'(?:src|href)="\./assets/([\w.-]+\.(?:js|css))"', response.text)
@@ -222,7 +227,7 @@ async def check_asgi():
                             problems.append(f"主页资源 {name} 缺失或为空，请重新构建主页")
     if problems:
         return "fail", "；".join(problems)
-    return "ok", (f"独立页、主页、健康检查、{len(ASSETS)} 个白名单资源及创建会话均返回 200，"
+    return "ok", (f"根路径跳转到主页，探索页、主页、健康检查、{len(ASSETS)} 个白名单资源及创建会话均返回 200，"
                   f"{len(DISABLED_ROUTES)} 条禁用路径均返回 404")
 
 
