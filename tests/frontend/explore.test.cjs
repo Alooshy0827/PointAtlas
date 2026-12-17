@@ -78,6 +78,8 @@ function element() {
     style: {setProperty() {}}, naturalWidth: 200, naturalHeight: 100,
     dataset: {}, clientWidth: 0, scrollWidth: 0, scrollTo() {},
     append(child) { this.children.push(child); },
+    get lastElementChild() { return this.children.at(-1); },
+    removeChild(child) { this.children.splice(this.children.indexOf(child), 1); },
     querySelector(selector) {
       // 命中就按选择器给；没命中时沿用原先的兜底（懒造一个子节点），免得改动既有用例依赖的行为
       return this.children.find(child => matches(child, selector)) || (this.children[0] ||= element());
@@ -422,7 +424,7 @@ test("看不清时可放大改指、回到整图或在同一处补充名称", as
 async function openHomeChat(globals = {}) {
   const lists = [];
   const demo = await openDemo({globals, homeClient: {
-    controls: {}, getSession: async () => ({token: "private-test-session"}),
+    controls: {}, getSession: async () => ({token: "private-test-session"}), invalidateSession() {},
     getInspirations: async () => ({items: []})
   }, createElement(tag) {
     const node = createElementStub(tag);
@@ -434,7 +436,9 @@ async function openHomeChat(globals = {}) {
     text: li.children.at(-1).children.at(-1).textContent
   }));
   const tap = async () => { demo.clickPoint(80, 40); await flush(); };
-  return {...demo, rows, tap};
+  const speakers = () => lists.find(node => node.id === "chat-list").children
+    .filter(li => li["data-kind"] === "reply").map(li => li.children.at(-1).children[0].textContent);
+  return {...demo, rows, tap, speakers};
 }
 
 test("主页区分检索中断和无匹配，重试后清掉上轮错误，文字输入一直可用", async () => {
@@ -1438,7 +1442,70 @@ test("设置与主内容互斥：看山按打开那一刻的状态分类恢复�
   assert.equal(guide["data-talking"], "true");
 });
 
-test("同细节追问保留此前讲述、问句、回复与署名，限四条，改名、切点及换图清空", async () => {
+test("停止追问后仍是提问模式，旧响应无效，改名仍需主动选择", async () => {
+  const {get, points, tap, stops, rows} = await openHomeChat();
+  await tap();
+  points[0].resolve(finding("杯把手", "杯把手用来拿杯子。"));
+  await flush();
+  get("options").children[0].fire("click");
+  await flush();
+  get("stop").fire("click");
+  await flush();
+  assert.equal(points[1].signal.aborted, true);
+  assert.equal(stops.length, 1);
+  assert.ok(stops[0].selection > points[1].body.selection);
+  assert.equal(get("ask")["aria-label"], "发送问题");
+  assert.match(get("reply").textContent, /继续问/);
+  get("question").value = "那木头做的呢？";
+  get("question-form").fire("submit");
+  await flush();
+  assert.equal(points[2].body.rename, undefined);
+  assert.equal(points[2].body.question, "那木头做的呢？");
+  assert.equal(rows().find(row => row.text.includes("继续问")).kind, "guide");
+  assert.equal(points[2].body.x, points[0].body.x);
+  assert.ok(points[2].body.selection > stops[0].selection);
+  points[2].resolve(finding("杯把手", "木头传热慢。"));
+  points[1].resolve(finding("旧物品", "迟到的讲解。"));
+  await flush();
+  assert.equal(get("reply").textContent, "木头传热慢。");
+  get("name-detail").fire("click");
+  get("question").value = "杯沿";
+  get("question-form").fire("submit");
+  await flush();
+  assert.equal(points[3].body.rename, true);
+  get("stop").fire("click");
+  assert.equal(get("ask")["aria-label"], "按这个名称探索");
+});
+
+test("追问过期只恢复图片和草稿，重发前不显示已发送气泡", async () => {
+  const {get, points, tap, rows, uploads} = await openHomeChat();
+  await tap();
+  points[0].resolve(finding("杯把手", "原来的回答。"));
+  await flush();
+  const draft = "那金属的呢？";
+  get("question").value = draft;
+  get("question-form").fire("submit");
+  await flush();
+  points[1].expire();
+  await flush();
+  assert.deepEqual(uploads, [1, 2]);
+  assert.equal(points[2].body.question, "");
+  points[2].resolve(finding("杯把手", "已恢复的讲解。"));
+  await flush();
+  assert.equal(points.length, 3);
+  assert.equal(get("question").value, draft);
+  assert.match(get("upload-error").textContent, /还没发出/);
+  assert.equal(rows().filter(row => row.text === draft).length, 0);
+  assert.ok(rows().some(row => row.text === "原来的回答。"));
+  get("question-form").fire("submit");
+  await flush();
+  assert.equal(points[3].body.question, draft);
+  assert.equal(points[3].body.rename, undefined);
+  assert.equal(rows().filter(row => row.text === draft).length, 1);
+  assert.equal(get("upload-error").hidden, true);
+});
+
+test("同细节历史只含以前的讲述、问句、回复与署名，最近四条含当前轮，改名、切点及换图清空", async () => {
   const {get, points, clickPoint, choose} = await openDemo();
   const thread = get("qa-thread");
   const ask = async (message, data) => {
@@ -1456,18 +1523,22 @@ test("同细节追问保留此前讲述、问句、回复与署名，限四条�
   await ask("第一问？", finding("猫耳", "第一答", "乙"));
   assert.equal(thread.hidden, false);
   assert.deepEqual(thread.children.map(row => row.children.map(child => child.textContent)), [
-    ["看山 · 最初的讲述", "知乎作者 · 甲"], ["我问 · 第一问？", "看山 · 第一答", "知乎作者 · 乙"]
+    ["看山 · 最初的讲述", "知乎作者 · 甲"]
   ]);
   for (let i = 2; i <= 5; i++) await ask("问题" + i, finding("猫耳", "回答" + i, "丙"));
-  assert.equal(thread.children.length, 4);
+  assert.equal(thread.children.length, 3);
   assert.match(thread.children[0].children[0].textContent, /问题2/);
-  assert.match(thread.children[3].children[1].textContent, /回答5/);
+  assert.match(thread.children[2].children[1].textContent, /回答4/);
+  assert.equal(get("reply").textContent, "回答5");
+  assert.equal(get("history-toggle").textContent, "展开历史 · 前面 3 轮问答");
+  get("history-toggle").fire("click");
+  assert.equal(get("history-toggle")["aria-expanded"], "true");
   get("name-detail").fire("click");
   await ask("胡须", finding("胡须", "改名后的讲述"));
   assert.equal(thread.hidden, true);
   assert.equal(thread.children.length, 0);
   await ask("多长？", finding("胡须", "新答"));
-  assert.equal(thread.children.length, 2);
+  assert.equal(thread.children.length, 1);
   clickPoint(160, 50);
   assert.equal(thread.hidden, true);
   assert.equal(thread.children.length, 0);
@@ -1475,7 +1546,7 @@ test("同细节追问保留此前讲述、问句、回复与署名，限四条�
   points.at(-1).resolve(finding("杯碟"));
   await flush();
   await ask("怎么用？", finding("杯碟"));
-  assert.equal(thread.children.length, 2);
+  assert.equal(thread.children.length, 1);
   choose("next.png");
   assert.equal(thread.hidden, true);
   assert.equal(thread.children.length, 0);
@@ -1886,6 +1957,9 @@ test("全程只用定制 TTS（永不回退浏览器朗读），换点后忽略�
   get("stop").fire("click");
   await flush();
   assert.equal(players[0].playing, false);
+  assert.equal(get("avatar")["data-speaking"], "false");
+  assert.equal(get("reply").textContent, "第三段讲解。");
+  assert.equal(get("ask")["aria-label"], "发送问题");
 });
 
 test("首次点选先激活音频输出，云端返回讲解后自动朗读", async () => {
@@ -2466,6 +2540,80 @@ test("来源卡可收展，切换答主不遗留前一篇的依据", async () =>
   assert.equal(get("source-box").open, false);
 });
 
+test("识图不清或隐私提示保留追问输入，不误报知乎检索失败或引导发问", async () => {
+  const {get, points, tap} = await openHomeChat();
+  await tap();
+  points[0].resolve(finding("猫咪", "小猫有灵敏的鼻子。", "林老师"));
+  await flush();
+  for (const [n, issue, question, heading] of [[1, "unclear", "旁边是什么？", "这次没看清"],
+    [2, "privacy", "图片里的孩子是谁？", "保护隐私"]]) {
+    get("question").value = question;
+    get("question-form").fire("submit");
+    await flush();
+    points[n].resolve({status: "no_match", mode: "observation", narration: "none", detail: "猫咪",
+      visual_issue: issue, sources: [], text: "可以指一件物品。"});
+    await flush();
+    assert.equal(get("reply-heading").textContent, heading);
+    assert.equal(get("reply-label").textContent, "看图观察");
+    assert.equal(get("ask-zhihu-trigger").hidden, true);
+    assert.equal(get("sources").children.length, 0);
+    assert.equal(get("question").disabled, false);
+  }
+});
+
+test("纯看图回答与历史保留 AI 看图标识，不把原来的知乎文章当作图片依据", async () => {
+  const time = fakeClock();
+  const {get, points, tap, speakers} = await openHomeChat(time.globals);
+  await tap();
+  points[0].resolve(finding("鼻尖", "猫鼻尖和嗅觉有关。", "许老师"));
+  await flush();
+  get("question").value = "照片里它是什么颜色？";
+  get("question-form").fire("submit");
+  await flush();
+  points[1].resolve({status: "ok", mode: "observation", narration: "visual_observation",
+    detail: "鼻尖", text: "从画面看，鼻尖是粉红色的。", sources: []});
+  await flush();
+  time.advance(10000);
+  await flush();
+  assert.match(get("reply-label").textContent, /AI 看图观察/);
+  assert.equal(get("source-credit").textContent, "");
+  assert.equal(get("sources").children.length, 0);
+  assert.ok(get("reply").children.every(span => !span.children.some(child => child.className === "cite")));
+  assert.equal(get("quiz-trigger").hidden, true);
+  get("question").value = "它有什么用？";
+  get("question-form").fire("submit");
+  await flush();
+  assert.match(speakers().at(-1), /AI 看图观察/);
+  points[2].resolve(finding("鼻尖", "猫会用鼻子闻气味。", "吴老师"));
+  await flush();
+  const observation = get("qa-thread").children.at(-1);
+  assert.match(observation.children.at(-1).textContent, /AI 看图观察.*粉红色/);
+  assert.equal(observation.children.some(n => n.tagName === "SMALL"), false);
+});
+
+test("看图加原文讲解在重新渲染逐句朗读时只给讲解加角标，换轮后正常引用", async () => {
+  const {get, points, tap, speakers} = await openHomeChat();
+  await tap();
+  const visual = "从画面看，鼻尖是粉红色的。";
+  const explanation = "说到原因，颜色和色素有关。";
+  points[0].resolve({...finding("鼻尖", visual + explanation, "林老师"), mode: "science",
+    narration: "qwen", visual_note: visual});
+  await flush();
+  const marks = () => get("reply").children.map(span => span.children.filter(c => c.className === "cite").length);
+  assert.deepEqual(marks(), [0, 1]);
+  assert.equal(get("source-credit").textContent, "知乎原文 · 林老师");
+  get("reply").children[1].children[0].fire("click");
+  assert.equal(get("source-box").open, true);
+  get("question").value = "作者怎么说？";
+  get("question-form").fire("submit");
+  await flush();
+  points[1].resolve({...finding("鼻尖", visual + explanation, "吴老师"), mode: "science", narration: "qwen"});
+  await flush();
+  assert.deepEqual(marks(), [1, 1]);
+  assert.match(speakers().at(-1), /AI 看图.*讲解参考.*林老师/);
+  assert.match(get("qa-thread").children[0].children.at(-1).textContent, /讲解参考.*林老师/);
+});
+
 test("候选原文未采用时标出第三方 AI，收起后的来源也不引用候选答主", async () => {
   const time = fakeClock();
   const {stream, calls} = controlledStreams();
@@ -2635,7 +2783,7 @@ test("切换后再追问，历史记录里只保留刚才听到的答主和讲�
   points.at(-1).resolve(finding("屋脊兽", "下一问的讲述", "小林"));
   await flush();
   const thread = get("qa-thread");
-  assert.equal(thread.children.length, 2);
+  assert.equal(thread.children.length, 1);
   assert.deepEqual(thread.children[0].children.map(node => node.textContent),
     ["看山 · 我见过屋顶的小兽。", "知乎作者 · 小林"]);
 });

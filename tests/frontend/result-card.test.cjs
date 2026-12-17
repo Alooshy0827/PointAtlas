@@ -84,18 +84,44 @@ test("打开对话清除未读提示，新回复与追问均从正文起始位�
   assert.equal(nodes.reply.textContent, "这是追问的第一句。");
 });
 
-for (const [id, name] of [["receipt-toggle", "依据"], ["quiz-card", "测验"], ["zhihu-ask-card", "知乎提问"]]) {
+test("小屏全屏对话长回答从吸顶栏下方开始，短答和上翻阅读不受干扰", () => {
+  const inner = {scrollTop: 1300, scrollHeight: 1800, clientHeight: 500, getBoundingClientRect: () => ({top: 64})};
+  const rect = y => ({top: 64 + y - inner.scrollTop});
+  let start = 1220;
+  const nodes = {
+    sheet: {parentElement: {getClientRects: () => [rect(start)], getBoundingClientRect: () => rect(start)}},
+    "history-toggle": {getAttribute: () => "false"}
+  };
+  const ctx = {
+    homeClient: {}, twoColumns: {matches: false}, inspiration: "", island: {getAttribute: () => "sheet"},
+    call: {getAttribute: () => "true"}, chatHead: {offsetHeight: 62}, el: id => nodes[id],
+    chatIslandInner: inner, chatStickBottom: true
+  };
+  const {chatScrollBottom} = handlers(["followCurrentTurn", "chatScrollBottom"], ctx);
+  chatScrollBottom(false);
+  assert.equal(rect(start).top, 64 + 62 + 4);
+  start = 1480;
+  chatScrollBottom(false);
+  assert.equal(inner.scrollTop, 1300);
+  ctx.chatStickBottom = false;
+  inner.scrollTop = 288;
+  chatScrollBottom(false);
+  assert.equal(inner.scrollTop, 288);
+});
+
+for (const [id, name] of [["receipt-toggle", "依据"], ["history-toggle", "历史"], ["quiz-card", "测验"], ["zhihu-ask-card", "知乎提问"]]) {
   test(`展开${name}时保持阅读位置，新一轮和收起后仍能定位到本轮问题`, () => {
     const inner = {scrollTop: 580, scrollHeight: 1500, getBoundingClientRect: () => ({top: 100})};
     const rect = y => ({top: 100 + y - inner.scrollTop});
     const nodes = {
       "receipt-toggle": {expanded: false, getAttribute(key) { return key === "aria-expanded" ? String(this.expanded) : null; }},
+      "history-toggle": {expanded: false, getAttribute(key) { return key === "aria-expanded" ? String(this.expanded) : null; }},
       "quiz-card": {hidden: true},
       "zhihu-ask-card": {hidden: true},
       "guide-nudge-card": {getClientRects: () => [rect(380)], getBoundingClientRect: () => rect(380)}
     };
     const setOpen = open => {
-      if (id === "receipt-toggle") nodes[id].expanded = open;
+      if (id.endsWith("-toggle")) nodes[id].expanded = open;
       else nodes[id].hidden = !open;
     };
     let nextFrame;

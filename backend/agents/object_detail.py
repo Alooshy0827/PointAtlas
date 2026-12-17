@@ -826,6 +826,15 @@ def question_search_terms(question: str, exclude=(), limit: int = 2) -> list[str
         if term not in found:
             found.append(term)
 
+    # These common child descriptions are missed by noun segmentation.
+    # Normalize to public property names, never to unverified causes.
+    for variant, term in (("湿湿", "湿润"), ("干干", "干燥"), ("凉凉", "冰凉"),
+                          ("黏黏", "黏性"), ("粘粘", "黏性"), ("滑滑", "光滑")):
+        if variant in raw:
+            _add(term)
+    for color in re.findall(r"[红橙黄绿青蓝紫黑白灰褐棕粉金银]色", raw):
+        _add(color)
+
     # 1. Public dictionary longest-match over Chinese clauses (2–4 chars, excluding proper tags).
     tags = _visual_tags()
     nouns = _common_nouns()

@@ -538,6 +538,36 @@ def _match_anchors(anchors):
     return anchors
 
 
+# A passage about the object alone cannot answer a sensory-property question.
+# Check after enrichment: the next sentence often supplies the mechanism.
+_PROPERTY_SIGNALS = {
+    "湿润": re.compile("湿|潮|露水|凝结|水分|水汽|液体|汗腺|分泌|黏液|粘液|舔|水珠|水滴"),
+    "干燥": re.compile("干|湿度|缺水|失水|水分|蒸发|干涸|脱水"),
+    "冰凉": re.compile("凉|冷|温度|散热|降温|热量|吸热|导热|蒸发"),
+    "黏性": re.compile("黏|粘|胶|附着|吸附|分泌"),
+    "光滑": re.compile("光滑|滑溜|摩擦|润滑|粗糙|蜡|平滑|凹凸"),
+}
+
+
+_MOISTURE_ORIGIN = re.compile(
+    "分泌|液体|水分来自|来自|导致|引起|造成|形成|凝结|凝聚|凝露|凝成|冷凝|液化|遇冷|水汽|水蒸气|"
+    "出汗|汗腺|泪腺|腺体|黏液|粘液|鼻涕|舔|沾上|下雨|淋雨|溅|渗|浸|蒸发|吸水|吸湿|返潮|湿度|"
+    "因为|由于|原因|缘故|为了|使得|保持湿润|变得湿|变湿")
+
+
+def property_supported(evidence, question_terms, focus):
+    signals = [_PROPERTY_SIGNALS[t] for t in question_terms if t in _PROPERTY_SIGNALS]
+    if not signals:
+        return True
+    if not any(pattern.search(evidence) for pattern in signals):
+        return False
+    # A sentence about the benefit of an already wet surface need not explain
+    # how it became wet. Apply this to reused evidence as well as search hits.
+    if "湿润" in question_terms and focus and focus[0] == "原理":
+        return bool(_MOISTURE_ORIGIN.search(evidence))
+    return True
+
+
 def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
                  refused=None, different_post=False, use_scene_context=True, preferred_kind="",
                  question_terms=()):
@@ -770,6 +800,8 @@ def match_source(items, detail, anchors, focus=None, previous_evidence="", *,
                         break
                     evidence = enriched
                     cur_end = nxt
+            if not property_supported(evidence, question_terms, focus):
+                continue
             if (evidence == previous_evidence or not _safe(evidence)
                     or rejected and evidence != sentence and _repeats_passage(evidence, rejected)):
                 continue

@@ -44,6 +44,9 @@
 - **知乎 CLI → 开放平台 HTTP API 双通道高可用**：优先使用 `zhihu-cli`，当 CLI 不可用或凭证失效时自动熔断并无缝切换知乎开放平台 HTTP API，支持多 Access Secret 优先级轮换与自动静默修复 CLI 凭证。
 
 ### 4. 定制语音、语音追问与本地手记
+- **同图追问**支持询问颜色、形状、数量和附近物品。只有识别为画面问题时才再次向当前视觉服务发送缩小的整图、点选局部和本轮问题。云端请求失败时可尝试已就绪的本机视觉服务。人物身份和门牌等隐私请求会在本地拦截。纯看图回答单独标明「AI 看图观察」，保留图鉴中已有的原文记录。混合回答仅为有依据的讲解部分标注出处。
+- **上下文**保留同一张照片最近 16 轮，从当前物品中选取最近 8 轮及至多 2 条较早的相关记录，提示上下文最多 1200 字。点击停止后仍可追问，过期恢复时未发送的问题回到输入框，等用户确认后发送。
+- 同一进程内同时出现的相同公开检索词共用一次上游请求。追问优先复用能回答问题的已有证据。配置的讲解服务超时后可转用知乎直答，原文直接回答问题且审核通过时可展示带出处的摘录。猜猜看在生成服务缺失或连接失败时可从合适的原文句子出填空题。
 - **分段并行定制语音 + 语音追问**：支持阿里云百炼复刻刘看山音色（`qwen-audio-3.1-tts-flash`），长讲稿按句分段并行合成并预取下一段，首声延迟降低约 43%、句间保持约 300ms 自然停顿；内置 16kHz 单声道 WAV 录音与百炼 `qwen3-asr-flash` 语音转写，支持语音说「再试一次」自动重跑。
 - **跨图养成记忆 & 本地 PNG 发现手记**：在浏览器本地记录科普/故事偏好与跨图探索记忆（可一键清空），支持本地 Canvas 导出带编号图钉、讲述摘要与知乎署名的 PNG 手记。
 
@@ -113,6 +116,8 @@ test -e .env || cp .env.example .env
 | `POINTATLAS_REMOTE_TTS` | 设为 `1` 开启定制语音朗读 | `0` |
 | `POINTATLAS_TTS_PROVIDER` | `bailian`（百炼复刻音色）或 `loopback` | `loopback` |
 | `POINTATLAS_BAILIAN_TTS_API_KEY` / `VOICE` / `WORKSPACE` | 阿里云百炼 API Key、绑定 `qwen-audio-3.1-tts-flash` 的音色 ID 与可选工作区 | 空 |
+| `POINTATLAS_TTS_CONCURRENCY` | 每进程语音合成并发数，1 至 16 | `4` |
+| `POINTATLAS_ASR_CONCURRENCY` | 每进程语音识别并发数，1 至 16 | `4` |
 | `POINTATLAS_BAILIAN_ASR_MODEL` | 语音追问转写模型 | `qwen3-asr-flash` |
 | `POINTATLAS_ZHIHU_CLI` / `TIMEOUT` | 知乎 CLI 绝对路径与搜索超时秒数 | 自动查找 / `10` |
 | `POINTATLAS_ZHIHU_ACCESS_SECRET` / `SECRETS` | 可选：知乎开放平台 HTTP API 降级与多凭证轮换（逗号或空白分隔） | 空 |
@@ -165,7 +170,7 @@ POINTATLAS_VISION_PROVIDER=local .venv/bin/python tools/check_deploy.py --deep -
 
 受保护的接口仍需会话，无效凭证单独按 IP 计数。藏宝图普通读取公开，强制刷新需要当前会话，5 分钟内复用刚生成的结果。超额返回 `429` 与 `Retry-After`（秒）。停止任务、释放会话不消耗这些额度。
 
-`run_explore.py` 允许 384 个并发连接或请求任务，为集中入场时的静态资源留出空间。每个进程同时处理最多 24 个点选，另有 24 个排队名额，最多等待 4 秒。照片和语音上传合计最多同时处理 24 个，语音识别和合成各保留 4 个上游并发名额。现场的真实响应时间还取决于模型速度、服务商额度和网络状况。
+`run_explore.py` 允许 384 个并发连接或请求任务，为集中入场时的静态资源留出空间。每个进程同时处理最多 24 个点选，另有 24 个排队名额，最多等待 4 秒。照片和语音上传合计最多同时处理 24 个，语音识别和合成默认各保留 4 个上游并发名额。并发设置无效时回到默认值，修改配置后重启服务生效。识别最多等待 12 秒，合成最多排队 64 项、等待 20 秒。每人首段语音优先，续段等待 5 秒后按到达顺序优先于新请求。现场的真实响应时间还取决于模型速度、服务商额度和网络状况。
 
 页面与 API 不存入浏览器缓存。带构建哈希的主页资源可长期缓存，其余静态资源通过 ETag 复核。两个页面共用按字符拆分的 WOFF2 字体，保留原 TTF 与授权文件。如需更新常用字集，在安装了 `fonttools[woff]` 的开发环境运行 `python tools/build_web_fonts.py` 即可。
 
@@ -188,7 +193,8 @@ PYTHONPATH=.:tests .venv/bin/python -m unittest \
   tests.test_explore_session tests.test_explore_timing tests.test_vision_optimization \
   tests.test_zhihu_oauth tests.test_planets_and_fallback tests.test_fallback_algorithm \
   tests.test_check_deploy tests.test_explore_reliability tests.test_treasure_map \
-  tests.test_shared_wifi tests.test_point_queue tests.test_source_context_mismatch tests.test_topic_explain tests.test_zhihu_cli_auth tests.test_explore_example tests.test_explore_health
+  tests.test_shared_wifi tests.test_point_queue tests.test_source_context_mismatch tests.test_topic_explain tests.test_zhihu_cli_auth tests.test_explore_example tests.test_explore_health \
+  tests.test_photo_followup tests.test_companion_context tests.test_dialogue_resilience tests.test_voice_venue
 
 # 运行前端交互单测
 node --test tests/frontend/*.test.cjs

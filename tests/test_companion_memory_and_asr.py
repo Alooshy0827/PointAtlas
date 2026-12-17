@@ -172,7 +172,7 @@ class CompanionMemoryTests(unittest.TestCase):
         self.assertIn("最新回答5", context[:240])
         self.assertIn("最新反问5", context[:240])
         self.assertIn("寻宝时找到过", context)
-        self.assertEqual(context.count("往日联想"), 1)
+        self.assertEqual(context.count("往日回忆"), 1)
 
     def test_same_pronoun_on_two_objects_produces_distinct_quests(self):
         mem = CompanionMemory()
@@ -453,7 +453,7 @@ class QwenAsrAndMemoryWebTests(unittest.IsolatedAsyncioTestCase):
                 })
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(bool(response.json().get("quest_matched")), n == 2)
-            self.assertIn("往日联想", explain.await_args.args[0]["photo_context"])
+            self.assertIn("往日回忆", explain.await_args.args[0]["photo_context"])
             self.assertEqual(explain.await_count, 2)
         after = (await self.client.get(path, headers=self.auth)).json()["memory"]
         self.assertEqual(after["treasure_history"], [])
@@ -485,7 +485,7 @@ class QwenAsrAndMemoryWebTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(answer["sources"], [])
                 self.assertEqual("寻宝时找到过" in answer["guide"], n == 1)
                 self.assertNotIn("quest_matched", answer)
-                self.assertIn("往日联想", explain.await_args.args[0]["photo_context"])
+                self.assertIn("往日回忆", explain.await_args.args[0]["photo_context"])
             self.assertEqual(explain.await_count, 2)
 
     async def test_quest_history_restore_clear_reset_and_session_isolation(self):

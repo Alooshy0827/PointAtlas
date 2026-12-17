@@ -245,7 +245,7 @@ def _image_part(image):
 
 
 def _views(path, x, y, *, zoomed=False):
-    with Image.open(path) as source:
+    with Image.open(BytesIO(path) if isinstance(path, bytes) else path) as source:
         scene = source.convert('RGB')
     w, h = scene.size
     px, py = round(x * (w - 1)), round(y * (h - 1))

@@ -8,11 +8,12 @@ import re
 from ..explore_timing import timed
 from ..provenance import attach_source_md5
 from .content_safety import is_explore_safe
+from .companion_memory import MAX_PHOTO_CONTEXT
 from .narration_audit import NarrationRejected, answers_followup, audit_narration_llm, specific_followup
 from .object_detail import question_search_terms, safe_instrument_pair, unsafe_lookup_text
 from .source_match import (
     _context_terms, _detail_terms, _domain, _match_anchors, _post_id, extract_zhihu_question_link, match_perspectives,
-    match_source, plan_search, search_steps,
+    match_source, plan_search, property_supported, search_steps,
 )
 from .zhida_narrator import (
     ZhidaInsufficient,
@@ -34,9 +35,20 @@ def _observation(status, text, query=""):
     return {"status": status, "kind": "observation", "text": text, "query": query, "source": None, "narration": "none"}
 
 
-_ASK_SOURCE = re.compile(r"出处|谁写的|谁说的|哪个帖|哪位答主|谁是作者|来源是|出自哪|原文|哪篇|谁的回答|哪位作者|(?:刚才那段|这段|这句话|这个说法|这个故事|这些知识|你说的)(?:话|故事|知识)?(?:是)?从哪(?:儿|里)?来|^(?:来源|从哪(?:儿|里)?来)[啊呢呀吗？?。 ]*$")
+_ASK_SOURCE = re.compile(
+    r"出处|谁写的|谁说的|哪个帖|哪位答主|谁是作者|作者是(?:哪位|谁)|谁是答主|答主是谁|"
+    r"出自哪|原文|哪篇|谁的回答|哪位作者|(?:你|你是)从哪[儿里]?(?:知道|看到|找到|查到)的?|"
+    r"(?:刚才那段|这段|这句话|这个说法|这个故事|这些知识|你说的)(?:话|故事|知识)?(?:是)?从哪(?:儿|里)?来|"
+    r"^(?:请问|请告诉我)?(?:来源|从哪(?:儿|里)?来|(?:这段话|这条知识|这些资料|你说的|这个回答|这个故事|这句话)?"
+    r"的?(?:资料|信息)?来源(?:是|在|来自)?(?:哪里|哪儿|什么|哪)?)[啊呢呀吗？?。 ]*$"
+)
 _SOURCE_BUDGET = 12.0
 _MAX_SOURCES = 3
+# A slow provider must leave time for the next eligible source, verification,
+# and a correctly labelled response before the outer point timeout.
+_QWEN_ATTEMPT = 5.5
+_ZHIDA_ATTEMPT = 5.0
+_SUPPLEMENT_RESERVE = 10.0
 
 
 async def _progress(callback, event, data):
@@ -47,7 +59,7 @@ async def _progress(callback, event, data):
 
 
 async def _narrate_source(kind, source, label, query, question, previous_text, on_progress=None, *,
-                          persona_style="balanced", emotion="", live_capture=False):
+                          persona_style="balanced", emotion="", live_capture=False, object_name=""):
     # The model can supply only the spoken script. Citations always come from
     # the matched search hit, including when narration degrades to an excerpt.
     source = attach_source_md5(source)
@@ -57,33 +69,36 @@ async def _narrate_source(kind, source, label, query, question, previous_text, o
     await _progress(on_progress, "matched", matched)
     if question and qwen_followup_available():
         try:
-            with timed("narration"):
-                text, dynamic_guide = await narrate_followup_qwen(
-                    kind=kind, source=source, label=label, question=question,
-                    previous_text=previous_text, persona_style=persona_style, emotion=emotion,
-                    live_capture=live_capture, return_guide=True,
-                )
+            async with asyncio.timeout(_QWEN_ATTEMPT):
+                with timed("narration"):
+                    text, dynamic_guide = await narrate_followup_qwen(
+                        kind=kind, source=source, label=label, question=question,
+                        previous_text=previous_text, persona_style=persona_style, emotion=emotion,
+                        live_capture=live_capture, return_guide=True, object_name=object_name,
+                    )
             if text and is_explore_safe(text, age=7):
                 out = {"status": "matched", "kind": kind, "text": text, "source": source,
                        "query": query, "narration": "qwen"}
                 if dynamic_guide:
                     out["guide"] = dynamic_guide
                 return out
-        except ZhidaUnavailable:
+        except (ZhidaUnavailable, TimeoutError):
             # Seamless fallback to Zhida official narrator if Qwen text is unavailable.
             pass
     try:
-        with timed("narration"):
-            text = await narrate(kind=kind, source=source, label=label, question=question,
-                                 previous_text=previous_text)
+        async with asyncio.timeout(_ZHIDA_ATTEMPT):
+            with timed("narration"):
+                text = await narrate(kind=kind, source=source, label=label, question=question,
+                                     previous_text=previous_text)
         if not text or not is_explore_safe(text, age=7):
             raise ZhidaUnavailable("unsuitable_output")
         narration = "zhida"
-    except ZhidaUnavailable as exc:
+    except (ZhidaUnavailable, TimeoutError) as exc:
         # A provider outage can leave a directly answering literal quote usable.
         # A rejected rewrite, or a merely related passage, cannot answer a follow-up.
         if specific_followup(question) and (
-            exc.args not in {("provider_unavailable",), ("cli_unavailable",)}
+            (not isinstance(exc, TimeoutError) and
+             exc.args not in {("provider_unavailable",), ("cli_unavailable",), ("timeout",)})
             or not answers_followup(source["evidence"], question, label, require_signal=True)
         ):
             raise ZhidaInsufficient("evidence_insufficient") from exc
@@ -97,13 +112,14 @@ async def _narrate_source(kind, source, label, query, question, previous_text, o
 
 
 async def _audited_source(kind, source, label, query, question, previous_text, on_progress=None, *,
-                          prior_question="", persona_style="balanced", emotion="", live_capture=False):
+                          prior_question="", persona_style="balanced", emotion="", live_capture=False, object_name=""):
     out = await _narrate_source(kind, source, label, query, question, previous_text, on_progress,
-                                persona_style=persona_style, emotion=emotion, live_capture=live_capture)
+                                persona_style=persona_style, emotion=emotion, live_capture=live_capture,
+                                object_name=object_name)
     decision = await audit_narration_llm(
         text=out["text"], guide=out.get("guide", ""), label=label, question=question,
         prior_question=prior_question, mode=kind, narration=out["narration"],
-        live_capture=live_capture, source=source,
+        live_capture=live_capture, source=source, object_name=object_name,
     )
     if not decision.passed:
         raise ZhidaInsufficient("audit_rejected")
@@ -161,6 +177,9 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
     previous = detail.get("previous_explanation") or {}
     previous_source = previous.get("source") or {}
     if question and _ASK_SOURCE.search(question):
+        if previous.get("narration") == "visual_observation":
+            return {"status": "observed", "kind": "observation", "narration": "visual_observation",
+                    "source": None, "source_inquiry": True, "text": "刚才是我根据这张照片做的观察，没有引用知乎文章。"}
         if previous.get("narration") == "third_party_ai" and not previous_source:
             return {"status": "fallback", "kind": "companion", "source": None,
                     "query": previous.get("query", ""), "narration": "third_party_ai",
@@ -176,24 +195,28 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
                     "text": f"这一段来自知乎作者{author}。你可以打开下方的原文，找到这句话的出处。"}
         return _observation("no_match", "刚才还没有找到能解释这里的帖子。")
 
-    first = plan_search(detail, question)
+    prior_question = detail.get("prior_question", "") if question else ""
+    if not safe_followup_context(prior_question):
+        prior_question = ""
+    # "Go on" refers to the last substantive question, even if a source
+    # inquiry intervened. Only public lookup terms are extracted from it.
+    continuation = (question and not specific_followup(question)
+                    and prior_question and "故事" not in question and "别的" not in question)
+    topic = prior_question if continuation else question
+    first = plan_search(detail, topic)
     query, _, focus = first
-    steps = search_steps(detail, question, first)
+    steps = search_steps(detail, topic, first)
     if not steps:
         return _observation("no_match", "只凭这个细节，我还找不到合适的帖子。你可以指指旁边。")
 
     previous_text = previous.get("text", "")
-    if question and photo_context:
-        if previous_text and photo_context not in previous_text:
-            previous_text = f"{photo_context}\n上轮完整答复：{previous_text[:220]}"
-        elif not previous_text:
-            previous_text = photo_context[:520]
+    if question and photo_context and _safe_input(photo_context):
+        # The memory already summarizes the last turn. Do not repeat the answer
+        # at the expense of older relevant turns, or treat it as new evidence.
+        previous_text = photo_context[:MAX_PHOTO_CONTEXT]
     previous_kind = previous.get("kind")
     specific = specific_followup(question)
-    q_terms = question_search_terms(question, exclude=[label], limit=3) if specific else []
-    prior_question = detail.get("prior_question", "") if question else ""
-    if not safe_followup_context(prior_question):
-        prior_question = ""
+    q_terms = question_search_terms(topic, exclude=[label], limit=3) if specific or continuation else []
     persona_style = detail.get("persona_style", preferred_kind or "balanced")
     emotion = detail.get("emotion", "")
     live_capture = bool(detail.get("live_capture", False))
@@ -203,10 +226,21 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
     tried_urls = set()
     tried_passages = set()
     loop = asyncio.get_running_loop()
-    deadline = loop.time() + _SOURCE_BUDGET
+    started = loop.time()
+    deadline = started + _SOURCE_BUDGET
+    point_deadline = detail.get("deadline")
+    supplement = third_party_fallback_available()
+    if point_deadline is not None:
+        # Never allow a slow image or a queue wait to eat the entire reply
+        # budget. Still try the public source first, even on a short budget.
+        remaining = max(0., point_deadline - started - .4)
+        reserve = min(_SUPPLEMENT_RESERVE, remaining * (.50 if question else .40)) if supplement else 0
+        deadline = min(deadline, started + remaining - reserve)
 
     def exhausted():
-        return len(tried_passages) >= _MAX_SOURCES or loop.time() >= deadline
+        # Do not start a further rewrite with too little time for its audit.
+        margin = 3.5 if tried_passages and point_deadline is not None else 0
+        return len(tried_passages) >= _MAX_SOURCES or loop.time() + margin >= deadline
 
     async def attempt(kind, source, subject, search_query):
         # Count reused evidence and both narrators as one post. The deadline also
@@ -217,7 +251,7 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
             return await _audited_source(
                 kind, source, subject, search_query, question, previous_text, on_progress,
                 prior_question=prior_question, persona_style=persona_style, emotion=emotion,
-                live_capture=live_capture,
+                live_capture=live_capture, object_name=detail.get("object", ""),
             )
 
     def reject(source, reason):
@@ -230,8 +264,9 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
     def insufficient():
         return _observation("no_match", "这段原文还不足以回答这个问题。你可以换个问法，或指另一处。", query)
 
-    prev_covers_q = not q_terms or any(t.casefold() in old_passage.casefold() for t in q_terms)
-    if (previous_source and specific and prev_covers_q
+    prev_covers_q = (not q_terms or any(t.casefold() in old_passage.casefold() for t in q_terms)
+                     or answers_followup(old_passage, question, label, require_signal=True))
+    if (previous_source and specific and prev_covers_q and property_supported(old_passage, q_terms, focus)
             and (not focus or previous_kind == "story" or focus[0] != "经历")):
         try:
             out = await attempt(previous_kind, previous_source, label, previous.get("query", query))
@@ -246,12 +281,16 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
         except TimeoutError:
             reject(previous_source, ("evidence_insufficient",))
 
+    searched = set()
     for step in steps:
         if exhausted():
             break
         query = step.query
         if refused and not question and not step.parent and query.endswith(" 科普 特点"):
             query = query.removesuffix(" 科普 特点") + " 原理 科普"
+        if query in searched:
+            continue
+        searched.add(query)
         await _progress(on_progress, "searching", {"query": query})
         try:
             with timed("search"):
@@ -312,19 +351,21 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
     # Never pass a Zhihu telling or photo memory to the third-party provider.
     context = previous.get("text", "") if question and previous.get("narration") == "third_party_ai" else ""
     allow_fallback = (not previous_source and not refused) or specific or audit_rejected
-    if (allow_fallback and _fallback_safe(detail, question, context, photo_context)
-            and third_party_fallback_available()):
+    if (allow_fallback and supplement and _fallback_safe(detail, question, context, photo_context)):
         await _progress(on_progress, "fallback", {"detail": label})
         hint = ""
         for attempt_index in range(2):
+            if attempt_index and point_deadline and point_deadline - loop.time() < 2:
+                break
             try:
-                with timed("narration"):
-                    fb = await narrate_third_party_fallback(
-                        label=label, object_name=detail.get("object") or "", domain=_domain(detail),
-                        scene_context=detail.get("scene_context") or "", sub_detail=detail.get("sub_detail") or "",
-                        question=question, previous_text=context, prior_question=prior_question, audit_hint=hint,
-                        persona_style=persona_style, emotion=emotion, live_capture=live_capture,
-                    )
+                async with asyncio.timeout_at(point_deadline - .3 if point_deadline else None):
+                    with timed("narration"):
+                        fb = await narrate_third_party_fallback(
+                            label=label, object_name=detail.get("object") or "", domain=_domain(detail),
+                            scene_context=detail.get("scene_context") or "", sub_detail=detail.get("sub_detail") or "",
+                            question=question, previous_text=context, prior_question=prior_question, audit_hint=hint,
+                            persona_style=persona_style, emotion=emotion, live_capture=live_capture,
+                        )
                 return {"status": "fallback", "kind": "companion", "text": fb["text"],
                         "guide": fb.get("guide", ""), "followups": fb.get("followups", []),
                         "query": query, "source": None, "narration": "third_party_ai"}
@@ -332,6 +373,12 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
                 hint = refusal.decision.hint
                 if attempt_index or not hint or not safe_followup_context(hint):
                     break
+            except TimeoutError:
+                # Distinguish the outer request deadline from an ordinary
+                # unavailable optional gateway after a completed search.
+                if point_deadline and loop.time() >= point_deadline - .3:
+                    return _observation("unavailable", "这次讲解等得有点久，可以点重试接着问。", query)
+                break
             except Exception:
                 # Provider failures and unsafe input are terminal. Cancellation propagates.
                 break

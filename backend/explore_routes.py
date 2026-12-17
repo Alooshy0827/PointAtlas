@@ -31,6 +31,7 @@ from backend.agents.planets import classify_labels, public_planets
 from backend.agents import journal_related, treasure_map
 from backend.explore_asr import MAX_ASR_BYTES, AsrUnavailable, remote_asr_enabled, transcribe_bailian_asr
 from backend.explore_speech import fetch_bailian_speech, read_limited, speech_provider, split_speech_segments
+from backend.explore_voice import SpeechSlots
 from backend.explore_timing import PointTiming, timed
 from backend.provenance import attach_source_md5, source_md5
 
@@ -460,6 +461,7 @@ class Session:
     local_slot: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(1), repr=False)
     scene_task: asyncio.Task | None = field(default=None, repr=False)
     speech_tasks: dict[tuple[int, int, int | None], asyncio.Task] = field(default_factory=dict, repr=False)
+    speech_readers: dict[asyncio.Task, int] = field(default_factory=dict, repr=False)
     asr_task: asyncio.Task | None = field(default=None, repr=False)
     request_windows: dict[str, deque] = field(default_factory=dict, repr=False, compare=False)
     point_queue: PointQueue = field(default_factory=PointQueue, repr=False, compare=False)
@@ -703,6 +705,17 @@ async def get_detail(frame: Frame, point: Point, hint: str, *, explored_objects=
         return await inspect_detail(str(path), point.x, point.y, hint)
 
 
+def _photo_answer(visual, *, cause_unknown=False):
+    if not visual:
+        return {"status": "no_match", "kind": "observation", "narration": "none", "source": None,
+                "text": "这次没看清，试试放大照片，再点一下你想看的地方。"}
+    text = visual[1]
+    if cause_unknown:
+        text += "只看照片还不能确定原因。"
+    return {"status": "observed", "kind": "observation", "narration": "visual_observation",
+            "source": None, "text": text}
+
+
 def _safe_question(question):
     return (question if question and not contains_private_disclosure(question)
             and is_explore_safe(question, stage="input", age=7) else "")
@@ -750,6 +763,14 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
     frame = session.frame
     inspiration = session.inspiration
     if frame is not None:
+        from backend.agents import photo_followup
+        if not inspiration and photo_followup.private_photo_question(question):
+            # A local refusal must not send the text to search, framing or memory.
+            return {"version": point.version, "selection": point.selection, "status": "no_match",
+                    "visual_issue": "privacy", "detail": (previous or {}).get("label", ""),
+                    "region": (previous or {}).get("bbox"), "mode": "observation", "narration": "none",
+                    "text": "让我们保护大家的隐私吧。你可以指一件物品，问问它的颜色或形状。",
+                    "sources": [], "options": [], "query": ""}
         pixel = round(point.x * (frame.width - 1)), round(point.y * (frame.height - 1))
     is_retry_cmd = bool(question and not point.rename and _RETRY_COMMAND.fullmatch(question))
     drill = (previous if point.rename and previous and previous.get("sub_detail")
@@ -827,6 +848,24 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
             label = detail["label"]
             detail = {**detail, "status": "needs_confirmation", "candidates": [label],
                       "prompt": f"你想了解的是{label}吗？"}
+    visual = None
+    visual_intent = ""
+    if frame is not None and question and previous and not inspiration and not point.rename:
+        visual_intent = photo_followup.visual_intent(detail, question)
+        if visual_intent:
+            run.recognized = (detail, question, prior_answer)
+            await run.progress("stage", {"stage": "vision"})
+            with timed("followup_vision"):
+                visual = await photo_followup.observe(frame.data, point, detail, question)
+            run.check_current()
+            if visual and visual[0] != detail["label"]:
+                # A neighbouring subject has its own source. Never carry over
+                # the previous author's evidence or bounding box to it.
+                subject = visual[0]
+                owner = detail.get("object") or detail["label"]
+                detail = {"label": subject, "status": "recognized", "method": "point_name",
+                          "object": owner if owner != subject and subject == detail.get("sub_detail") else ""}
+                prior_answer = None
     scene_terms = frame.native_cache.scene_terms if frame is not None else []
     status = detail["status"]
     result = {
@@ -850,15 +889,28 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
             else None
         )
         explanation = cached_telling
+        if visual_intent == "look":
+            explanation = _photo_answer(visual)
+            if not visual:
+                result["visual_issue"] = "unclear"
         if explanation is None:
             query_detail = dict(detail)
             if preferred_kind:
                 query_detail["preferred_kind"] = preferred_kind
             query_detail["persona_style"] = content_style
             query_detail["live_capture"] = point.live_capture
-            if (question and previous and not is_retry_cmd and session.last_question
-                    and safe_followup_context(session.last_question)):
-                query_detail["prior_question"] = session.last_question
+            if question and previous and not is_retry_cmd:
+                from backend.agents.narration_audit import specific_followup
+                prior_question = session.last_question
+                if not specific_followup(question):
+                    prior_question = next((
+                        turn["question"] for turn in reversed(session.memory.photo_turns)
+                        if turn["detail"] == detail["label"] and turn["question"]
+                        and turn.get("narration") not in {"attribution", "visual_observation"}
+                        and specific_followup(turn["question"])
+                    ), "")
+                if prior_question and safe_followup_context(prior_question):
+                    query_detail["prior_question"] = prior_question
             if point.emotion:
                 query_detail["emotion"] = point.emotion
             if question or session.memory.long_term or session.memory.treasure_history:
@@ -866,7 +918,16 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
                     detail["label"], question, scene_terms or detail.get("scene_context", ""))
                 if photo_ctx:
                     query_detail["photo_context"] = photo_ctx
+            # Keep the request deadline server-side. The search and narration
+            # layers share it with recognition, even after waiting in the queue.
+            query_detail["deadline"] = run.deadline
             explanation = await explain_detail(query_detail, question, on_progress=run.progress)
+            if visual and visual_intent == "cause":
+                if explanation["status"] in {"matched", "fallback"}:
+                    # Keep the observation separate from the cited claim.
+                    result["visual_note"] = visual[1]
+                else:
+                    explanation = _photo_answer(visual, cause_unknown=True)
         source = explanation.get("source")
         if isinstance(source, dict):
             traced = attach_source_md5(source)
@@ -879,10 +940,15 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
             and source is None
             and explanation.get("narration") == "third_party_ai"
         )
-        result.update(status="ok" if (matched or is_fallback) else (
+        observed = (explanation["status"] == "observed" and source is None
+                    and explanation.get("narration") == "visual_observation")
+        result.update(status="ok" if (matched or is_fallback or observed) else (
             "unavailable" if explanation["status"] == "unavailable" else "no_match"),
             text=explanation["text"], mode=explanation["kind"], narration=explanation.get("narration", "none"),
             sources=[source] if matched else [], query=explanation.get("query", ""))
+        if result.get("visual_note"):
+            # Only the general explanation carries a citation.
+            result["text"] = result["visual_note"] + "说到原因，" + result["text"]
         if result["status"] == "unavailable" and explanation.get("search_access_unavailable"):
             result["search_access_unavailable"] = True
         if matched and isinstance(source, dict) and source.get("source_md5"):
@@ -914,7 +980,7 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
     if result["status"] == "ok" and result["narration"] != "attribution":
         guide_ok = explanation.get("guide_ok", True)
         guide = explanation.get("guide", "") if guide_ok else ""
-        if (guide_ok and not guide and result["narration"] != "third_party_ai"
+        if (guide_ok and not guide and result["narration"] not in {"third_party_ai", "visual_observation"}
                 and run.memory_generation == session.memory_generation and qwen_followup_available()):
             prev_items = [item for item in session.memory.photo_items if item and item != result["detail"]]
             other_item = _other_scene_hint(result["detail"], scene_terms)
@@ -922,9 +988,11 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
                           and result["narration"] in {"zhida", "excerpt"})
             # Optional framing must not consume the last second of an audited answer.
             intro = ""
-            if asyncio.get_running_loop().time() < run.deadline - 1:
+            # A verified answer should not wait another full provider call for
+            # optional banter. Follow-ups already had a chance to supply a guide.
+            if not question and asyncio.get_running_loop().time() < run.deadline - 1:
                 try:
-                    async with asyncio.timeout_at(run.deadline - 1):
+                    async with asyncio.timeout_at(min(run.deadline - 1, asyncio.get_running_loop().time() + 1.8)):
                         intro, guide = await generate_companion_framing(
                             label=result["detail"],
                             spoken_text=result.get("text", ""),
@@ -960,7 +1028,8 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
     if inspiration and result["status"] == "no_match":
         guide = "还没找到能回答这个问题的原文。你可以换个问法，或点另一张卡片。"
     # 设备不可用时正文已有填名提示，不能在朗读中又让孩子放大、重拍。
-    if not guide and not result.get("vision_unavailable") and not result.get("search_access_unavailable"):
+    if (not guide and not result.get("visual_issue") and not result.get("vision_unavailable")
+            and not result.get("search_access_unavailable")):
         guide = build_guidance(
             status=result["status"], mode=result["mode"], label=result["detail"],
             question=question, narration=result["narration"],
@@ -986,7 +1055,7 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
     if result["status"] == "ok" and remember:
         session.memory.record_turn(
             detail=result["detail"], question=question, text=result["text"],
-            guide=guide, mode=result["mode"],
+            guide=guide, mode=result["mode"], narration=result["narration"],
             scene_terms=scene_terms, emotion=point.emotion,
             observe=cached_telling is None,
         )
@@ -1011,7 +1080,7 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
     # Keep the last grounded narration after an outage, an unanswerable question,
     # or a request to see the source. Later questions can still refer to that turn.
     session.explanation = prior_answer
-    if (matched or (result["status"] == "ok" and result["narration"] == "third_party_ai"
+    if (matched or (result["status"] == "ok" and result["narration"] in {"third_party_ai", "visual_observation"}
                     and not explanation.get("source_inquiry"))) and result["narration"] != "attribution":
         repeating_excerpt = (matched and result["narration"] == "excerpt" and prior_answer
                              and explanation["source"] == prior_answer.get("source"))
@@ -1219,10 +1288,14 @@ def _strip_author_for_speech(text: str, answer: dict) -> str:
     return cleaned or text
 
 
-async def _synthesize_speech(spoken: str, gate: asyncio.Semaphore, *,
-                             trim_leading: bool = False, trim_trailing: bool = False) -> bytes:
+async def _synthesize_speech(spoken: str, gate: SpeechSlots, *,
+                             continuation: bool = False, trim_trailing: bool = False) -> bytes:
     provider = speech_provider()
-    async with gate:
+    # Give simultaneous requests a chance to submit first clips before the
+    # speculative tasks consume idle capacity.
+    if continuation:
+        await asyncio.sleep(0)
+    async with gate.slot(continuation=continuation):
         if provider == "loopback":
             try:
                 async with asyncio.timeout(25):
@@ -1231,15 +1304,46 @@ async def _synthesize_speech(spoken: str, gate: asyncio.Semaphore, *,
                 raise HTTPException(503, "定制语音暂时不可用。") from None
         if provider == "bailian":
             try:
-                if trim_leading or trim_trailing:
+                if continuation or trim_trailing:
                     return await fetch_bailian_speech(
                         spoken, MAX_SPEECH_BYTES,
-                        trim_leading=trim_leading, trim_trailing=trim_trailing,
+                        trim_leading=continuation, trim_trailing=trim_trailing,
                     )
                 return await fetch_bailian_speech(spoken, MAX_SPEECH_BYTES)
             except (httpx.HTTPError, TimeoutError, ValueError):
                 raise HTTPException(503, "定制语音暂时不可用。") from None
         raise HTTPException(503, "定制语音暂时不可用。")
+
+
+async def _wait_for_speech(request: Request, session: Session, primary: asyncio.Task,
+                           prefetch: list[asyncio.Task]):
+    """A stopped browser must not keep paying for unobserved synthesis."""
+    if primary.done():
+        return primary.result()
+
+    async def disconnected():
+        while (await request.receive())["type"] != "http.disconnect":
+            pass
+
+    readers = session.speech_readers
+    readers[primary] = readers.get(primary, 0) + 1
+    watcher = asyncio.create_task(disconnected())
+    try:
+        ready, _ = await asyncio.wait((primary, watcher), return_when=asyncio.FIRST_COMPLETED)
+        if primary not in ready:
+            raise stale()
+        return primary.result()
+    finally:
+        watcher.cancel()
+        readers[primary] -= 1
+        if not readers[primary]:
+            del readers[primary]
+            if not primary.done() or primary.cancelled() or primary.exception() is not None:
+                # Another request may already be listening to a prefetched part.
+                for task in (primary, *prefetch):
+                    if task not in readers and not task.done() and not task.cancelling():
+                        task.cancel()
+        await asyncio.gather(watcher, return_exceptions=True)
 
 
 @router.post("/speech")
@@ -1268,7 +1372,7 @@ async def speak_answer(selection: SpeechSelection, request: Request, session: Se
     gate = request.app.state.remote_speech
 
     if selection.segment is None:
-        # Legacy and segmented playback both wait on the synthesis semaphore.
+        # Legacy playback and first clips share the same queue.
         segments = [f"{text} {guide}" if guide else text]
     else:
         segments = split_speech_segments(text, guide)
@@ -1278,12 +1382,12 @@ async def speak_answer(selection: SpeechSelection, request: Request, session: Se
     def ensure_segment(idx: int | None) -> asyncio.Task:
         key = (selection.version, selection.selection, idx)
         existing = session.speech_tasks.get(key)
-        if existing is not None and not existing.cancelled():
+        if existing is not None and not existing.cancelled() and not existing.cancelling():
             if not existing.done() or existing.exception() is None:
                 return existing
         index = 0 if idx is None else idx
         task = asyncio.create_task(_synthesize_speech(
-            segments[index], gate, trim_leading=index > 0, trim_trailing=index < len(segments) - 1,
+            segments[index], gate, continuation=index > 0, trim_trailing=index < len(segments) - 1,
         ))
         session.speech_tasks[key] = task
         session.track(task)
@@ -1297,13 +1401,14 @@ async def speak_answer(selection: SpeechSelection, request: Request, session: Se
         return task
 
     primary = ensure_segment(selection.segment)
-    # Pre-warm subsequent segments concurrently while segment 0 synthesizes & plays.
-    if selection.segment == 0 and len(segments) > 1:
-        for nxt in range(1, len(segments)):
-            ensure_segment(nxt)
+    # Under load the client will still request continuations when clip 0
+    # arrives. Duplicate readers share both the clip and any pending prefetches.
+    tails = range(1, len(segments)) if selection.segment == 0 else ()
+    prefetch = [ensure_segment(i) for i in tails if not gate.locked()
+                or (selection.version, selection.selection, i) in session.speech_tasks]
 
     try:
-        wav = await asyncio.shield(primary)
+        wav = await _wait_for_speech(request, session, primary, prefetch)
     except asyncio.CancelledError:
         if not asyncio.current_task().cancelling() and superseded():
             raise stale() from None
@@ -1352,7 +1457,10 @@ async def transcribe_voice(request: Request, session: Session = Depends(current_
         # Register the task before queueing it so stop, a new picture or a
         # disconnect can cancel a waiting recording as well as a running one.
         try:
-            async with asyncio.timeout(6):
+            # RequestLimits bounds ASR + image uploads at 24 and the session
+            # admits only one recording. Allow four waves ahead of a 20-person
+            # burst at the default four slots without increasing provider load.
+            async with asyncio.timeout(12):
                 await gate.acquire()
         except TimeoutError:
             raise HTTPException(429, busy, headers={"Retry-After": "2"}) from None

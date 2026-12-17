@@ -19,6 +19,7 @@ from backend.explore_http import PublicCompression, RequestBudget, response_poli
 from backend.agents.point_vision import local_model
 from backend.explore_routes import MAX_FILE_BYTES, Sessions, remote_speech_enabled, router
 from backend.explore_speech import speech_provider
+from backend.explore_voice import SpeechSlots, voice_concurrency
 from backend.zhihu_oauth import (
     PENDING_COOKIE,
     PENDING_TTL_SECONDS,
@@ -159,8 +160,8 @@ def create_app(*, model_lifespan=nullcontext):
     app.state.sessions = Sessions()
     app.state.zhihu_oauth = ZhihuOAuthStore()
     app.state.decoders = asyncio.Semaphore(2)
-    app.state.remote_speech = asyncio.Semaphore(4)
-    app.state.remote_asr = asyncio.Semaphore(4)
+    app.state.remote_speech = SpeechSlots(voice_concurrency("POINTATLAS_TTS_CONCURRENCY"))
+    app.state.remote_asr = asyncio.Semaphore(voice_concurrency("POINTATLAS_ASR_CONCURRENCY"))
     app.add_middleware(RequestLimits)
     app.add_middleware(PublicCompression)
     budget = RequestBudget()
@@ -386,10 +387,10 @@ def create_app(*, model_lifespan=nullcontext):
         if not marquee_installed():
             page = page.replace('id="call"', 'id="call" data-segmentation="off"', 1)
         if vision_provider == "deepseek":
-            notice = "<p>本页使用 DeepSeek 识图。点选需要模型识别的细节时，会向它发送整图缩略图和所点位置的局部图。</p>"
+            notice = "<p>本页使用 DeepSeek 识图。点选识别或追问画面细节时，会向它发送整图缩略图和局部图，追问时还会发送相应问题。</p>"
             page = page.replace("<!-- vision-provider-notice -->", notice)
         elif vision_provider == "qwen":
-            notice = "<p>本页使用阿里云百炼 Qwen 识图。点选需要模型识别的细节时，会向它发送整图缩略图和所点位置的局部图。</p>"
+            notice = "<p>本页使用阿里云百炼 Qwen 识图。点选识别或追问画面细节时，会向它发送整图缩略图和局部图，追问时还会发送相应问题。</p>"
             page = page.replace("<!-- vision-provider-notice -->", notice)
         notices = []
         if custom_voice:

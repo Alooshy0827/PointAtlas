@@ -16,7 +16,11 @@ import unicodedata
 
 from .content_safety import check_text, contains_private_disclosure
 
-MAX_PHOTO_TURNS = 8
+MAX_PHOTO_TURNS = 16
+MAX_PHOTO_CONTEXT = 1200
+_RECENT_TURNS = 8
+_MIN_LINE = 56  # room for a 24-character label, both speakers and short excerpts
+_TURN_KINDS = {"visual_observation": "画面观察", "third_party_ai": "AI补充", "attribution": "出处说明"}
 MAX_LONG_TERM_MEMORIES = 6
 MAX_ITEMS_PER_PHOTO = 5
 MAX_QUESTIONS_PER_PHOTO = 3
@@ -138,6 +142,64 @@ def _interest(scores):
     top = max((r for r in _DOMAINS if r in scores), key=scores.get, default="")
     return {"interest_domains": dict(scores), "top_route": top,
             "top_interest": _DOMAINS[top][0] if top else ""}
+
+
+def _excerpt(text: str, room: int, cues: set[str]) -> str:
+    """Prefer a complete relevant sentence, retaining qualifiers and negation."""
+    if len(text) <= room:
+        return text
+    if cues:
+        sentences = [s for s in re.split(r"(?<=[。！？；!?])", text) if s]
+        best = max(sentences, key=lambda s: len(cues & _grams(_norm(s))))
+        if len(best) <= room and cues & _grams(_norm(best)):
+            return best
+    end = max((m.end() for m in re.finditer(r"[。！？；!?]", text[:room])), default=0)
+    return text[:end] if end else text[:room - 1] + "…"
+
+
+def _turn_line(turn, cues, width, *, latest=False):
+    """Share a line's space between the question and its own answer."""
+    label = turn.get("detail") or "这里"
+    question, answer = turn.get("question", ""), turn.get("text", "")
+    guide = turn.get("guide") if latest else ""
+    line = f"我刚顺口反问：{guide}；" if guide else ""
+    line += f"对方问({label})：" if question else f"点了{label}"
+    speaker = _TURN_KINDS.get(turn.get("narration"), "我讲了")
+    prefix = f"；{speaker}：" if answer else ""
+    room = width - len(line) - len(prefix)
+    if question:
+        line += _excerpt(question, max(room // 2, room - len(answer)), cues)
+    if answer:
+        line += prefix
+        line += _excerpt(answer, width - len(line), cues)
+    return line
+
+
+def _recall_turns(older, other, question, cues, focus):
+    """Keep a comparison anchored to the named object, then retrieve earlier facts."""
+    recalled = []
+    # "杯把手" can be named explicitly while discussing "杯", but mentioning
+    # only the handle does not separately request all prior notes on "杯".
+    rest = question.replace(focus, "")
+    named = max((turn for turn in other if (name := turn.get("detail"))
+                 and name in (rest if name in focus else question)),
+                key=lambda turn: len(turn["detail"]), default=None)
+    if named:
+        recalled.append(named)
+    elif other and re.search(r"它俩|两者|上一个|(?:和|跟|比)(?:刚才|之前|前面)那", question):
+        recalled.append(other[0])
+    if older:
+        # A phrase may be present only in the prior answer, not in the child's wording.
+        def relevance(turn):
+            text = turn.get("question", "") + " " + turn.get("text", "")
+            return len(cues & _grams(_norm(text)))
+
+        best = max(older, key=relevance)
+        if relevance(best):
+            recalled.append(best)
+        if older[-1] not in recalled:
+            recalled.append(older[-1])
+    return recalled[:2]
 
 
 @dataclass
@@ -356,11 +418,12 @@ class CompanionMemory:
     active_quest: dict | None = None
 
     @staticmethod
-    def _photo_answer(text: str, guide: str, mode: str) -> dict:
+    def _photo_answer(text: str, guide: str, mode: str, narration: str = "") -> dict:
         return {
-            "text": _clean_text(text, 160),
+            "text": _clean_text(text, 260),
             "guide": _clean_text(guide, 90),
             "mode": mode if mode in {"story", "science", "observation"} else "observation",
+            "narration": narration if narration in _TURN_KINDS else "",
         }
 
     def replace_photo_answer(self, *, detail: str, text: str, guide: str, mode: str) -> None:
@@ -379,6 +442,7 @@ class CompanionMemory:
         scene_terms=(),
         emotion: str = "",
         observe: bool = True,
+        narration: str = "",
     ) -> None:
         clean_detail = _clean_text(detail, 24)
         clean_q = _clean_text(question, 80)
@@ -396,7 +460,7 @@ class CompanionMemory:
             self.photo_turns.append({
                 "detail": clean_detail,
                 "question": clean_q,
-                **self._photo_answer(text, guide, mode),
+                **self._photo_answer(text, guide, mode, narration),
                 "emotion": emotion if emotion in (_WARM_EMOTIONS | _CALM_EMOTIONS) else "",
             })
             self.photo_turns = self.photo_turns[-MAX_PHOTO_TURNS:]
@@ -411,7 +475,8 @@ class CompanionMemory:
             return None
         items = list(self.photo_items[:MAX_ITEMS_PER_PHOTO])
         questions, candidates = [], []
-        for turn in self.photo_turns:
+        # Extending in-session recall must not expand what can enter client storage.
+        for turn in self.photo_turns[-_RECENT_TURNS:]:
             q = turn.get("question", "")
             if not q or _GENERIC.fullmatch(_norm(q)):
                 continue
@@ -617,32 +682,44 @@ class CompanionMemory:
         return ranked[0] if ranked else None
 
     def build_photo_context(self, current_detail: str = "", question: str = "", scene_terms=()) -> str:
-        """Build a rich multi-turn dialogue transcript (including Liu Kanshan's last question) for follow-up memory."""
-        recent = self.photo_turns[-4:]
-        snippets: list[str] = []
-        for idx, turn in enumerate(reversed(recent)):
-            d = turn.get("detail", "")
-            q = turn.get("question", "")
-            t = turn.get("text", "")
-            g = turn.get("guide", "")
-            parts: list[str] = []
-            if g and idx == 0:
-                parts.append(f"我刚顺口反问：{g[:80]}")
-            if q:
-                parts.append(f"对方问({d or '这里'})：{q[:50]}")
-            elif d:
-                parts.append(f"点了{d}")
-            if t:
-                parts.append(f"我讲了：{t[:110]}")
-            if parts:
-                snippets.append("；".join(parts))
+        """Use active-photo turns for reference resolution only, never as source evidence."""
+        turns = list(reversed(self.photo_turns))
+        focus = current_detail[:24] if current_detail else (turns[0].get("detail", "") if turns else "")
+        same = [turn for turn in turns if turn.get("detail") == focus]
+        other = [turn for turn in turns if turn.get("detail") != focus]
+        cues = _grams(_norm(question)) - _grams(_norm(focus))
+        recent = same[:_RECENT_TURNS] if question else same[:4]
+        recall = []
+        if question:
+            older = [turn for turn in same[_RECENT_TURNS:] if turn not in recent]
+            recall = _recall_turns(older, other, question, cues, focus)
+
+        notes = []
         hits = self.recall_relevant(current_detail, question, scene_terms or self.photo_scene)
         if hits:
-            snippets.insert(1, f"往日联想（仅供接话，不能当作原文依据）：{hits[0]['hint']}")
-        other_items = [item for item in self.photo_items if item and item != current_detail]
-        if other_items:
-            snippets.append(f"同图还看过：{'、'.join(other_items[:4])}")
-        return "\n".join(snippets)[:520]
+            notes.append(f"往日回忆（仅供接话，不能当作原文依据）：{hits[0]['hint']}")
+        other_items = [item for item in self.photo_items if item and item != focus]
+        if other_items and not question:
+            notes.append(f"同图还看过：{'、'.join(other_items[:4])}")
+
+        if not recent and not recall:
+            return "\n".join(notes)
+        rows = ["同图对话（仅供接话，不能当作原文依据）："]
+        # Give the latest guide and answer priority. Divide the remaining space across
+        # complete turns instead of cutting off the last question mid-sentence.
+        budget = MAX_PHOTO_CONTEXT if question else 520
+        room = budget - sum(len(row) + 1 for row in rows + notes)
+        selected = recent + recall
+        for i, turn in enumerate(selected):
+            if room < _MIN_LINE:
+                break
+            latest = i == 0 and turn is turns[0] and turn.get("detail") == focus
+            width = room if latest else min(room, max(_MIN_LINE, room // (len(selected) - i)))
+            marker = "" if i < len(recent) else "相关回顾："
+            line = marker + _turn_line(turn, cues, width - len(marker), latest=latest)
+            rows.append(line)
+            room -= len(line) + 1
+        return "\n".join(rows + notes)
 
     def welcome_for_new_photo(self, is_user_photo: bool = True) -> str:
         """Warm opening for a new photo that naturally connects to prior summarized memory."""

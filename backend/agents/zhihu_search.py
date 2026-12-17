@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import OrderedDict
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -205,7 +206,17 @@ async def _search_via_cli(query: str) -> list[dict]:
         raise SearchUnavailable("invalid_response") from exc
 
 
+@dataclass
+class _PendingSearch:
+    task: asyncio.Task
+    readers: int = 0
+
+
+_pending_searches: dict[tuple[asyncio.AbstractEventLoop, bytes], _PendingSearch] = {}
+
+
 async def search_posts(query: str) -> list[dict]:
+    """Share only public search results, never a user's question, memory or answer."""
     key = hashlib.sha256(query.encode("utf-8")).digest()
     cached = _post_cache.get(key)
     if cached is not None:
@@ -213,15 +224,33 @@ async def search_posts(query: str) -> list[dict]:
             _post_cache.move_to_end(key)
             return json.loads(cached[1])
         del _post_cache[key]
+    scope = (asyncio.get_running_loop(), key)
+    pending = _pending_searches.get(scope)
+    if pending is None:
+        pending = _PendingSearch(asyncio.create_task(_load_public_posts(key, query)))
+        _pending_searches[scope] = pending
+    pending.readers += 1
+    try:
+        # A change of photo in one session must not cancel other readers.
+        return json.loads(await asyncio.shield(pending.task))
+    finally:
+        pending.readers -= 1
+        if not pending.readers:
+            _pending_searches.pop(scope, None)
+            if not pending.task.done():
+                pending.task.cancel()
+                await asyncio.gather(pending.task, return_exceptions=True)
+
+
+async def _load_public_posts(key, query):
     posts = await _fetch_posts(query)
-    if posts:
-        encoded = json.dumps(posts, ensure_ascii=False).encode("utf-8")
-        if len(encoded) <= 128 * 1024:
-            _post_cache[key] = (time.monotonic() + _POST_TTL, encoded)
-            _post_cache.move_to_end(key)
-            if len(_post_cache) > _POST_LIMIT:
-                _post_cache.popitem(last=False)
-    return posts
+    encoded = json.dumps(posts, ensure_ascii=False).encode("utf-8")
+    if posts and len(encoded) <= 128 * 1024:
+        _post_cache[key] = (time.monotonic() + _POST_TTL, encoded)
+        _post_cache.move_to_end(key)
+        if len(_post_cache) > _POST_LIMIT:
+            _post_cache.popitem(last=False)
+    return encoded
 
 
 async def _fetch_posts(query: str) -> list[dict]:
