@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
-from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from backend.explore_asr import MAX_ASR_BYTES, remote_asr_enabled
 from backend.explore_health import SearchHealth, vision_health
@@ -44,6 +44,7 @@ ASSETS = frozenset({
     "kuai-le.css", "ZCOOLKuaiLe-ui.woff2", "ZCOOLKuaiLe-extra.woff2",
     "mascot3d.js", "three.module.min.js", "three-LICENSE.txt",
     "marquee.js", "marquee-worker.js",   # 暖金流光主体抠图与宝藏轮廓
+    "page-session.mjs",
     "object-highlight.mjs", "object-highlight.css",  # Apple 风格物体浮起选中动效组件
 })
 
@@ -110,7 +111,9 @@ class RequestLimits:
         while True:
             message = await receive()
             if message["type"] == "http.disconnect":
-                return
+                # A reload may interrupt the POST before its last chunk.
+                # Complete the middleware response without dispatching a partial request.
+                return await Response(status_code=499)(scope, receive, send)
             payload = message.get("body", b"")
             if buffer.tell() + len(payload) > limit:
                 return await too_large(scope, receive, send)
@@ -139,7 +142,7 @@ def create_app(*, model_lifespan=nullcontext):
     async def lifespan(app):
         async def expire_idle():
             while True:
-                await asyncio.sleep(60)
+                await asyncio.sleep(10)
                 app.state.sessions.expire()
 
         # Uvicorn may replay SIGTERM after ASGI shutdown. Release the model

@@ -48,6 +48,7 @@
 - **上下文**保留同一张照片最近 16 轮，从当前物品中选取最近 8 轮及至多 2 条较早的相关记录，提示上下文最多 1200 字。点击停止后仍可追问，过期恢复时未发送的问题回到输入框，等用户确认后发送。
 - 同一进程内同时出现的相同公开检索词共用一次上游请求。追问优先复用能回答问题的已有证据。配置的讲解服务超时后可转用知乎直答，原文直接回答问题且审核通过时可展示带出处的摘录。猜猜看在生成服务缺失或连接失败时可从合适的原文句子出填空题。
 - **分段并行定制语音 + 语音追问**：支持阿里云百炼复刻刘看山音色（`qwen-audio-3.1-tts-flash`），长讲稿按句分段并行合成并预取下一段，首声延迟降低约 43%、句间保持约 300ms 自然停顿；内置 16kHz 单声道 WAV 录音与百炼 `qwen3-asr-flash` 语音转写，支持语音说「再试一次」自动重跑。
+- **刷新后接着聊**。普通照片、相机定格画面和独立探索页的灵感问答，在同一标签页刷新后可恢复最近 16 轮已完成的问答。可以继续问“它为什么会这样”，也可以点图换个细节。刷新时不自动打开摄像头、不重播语音、不重复点亮图鉴，也不会重发尚未完成的问题。屋檐离线示例仍不记入个人探索。
 - **跨图养成记忆 & 本地 PNG 发现手记**：在浏览器本地记录科普/故事偏好与跨图探索记忆（可一键清空），支持本地 Canvas 导出带编号图钉、讲述摘要与知乎署名的 PNG 手记。
 
 ---
@@ -157,7 +158,15 @@ POINTATLAS_VISION_PROVIDER=local .venv/bin/python tools/check_deploy.py --deep -
 
 #### 同一 WiFi 下的多人体验
 
-网页和接口按同源部署。每个 `/home/` 标签页内，主页和探索页共用一次灵感加载、一个临时会话。回访时恢复本机记忆，离开页面后释放会话。其他标签页和独立入口 `/` 各自管理会话。单进程最多保留 96 个会话，闲置 20 分钟后过期。
+网页和接口按同源部署。每个 `/home/` 标签页内，主页和探索页共用一个按需创建的临时会话。回访时先读取本机记忆，首次需要鉴权时再向服务端同步。灵感、星球和藏宝图的公开数据在标签页内缓存 90 秒，登录状态和健康检查仍实时读取。主动刷新藏宝图仍需鉴权。其他标签页和独立入口 `/` 各自管理会话。
+
+离开页面时释放会话。刷新后 60 秒内在同一标签页再次操作，可凭一次性随机标识沿用之前的限流计数。若上次创建请求的响应和离开通知都丢失，再次操作时也能提前释放旧名额。服务端重新签发凭证，创建请求仍计入 IP 额度。会话凭证只保留在内存中，刷新不会自动重传照片或继续旧任务。浏览器禁止存储时，刷新后重新请求数据并按需开启会话。
+
+已完成对话的接续窗口为 5 分钟。离开页面时，前端将当前问答、点位和去除元数据的缩略预览写入当前标签页的 `sessionStorage`。仅刷新时读取，读取后立即移除，连续空刷新不会续期。刷新后首次主动操作走原有的会话创建和记忆同步流程，无需额外请求恢复接口、重新传图或重做首轮识别。回答随附可保存的记忆，省去单独读取记忆的请求。新印章若待分类，恢复对话时先用本地规则，打开手记或藏宝图等页面时再补齐服务端分类。
+
+服务端只在页面确认已收到成功回答时短时保留接续信息，含原点位、已过滤的工作记忆、上轮答案、出处及去除元数据的 JPEG。当前标签页用一次性页面标识和回答标识接续。关闭标签页也会触发离开通知，服务端暂存到期后清理。接续数据只驻留内存，不占活动会话或推理队列，最多 96 份，暂存的 JPEG 合计上限 64 MiB。容量不足时优先淘汰旧记录。超时、服务重启或存储受限时可能需要重新点图，接续失败会保留刚输入的问题供确认。清空记忆会同时清除本页的待接续记录。长期养成偏好、跨图摘要和寻宝进度仍采用浏览器原有的 `localStorage` 规则。
+
+单进程最多保留 96 个会话。新版页面创建后一直未发起有效鉴权操作的会话 30 秒过期，已使用的会话及旧客户端仍按闲置 20 分钟过期。服务端每 10 秒清理一次，创建会话时也会清理。
 
 以下限额按滚动 60 秒计算。同一网络出口的设备共享 IP 额度。更换会话不会重置 IP 额度。反向代理部署时请配置受信代理地址，以便服务识别真实来源。
 
@@ -172,7 +181,7 @@ POINTATLAS_VISION_PROVIDER=local .venv/bin/python tools/check_deploy.py --deep -
 
 `run_explore.py` 允许 384 个并发连接或请求任务，为集中入场时的静态资源留出空间。每个进程同时处理最多 24 个点选，另有 24 个排队名额，最多等待 4 秒。照片和语音上传合计最多同时处理 24 个，语音识别和合成默认各保留 4 个上游并发名额。并发设置无效时回到默认值，修改配置后重启服务生效。识别最多等待 12 秒，合成最多排队 64 项、等待 20 秒。每人首段语音优先，续段等待 5 秒后按到达顺序优先于新请求。现场的真实响应时间还取决于模型速度、服务商额度和网络状况。
 
-页面与 API 不存入浏览器缓存。带构建哈希的主页资源可长期缓存，其余静态资源通过 ETag 复核。两个页面共用按字符拆分的 WOFF2 字体，保留原 TTF 与授权文件。如需更新常用字集，在安装了 `fonttools[woff]` 的开发环境运行 `python tools/build_web_fonts.py` 即可。
+页面与 API 响应使用 `Cache-Control: no-store`，上述三种公开数据由前端在标签页的 `sessionStorage` 中短时保留。带构建哈希的主页资源可长期缓存，其余静态资源通过 ETag 复核。两个页面共用按字符拆分的 WOFF2 字体，保留原 TTF 与授权文件。如需更新常用字集，在安装了 `fonttools[woff]` 的开发环境运行 `python tools/build_web_fonts.py` 即可。
 
 ### 3. 演示前检查与降级预案
 
@@ -194,7 +203,7 @@ PYTHONPATH=.:tests .venv/bin/python -m unittest \
   tests.test_zhihu_oauth tests.test_planets_and_fallback tests.test_fallback_algorithm \
   tests.test_check_deploy tests.test_explore_reliability tests.test_treasure_map \
   tests.test_shared_wifi tests.test_point_queue tests.test_source_context_mismatch tests.test_topic_explain tests.test_zhihu_cli_auth tests.test_explore_example tests.test_explore_health \
-  tests.test_photo_followup tests.test_companion_context tests.test_dialogue_resilience tests.test_voice_venue
+  tests.test_photo_followup tests.test_companion_context tests.test_dialogue_resilience tests.test_voice_venue tests.test_page_session tests.test_dialogue_reload
 
 # 运行前端交互单测
 node --test tests/frontend/*.test.cjs

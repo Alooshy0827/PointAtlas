@@ -50,7 +50,7 @@ async function load(window, inspect, checkStartup = async () => "ok", {mode = "c
     DOMParser: class {parseFromString() {return {getElementById: () => ({})};}},
     fetch: async () => ({ok: !loadError, text: async () => ""}),
     EXPLORE_HTML_URL: "/", EXPLORE_ASSET_BASE: "/assets/", scopeCss: noop,
-    getInspirations: noop, getSession: noop, invalidateSession: noop,
+    getInspirations: noop, getSession: noop, invalidateSession: noop, dialogue: null,
     applyUserMode: noop, applySpeechPref: noop, toast: assert.fail
   });
   ui.host.value = {appendChild: noop};

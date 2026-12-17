@@ -59,8 +59,8 @@ class RequestBudget:
         now = self.clock()
         personal = None
         if session is not None:
-            # Never key the shared table by the bearer token. A session's
-            # counters disappear with it, the IP ceiling survives rotation.
+            # A same-tab reload can carry these counters into a new session.
+            # The shared IP ceiling is independent of the bearer and page key.
             personal = session.request_windows.setdefault(category, deque())
             wait = _wait(personal, limit, now)
             if wait:

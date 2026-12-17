@@ -1015,6 +1015,57 @@ function finding(detail, text = detail + "的讲述", author = "作者甲") {
     sources: [{author, title: "谈" + detail, url: "https://www.zhihu.com/question/1/answer/2"}]};
 }
 
+test("刷新恢复照片和出处不重放，首次主动追问沿用点位与选择序号", async () => {
+  const answer = {...finding("保温杯", "杯壁有夹层。", "阿禾"), dialogue: "a".repeat(32), version: 3, selection: 6};
+  let view = {answer, point: {x: .25, y: .7}, history: [
+    {detail: "保温杯", text: "这是保温杯。", message: "", author: "阿禾"},
+    {detail: "保温杯", text: answer.text, message: "为什么能保温？", author: "阿禾"}
+  ], notes: [], photo: "data:image/jpeg;base64,YQ=="};
+  const homeClient = {
+    dialogue: {read: () => view, clear() {view = null;}, remember(next) {view = next;}},
+    getInspirations: async () => ({items: []}),
+    getSession: async () => ({token: "private-test-session", restored: answer.dialogue})
+  };
+  const {get, points, requests, uploads, speech, browser} = await openDemo({
+    homeClient, upload: false, globals: {File, atob, Uint8Array}
+  });
+  assert.equal(get("question").disabled, false);
+  assert.equal(get("reply").textContent, answer.text);
+  assert.equal(get("source-credit").textContent.includes("阿禾"), true);
+  assert.equal(speech.current, null);
+  assert.equal(requests.length, 0);
+  get("question").value = "那它还有什么用？";
+  get("question-form").fire("submit");
+  await flush();
+  assert.deepEqual(uploads, []);
+  assert.deepEqual(requests, ["/api/explore/point"]);
+  const {x, y, question, version, selection} = points[0].body;
+  assert.deepEqual({x, y, question, version, selection},
+    {x: .25, y: .7, question: "那它还有什么用？", version: 3, selection: 7});
+  assert.equal(view.history.length, 2);
+  points[0].resolve({...finding("保温杯"), dialogue: "b".repeat(32)});
+  await flush();
+  assert.equal(view.history.length, 3);
+  assert.equal(view.answer.dialogue, "b".repeat(32));
+  browser.fire("pointatlas:memory-updated", {detail: {reset: true}});
+  assert.equal(view, null);
+});
+
+test("服务端接续已过期，保留问题，不自动上传预览图或重发问题", async () => {
+  const answer = {...finding("保温杯"), dialogue: "a".repeat(32), version: 1, selection: 1};
+  const view = {answer, point: {x: .6, y: .7}, history: [{detail: answer.detail, text: answer.text, message: ""}],
+    notes: [], photo: "data:image/jpeg;base64,YQ=="};
+  const homeClient = {dialogue: {read: () => view, clear() {}}, getInspirations: async () => ({items: []}),
+    getSession: async () => ({token: "private-test-session"})};
+  const {get, requests} = await openDemo({homeClient, upload: false, globals: {File, atob, Uint8Array}});
+  get("question").value = "杯盖呢？";
+  get("question-form").fire("submit");
+  await flush();
+  assert.equal(get("question").value, "杯盖呢？");
+  assert.match(get("reply-label").textContent, /过期/);
+  assert.deepEqual(requests, []);
+});
+
 test("SSE 解析保留残帧，支持 CRLF、多个事件、多行 JSON 和心跳", () => {
   const tail = 'event: matched\r\ndata: {"title":';
   const {events, remainder} = parseSseEvents(': keepalive\r\n\r\nevent: searching\r\ndata: {\r\ndata: "query":"猫"}\r\n\r\n' +

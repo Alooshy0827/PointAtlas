@@ -10,7 +10,7 @@
 // 否则装饰 SVG、看山图片和对话卡会以浏览器默认样式闪现一帧。
 import { ref, shallowRef, watch, onMounted, onBeforeUnmount } from 'vue'
 import { scopeCss } from '../lib/scopeCss.js'
-import { getInspirations, getSession, invalidateSession } from '../lib/api.js'
+import { getInspirations, getSession, invalidateSession, dialogue } from '../lib/api.js'
 import { checkStartup } from '../lib/startup-check.js'
 import { EXPLORE_HTML_URL, EXPLORE_ASSET_BASE } from '../config.js'
 import { state, applyUserMode, applySpeechPref, toast, openExampleJournal } from '../store/home.js'
@@ -214,7 +214,7 @@ function loadScript(src) {
     el.src = src
     // 只传给这次挂载的脚本，不在 window 或持久化存储中暴露令牌。
     el.pointAtlasClient = {
-      getInspirations, getSession, invalidateSession, beforeCamera, openOffline,
+      getInspirations, getSession, invalidateSession, dialogue, beforeCamera, openOffline,
       cameraUnavailable,
       canStartExample: () => !disposed && state.page === 'explore',
       openExampleJournal: entry => openExampleJournal(entry),
@@ -283,7 +283,7 @@ onMounted(async () => {
     applySpeechPref()
     status.value = 'ready'
     if (firstView) present({ detail: { view: firstView } })
-    else if (state.page === 'explore' && !document.hidden && !state.settings
+    else if (showStart.value && state.page === 'explore' && !document.hidden && !state.settings
       && !params.has('overlay') && !params.has('stage') && !state.activeQuest) {
       camera({ automatic: true })
     }

@@ -338,7 +338,7 @@ async function openChildCamera(permission) {
   const gate = vm.runInNewContext(script + "\n;({loadScript, answerSafety, safety, samples, cameraStream, visibility})", {
     state, document, AbortController, ref, shallowRef: ref, watch(read, update) { watchers.push([read, update]); },
     onMounted() {}, onBeforeUnmount() {},
-    getInspirations() {}, getSession() {}, invalidateSession() {}
+    getInspirations() {}, getSession() {}, invalidateSession() {}, dialogue: null
   });
   await gate.loadScript("explore.js");
   return {...start, gate, state, document, navigate};

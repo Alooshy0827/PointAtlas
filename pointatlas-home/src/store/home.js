@@ -482,7 +482,8 @@ export function planetList() {
 }
 
 // 星球定义与分类都走后端；任何一步失败都退回本地，不阻塞主页。
-async function resolvePlanets() {
+let deferredPlanets = false
+async function resolvePlanets(defer = false) {
   const cached = readJSON(KEYS.planets, {}) || {}
   const labels = state.atlas.map(i => i.label)
   // 内容库里的印章归属是确定的，不必再问后端
@@ -495,7 +496,10 @@ async function resolvePlanets() {
     } catch {
       /* 保留本地定义 */
     }
-    if (missing.length) {
+    // A restored answer can contain a newly discovered stamp. Use the local
+    // classification until a page that needs the full atlas is opened.
+    if (missing.length && defer && state.page === 'explore') deferredPlanets = true
+    else if (missing.length) {
       try {
         const data = await api.classifyLabels(missing)
         const got = data?.planets || {}
@@ -1027,16 +1031,8 @@ export async function boot() {
   startRestTimer()
   if (seeded) toast(seeded)
 
-  // 后端联调：先注水本机记忆，再读热榜。失败时保持本机数据可用，不白屏。
+  // 浏览主页只读本地记忆。首次需要鉴权时，getSession 统一创建会话并恢复记忆。
   try {
-    const stored = state.memory
-    if (stored) {
-      const synced = await api.getSession()
-      if (synced.memory && state.memory === stored) {
-        state.memory = cleanMemory(synced.memory)
-        writeMemory(state.memory)
-      }
-    }
     const data = await api.getInspirations()
     state.topics = pickChildTopics(data?.items || [], 4)
     state.online = true
@@ -1044,7 +1040,7 @@ export async function boot() {
     state.online = false
     state.lastError = err?.message || '探索服务暂时连不上。'
   }
-  await resolvePlanets()
+  await resolvePlanets(!!api.dialogue?.read())
   refreshJournal()
   rebuild()
   appendEvent(KEYS.events, { type: 'boot', mode: state.mode, online: state.online })
@@ -1124,6 +1120,10 @@ export function openPage(page = 'explore') {
   cancelTopic()
   if (state.homeStage === 'cards') state.homeStage = 'ar'
   state.page = page
+  if (deferredPlanets && page !== 'explore') {
+    deferredPlanets = false
+    resolvePlanets().then(() => { refreshJournal(); rebuild() })
+  }
   state.activePlanet = ''
   state.overlay = ''
   state.overlayShown = ''

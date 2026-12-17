@@ -8,27 +8,21 @@
 
 import { API_BASE } from '../config.js'
 import { readMemory } from './memory.js'
+import { pageSession, publicData, sendRelease } from '../../../frontend/assets/page-session.mjs'
+
+const page = pageSession('home', API_BASE)
+export const dialogue = page.dialogue
 
 let sessionPromise = null
 let inspirations = null
 let activeToken = ''
 let hidden = false
 
-function release(token) {
-  if (!token) return
-  try {
-    const body = new Blob([JSON.stringify({ token })], { type: 'application/json' })
-    if (navigator.sendBeacon(API_BASE + '/session/release', body)) return
-  } catch { /* 无 Beacon 或浏览器拒绝时改用带凭证的 DELETE */ }
-  fetch(API_BASE + '/session', {
-    method: 'DELETE', headers: { Authorization: 'Bearer ' + token }, keepalive: true
-  }).catch(() => {})
-}
-
 if (typeof window !== 'undefined') {
   window.addEventListener?.('pagehide', () => {
     hidden = true
-    resetSession()
+    page.leave(activeToken)
+    invalidateSession(activeToken)
   })
   // 从浏览器的前进后退缓存恢复时按需重建，不能复用已还给服务器的会话。
   window.addEventListener?.('pageshow', () => { hidden = false })
@@ -65,22 +59,27 @@ export function getSession() {
   if (hidden) return Promise.reject(new ApiError(0, '页面已关闭。'))
   if (!sessionPromise) {
     const stored = readMemory()
-    const pending = call('/session', { body: {} })
-      .then(async ({ token }) => {
+    const pending = call('/session', { body: page.begin() })
+      .then(async ({ token, continued }) => {
         if (!token) throw new ApiError(0, '未能开启探索，请再试一次。')
         if (sessionPromise !== pending) {
-          release(token)
+          sendRelease(API_BASE, token)
           throw new ApiError(0, '会话已更新。')
         }
         activeToken = token
+        const restored = page.accepted(continued)
         const snapshot = stored
           ? await call('/memory', { body: memoryBody(stored), token }).catch(() => null)
           : null
         if (sessionPromise !== pending) throw new ApiError(0, '会话已更新。')
-        return { token, memory: snapshot?.memory, welcome: snapshot?.welcome }
+        return { token, memory: snapshot?.memory, welcome: snapshot?.welcome, restored }
       })
       .catch(err => {
-        if (sessionPromise === pending) resetSession()
+        if (sessionPromise === pending) {
+          // A rejected create never had a slot. Avoid an extra POST under load.
+          if (!activeToken && err.status >= 400 && err.status < 500) page.forget()
+          resetSession()
+        }
         throw err
       })
     sessionPromise = pending
@@ -94,14 +93,14 @@ export async function sessionToken() {
 
 export function invalidateSession(token) {
   if (token !== activeToken) return
+  page.forget()
   activeToken = ''
   sessionPromise = null
 }
 
 export function resetSession() {
-  const token = activeToken
-  invalidateSession(token)
-  release(token)
+  page.leave(activeToken, false)
+  invalidateSession(activeToken)
 }
 
 // 仅当服务端在处理前拒绝旧会话时重试一次，并发请求共享续期结果。
@@ -145,7 +144,7 @@ export async function syncMemory(stored) {
 // 两个首屏入口挂载时间不同。复用本页的热榜结果，不把凭证或数据写入全局。
 export function getInspirations() {
   if (!inspirations) {
-    inspirations = call('/inspirations', { method: 'GET' }).catch(err => {
+    inspirations = publicData('inspirations', () => call('/inspirations', { method: 'GET' })).catch(err => {
       inspirations = null
       throw err
     })
@@ -188,7 +187,7 @@ export async function explainTopic(topic, signal) {
 
 // 星球定义以服务端为准
 export async function getPlanets() {
-  return call('/planets', { method: 'GET' })
+  return publicData('planets', () => call('/planets', { method: 'GET' }))
 }
 
 // 印章归入哪个星球。返回 { planets: { label: { planet, source } } }
@@ -197,8 +196,9 @@ export async function classifyLabels(labels) {
 }
 
 export function getTreasureMap({ refresh = false } = {}) {
-  if (refresh) return authenticated('/treasure-map?refresh=1', { method: 'GET' })
-  return call('/treasure-map', { method: 'GET' })
+  return publicData('treasure-map', () => refresh
+    ? authenticated('/treasure-map?refresh=1', { method: 'GET' })
+    : call('/treasure-map', { method: 'GET' }), refresh)
 }
 
 export async function discoverTreasure({ query, scene = '' }) {

@@ -433,8 +433,35 @@ class WaitingPoint:
 
 
 @dataclass
+class Dialogue:
+    """Last successful answer. No request, worker, bearer or live session."""
+    answer: dict
+    detail: dict
+    point: tuple[float, float]
+    explanation: dict | None
+    question: str
+    live_capture: bool
+    frame: Frame | None
+    inspiration: Inspiration | None
+    memory: CompanionMemory
+
+    def restore(self, session):
+        session.dialogue = self
+        session.version = self.answer["version"]
+        session.selection = self.answer["selection"]
+        session.point, session.detail = self.point, self.detail
+        session.last_status, session.last_question = "ok", self.question
+        session.frame, session.inspiration = self.frame, self.inspiration
+        session.explanation, session.memory = self.explanation, self.memory
+        session.active_answer = (session.version, session.selection, self.answer)
+
+
+@dataclass
 class Session:
     touched: float = field(default_factory=time.monotonic)
+    page_key: str = field(default="", repr=False)
+    claimed: bool = False
+    dialogue: Dialogue | None = field(default=None, repr=False)
     closed: bool = False
     version: int = 0
     selection: int = 0
@@ -501,7 +528,31 @@ class Session:
             self.scene_task.cancel()
         self.scene_task = None
 
+    @property
+    def live_capture(self):
+        return self.operation.live_capture if self.operation else bool(self.dialogue and self.dialogue.live_capture)
+
+    def save_answer(self, answer):
+        # A client can refer to an answer, never supply its own evidence.
+        if (not self.page_key or answer.get("status") != "ok" or not self.detail
+                or self.detail.get("private_text") or not self.memory.photo_turns
+                or (self.frame and self.frame.example)):
+            return
+        answer["dialogue"] = secrets.token_hex(16)
+        self.dialogue = Dialogue(answer, self.detail, self.point, self.explanation, self.last_question,
+                                 self.live_capture, self.frame, self.inspiration, self.memory)
+
+    async def completed_answer(self, selection):
+        if selection.version != self.version or selection.selection != self.selection:
+            raise stale()
+        if self.run is not None and self.run.terminal.is_set():
+            return await self.run.result()
+        if self.run is None and self.active_answer and self.active_answer[:2] == (self.version, self.selection):
+            return self.active_answer[2]
+        raise stale()
+
     def switch_subject(self, version: int, subject: Frame | Inspiration):
+        self.dialogue = None
         # Reading an example leaves the previous photo's working memory untouched.
         # The next ordinary photo can archive it as usual.
         example = isinstance(subject, Frame) and subject.example
@@ -558,22 +609,41 @@ class Session:
         self.interrupt()
 
 
+# A page that never received its first response cannot authenticate a release.
+# Limit that window without changing the idle timeout for an active exploration.
+UNCLAIMED_SECONDS = 30
+RELOAD_SECONDS = 60
+DIALOGUE_SECONDS = 300
+DIALOGUE_IMAGE_BYTES = 64 * 1024 * 1024
+
+
 class Sessions:
     def __init__(self, clock=time.monotonic, ttl=20 * 60, limit=96):
         self.clock = clock
         self.ttl = ttl
         self.limit = limit
         self.entries: dict[str, Session] = {}
+        # Ordinary releases retain only quota history. A separate bounded
+        # handoff requires the client to confirm the last completed answer.
+        self.dialogues: dict[str, tuple[float, Dialogue]] = {}
+        self.reloads: dict[str, tuple[float, dict[str, deque]]] = {}
         self.point_queue = PointQueue()
         # Workers can outlive the selection or session while native cleanup runs.
         self.workers: set[asyncio.Task] = set()
         self.local_slot = asyncio.Semaphore(1)
 
     def expire(self):
-        cutoff = self.clock() - self.ttl
+        now = self.clock()
         for key, session in list(self.entries.items()):
-            if session.touched <= cutoff:
+            ttl = min(self.ttl, UNCLAIMED_SECONDS) if session.page_key and not session.claimed else self.ttl
+            if session.touched <= now - ttl:
                 self.entries.pop(key).close()
+        for key, (expires, _) in list(self.reloads.items()):
+            if expires <= now:
+                del self.reloads[key]
+        for key, (expires, _) in list(self.dialogues.items()):
+            if expires <= now:
+                del self.dialogues[key]
 
     def create(self):
         self.expire()
@@ -584,10 +654,73 @@ class Sessions:
                                       point_queue=self.point_queue)
         return token
 
-    def release(self, token: str):
+    def _page_token(self, key: str):
+        return next((token for token, s in self.entries.items() if s.page_key == key), None) if key else None
+
+    def start_page(self, page_key: str, resume_key: str, dialogue: str = ""):
+        self.expire()
+        if (self._page_token(page_key) or page_key in self.reloads
+                or page_key in self.dialogues or page_key == resume_key):
+            raise HTTPException(409, "页面已更新，请重新进入。")
+        # A reload can arrive before the old page's Beacon. Retire that
+        # generation first so there is no overlap even at full capacity.
+        old = self._page_token(resume_key)
+        if old:
+            self.release(old, dialogue)
+        token = self.create()
+        session = self.entries[token]
+        session.page_key = page_key
+        prior = self.reloads.pop(resume_key, None)
+        if prior is not None:
+            session.request_windows = prior[1]
+        saved = self.dialogues.pop(resume_key, None)
+        if saved and secrets.compare_digest(saved[1].answer["dialogue"], dialogue):
+            saved[1].restore(session)
+        return token, prior is not None
+
+    def release_pending(self, key: str, dialogue: str = ""):
+        # The document went away before it had a bearer. A late cancellation
+        # must never touch an already claimed or replaced session.
+        token = self._page_token(key)
+        if token and not self.entries[token].claimed:
+            self.release(token, dialogue)
+
+    def _park(self, session, dialogue):
+        saved = session.dialogue
+        if not saved or not dialogue or not secrets.compare_digest(saved.answer["dialogue"], dialogue):
+            return
+        frame = saved.frame
+        size = len(frame.data) if frame else 0
+        if size > DIALOGUE_IMAGE_BYTES:
+            return
+        if frame:
+            # Keep the normalized JPEG and small hints, not native buffers or OCR.
+            saved.frame = Frame(frame.data, frame.width, frame.height, frame.digest)
+            saved.frame.native_cache.scene_terms = list(frame.native_cache.scene_terms)
+            saved.frame.native_cache.scene_ready = frame.native_cache.scene_ready
+            saved.frame.labels = dict(frame.labels)
+            saved.frame.hotspots = frame.hotspots
+        used = sum(len(d.frame.data) for _, d in self.dialogues.values() if d.frame)
+        while self.dialogues and (len(self.dialogues) >= self.limit or used + size > DIALOGUE_IMAGE_BYTES):
+            _, evicted = self.dialogues.pop(next(iter(self.dialogues)))
+            if evicted.frame:
+                used -= len(evicted.frame.data)
+        deadline = min(self.clock() + DIALOGUE_SECONDS, session.touched + self.ttl)
+        self.dialogues[session.page_key] = deadline, saved
+
+    def release(self, token: str, dialogue: str = ""):
         session = self.entries.pop(token, None)
         if session is not None:
             session.close()
+            if session.page_key and session.touched > self.clock() - self.ttl:
+                # A second refresh may precede even the response to /session.
+                # Preserve only an already confirmed, matching turn in that case.
+                self._park(session, dialogue)
+                if not session.claimed and session.page_key not in self.dialogues:
+                    return
+                if len(self.reloads) >= 2 * self.limit:
+                    del self.reloads[next(iter(self.reloads))]
+                self.reloads[session.page_key] = (self.clock() + RELOAD_SECONDS, session.request_windows)
 
     def lookup(self, auth: str, *, touch=True):
         self.expire()
@@ -597,32 +730,60 @@ class Sessions:
             raise HTTPException(401, "请重新开始探索。")
         if touch:
             session.touched = self.clock()
+            session.claimed = True
         return session
 
     def close(self):
         for session in self.entries.values():
             session.close()
         self.entries.clear()
+        self.reloads.clear()
+        self.dialogues.clear()
 
 
 async def current_session(request: Request, authorization: str = Header(default="")):
     return request.app.state.sessions.lookup(authorization)
 
 
+class PageStart(BaseModel):
+    dialogue: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    page_key: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    resume_key: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+
 @router.post("/session")
-async def create_session(request: Request):
-    return {"token": request.app.state.sessions.create(), "version": 0}
+async def create_session(request: Request, body: PageStart | None = None):
+    pool = request.app.state.sessions
+    if body and body.page_key:
+        token, resumed = pool.start_page(body.page_key, body.resume_key or "", body.dialogue or "")
+        session = pool.entries[token]
+        result = {"token": token, "version": session.version, "resumed": resumed}
+        if body.dialogue:
+            result["continued"] = session.dialogue is not None
+        return result
+    return {"token": pool.create(), "version": 0}
 
 
 class SessionRelease(BaseModel):
+    dialogue: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     model_config = ConfigDict(extra="forbid")
     token: str = Field(min_length=1, max_length=128)
 
 
+class PendingRelease(BaseModel):
+    dialogue: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    model_config = ConfigDict(extra="forbid")
+    page_key: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 @router.post("/session/release", status_code=204)
-async def release_beacon(body: SessionRelease, request: Request):
+async def release_beacon(body: SessionRelease | PendingRelease, request: Request):
     # sendBeacon cannot set Authorization. A late or duplicate release is harmless.
-    request.app.state.sessions.release(body.token)
+    pool = request.app.state.sessions
+    if isinstance(body, PendingRelease):
+        pool.release_pending(body.page_key, body.dialogue or "")
+    else:
+        pool.release(body.token, body.dialogue or "")
 
 
 @router.delete("/session", status_code=204)
@@ -1098,6 +1259,11 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
             (session.detail or {}).get("label") or result.get("detail") or "这个细节",
             session.explanation.get("query", ""),
         )
+    if not question or session.last_question:
+        session.save_answer(result)
+        if "dialogue" in result:
+            # The UI otherwise fetches this same public snapshot after each answer.
+            return {**result, "memory": session.memory.to_public_dict()}
     return result
 
 
@@ -1351,10 +1517,7 @@ async def speak_answer(selection: SpeechSelection, request: Request, session: Se
     if not remote_speech_enabled():
         raise HTTPException(404)
     run = session.run
-    if (selection.version != session.version or selection.selection != session.selection
-            or run is None or not run.terminal.is_set()):
-        raise stale()
-    answer = await run.result()
+    answer = await session.completed_answer(selection)
     active = session.active_answer
     if active is not None and active[:2] == (selection.version, selection.selection):
         answer = active[2]
@@ -1518,6 +1681,8 @@ async def sync_memory(body: MemorySync, session: Session = Depends(current_sessi
             session.waiting_point.remove()
         session.custom_sources.clear()
         session.memory_generation += 1
+        session.dialogue = None
+        session.active_answer = None
         session.memory.reset()
         session.cancel_perspective_warm()
         session.quiz_cache.clear()
@@ -1596,7 +1761,7 @@ def _warm_perspectives(session: Session, perspectives: list, label: str, query: 
         return
     key_base = (session.version, session.selection)
     style = session.memory.persona.content_style
-    live = bool(session.operation and session.operation.live_capture)
+    live = session.live_capture
     generation = session.memory_generation
 
     def expired():
@@ -1642,12 +1807,14 @@ def _warm_perspectives(session: Session, perspectives: list, label: str, query: 
 async def switch_perspective(body: PerspectiveRequest, session: Session = Depends(current_session)):
     """Switch to another real Zhihu author perspective from the current search batch."""
     run = session.run
-    if (body.version != session.version or body.selection != session.selection
-            or run is None or not run.terminal.is_set()
-            or not isinstance(session.explanation, dict)):
+    if not isinstance(session.explanation, dict):
         raise stale()
     previous = session.explanation
-    base = dict(await run.result())
+    base = dict(await session.completed_answer(body))
+    # These describe the prior turn. Never replay stale client memory when
+    # switching authors or carry the previous confirmation into a new reply.
+    base.pop("memory", None)
+    base.pop("dialogue", None)
     if not base.get("sources"):
         raise stale()
     perspectives = previous.get("perspectives") or []
@@ -1656,7 +1823,7 @@ async def switch_perspective(body: PerspectiveRequest, session: Session = Depend
         raise HTTPException(404, "未找到对应的知乎视角。")
     label = (session.detail or {}).get("label") or base.get("detail") or "这个细节"
     query = previous.get("query", "")
-    live = bool(session.operation and session.operation.live_capture)
+    live = session.live_capture
     cache_key = (body.version, body.selection, body.perspective_id)
     explanation = session.perspective_cache.get(cache_key)
     if explanation is None:
@@ -1710,6 +1877,7 @@ async def switch_perspective(body: PerspectiveRequest, session: Session = Depend
     session.memory.replace_photo_answer(detail=label, text=base["text"], guide=base["guide"], mode=base["mode"])
     session.cancel_speech()
     session.active_answer = (body.version, body.selection, base)
+    session.save_answer(base)
     return base
 
 
@@ -1733,13 +1901,11 @@ async def discover_hotspots(body: HotspotsRequest, session: Session = Depends(cu
 async def build_quiz(body: QuizRequest, session: Session = Depends(current_session)):
     """Generate a grounded 3-option Zhihu trivia challenge for the active discovery."""
     run = session.run
-    if (body.version != session.version or body.selection != session.selection
-            or run is None or not run.terminal.is_set()
-            or not isinstance(session.explanation, dict)):
+    if not isinstance(session.explanation, dict):
         raise stale()
     previous = session.explanation
     source = previous.get("source")
-    result = await run.result()
+    result = await session.completed_answer(body)
     if result.get("example") == explore_example.EXAMPLE:
         if result["status"] != "ok" or not previous.get("example_topic"):
             return {"example": explore_example.EXAMPLE, "available": False}

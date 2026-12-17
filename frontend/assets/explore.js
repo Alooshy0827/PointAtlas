@@ -127,6 +127,7 @@
     const snapshot = () => ({version, selection});
     return {
       image() { version++; selection = 0; return snapshot(); },
+      restore(stamp) { version = stamp.version; selection = stamp.selection; },
       point() { selection++; return snapshot(); },
       current(stamp) { return stamp.version === version && stamp.selection === selection; },
       snapshot
@@ -335,6 +336,16 @@
     const el = id => document.getElementById(id);
     const clock = makeClock();
     const homeClient = document.currentScript?.pointAtlasClient;
+    // Vue owns the shared session when embedded. The standalone page also
+    // works against older static deployments without the lifecycle module.
+    let pageSession = null;
+    const lifecycle = !homeClient && document.currentScript?.src
+      ? import("/assets/page-session.mjs").then(mod => {
+          pageSession = mod.pageSession("explore", "/api/explore");
+          return mod;
+        }).catch(() => null)
+      : null;
+    let pageGone = false;
     const call = el("call");
     // 脚本启动前图片可能已加载失败。只回退一次，避免备用图也失败时循环。
     for (const image of document.querySelectorAll?.("img[data-fallback-src]") || []) {
@@ -510,7 +521,7 @@
     // ── 聊天线程呈现层（叠加在现有讲述流程之上，不重写讲述管线）────────────
     // 桌面端左栏整列变成对话记录：用户每次动作是右侧气泡；看山的引导语/讲稿只在
     // 「下一次用户动作开始前」快照成上一轮的两条左侧历史消息，当前轮仍由
-    // .nudge-card + .sheet-card 实时显示，不在这里复制。线程只存内存，不写 storage。
+    // .nudge-card + .sheet-card 实时显示，不在这里复制。刷新时只接续已完成的有效问答。
     const chatThread = document.createElement("div");
     chatThread.className = "chat-thread";
     chatThread.id = "chat-thread";
@@ -4879,7 +4890,8 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
 
     // 离开上一张冻结帧：点位、轮廓、光晕、宝藏描边和放大都必须一起清掉。
     // 只清 marquee 不够：随后 mark() 会按旧 point 再 sync，立刻把上一幕画回实时画面。
-    function clearFrozenExploration() {
+    function clearFrozenExploration(archive = false) {
+      forgetDialogue(archive);
       invalidatePoint();
       cancelLater(awaitReveal);
       awaitReveal = 0;
@@ -5227,8 +5239,10 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     }
 
     function sessionToken() {
+      if (pageGone) return Promise.reject(new DOMException("页面已离开", "AbortError"));
       if (homeClient) {
-        tokenPromise = homeClient.getSession().then(({token, welcome}) => {
+        tokenPromise = homeClient.getSession().then(({token, welcome, restored}) => {
+          attachDialogue(token, restored);
           if (activeSessionToken !== token) {
             activeSessionToken = token;
             memoryWelcome = welcome || "";
@@ -5238,28 +5252,42 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         return tokenPromise;
       }
       if (!tokenPromise) {
-        const creating = post("/session", {}, 12000).then(data => {
+        const begin = () => {
+          if (pageGone) throw new DOMException("页面已离开", "AbortError");
+          return post("/session", pageSession ? {body: pageSession.begin()} : {}, 12000);
+        };
+        const creating = (lifecycle ? lifecycle.then(begin) : begin()).then(async data => {
           if (!data.token) throw new Error("未能开启探索，请再试一次。");
           if (tokenPromise !== creating) {
             sendRelease(data.token);
             throw new DOMException("页面已离开", "AbortError");
           }
           activeSessionToken = data.token;
+          attachDialogue(data.token, pageSession?.accepted(data.continued));
           const stored = buildMemorySyncPayload(readStoredMemory());
           if (stored) {
             const epoch = memoryEpoch;
-            post("/memory", {body: stored, token: data.token}).then(res => {
-              if (epoch !== memoryEpoch) return;
+            const syncing = post("/memory", {body: stored, token: data.token}).then(res => {
+              if (epoch !== memoryEpoch || tokenPromise !== creating) return;
               if (res?.memory) {
                 renderMemory(res.memory);
                 writeStoredMemory(res.memory, { silent: true });
               }
               if (typeof res?.welcome === "string") memoryWelcome = res.welcome;
             }).catch(() => {});
+            if (data.continued) {
+              await syncing;
+              if (tokenPromise !== creating) throw new DOMException("页面已离开", "AbortError");
+            }
           }
           return data.token;
         }).catch(error => {
-          if (tokenPromise === creating) tokenPromise = null;
+          if (tokenPromise === creating) {
+            if (!activeSessionToken && error.status >= 400 && error.status < 500) pageSession?.forget();
+            pageSession?.leave(activeSessionToken, false);
+            activeSessionToken = "";
+            tokenPromise = null;
+          }
           throw error;
         });
         tokenPromise = creating;
@@ -5270,17 +5298,20 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     function invalidateSession(token) {
       if (!token || token !== activeSessionToken) return;
       homeClient?.invalidateSession(token);
+      pageSession?.forget();
       activeSessionToken = "";
       tokenPromise = null;
     }
 
     function releaseSession() {
+      pageGone = true;
       releasedFrame = !!currentFile && !inspiration;
       frameToken = "";
       const token = activeSessionToken;
       activeSessionToken = "";
       tokenPromise = null;
-      if (token && !homeClient) sendRelease(token);
+      if (pageSession) pageSession.leave(token);
+      else if (token && !homeClient) sendRelease(token);
     }
 
     function sendRelease(token) {
@@ -5524,6 +5555,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
 
     async function loadImage(file, restoring = false, fromCamera = restoring && frameFromCamera, resume = null) {
       if (!file) return;
+      forgetDialogue(true);
       if (exampleFile && file !== exampleFile) endExample();
       hideMediaGate();
       const hadDiscoveries = notes.length > 0 || (memoryState?.photo_turns || 0) > 0;
@@ -5935,7 +5967,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       el("reply").textContent = peekText.textContent = responseText = searchAccessBody();
     }
 
-    function present(data, questionText, memEpoch, renamed = false) {
+    function present(data, questionText, memEpoch, renamed = false, replay = false) {
       const detail = data.detail || "这个细节";
       const rejectedName = homeClient && renamed && data.status === "unclear";
       const noVision = visionUnavailable(data);
@@ -5998,13 +6030,13 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       showNote(...labels[data.status], displayBody || (pointUnclear || isMobileViewport() ? responseGuide : ""));
       responseText = displayBody;
       responseVisualNote = data.visual_note || "";
-      vfComplete(data);
-      chainSeal(data);            // 答案到手：补上缺拍（原文 / 证据），封口等收拢
+      if (!replay) vfComplete(data);
+      if (!replay) chainSeal(data);            // 答案到手：补上缺拍（原文 / 证据），封口等收拢
       responseSelection = {version: data.version, selection: data.selection};
       currentRegion = data.status === "unclear" ? null : validRegion(data.region);
       setDetail(data.status === "ok" ? detail : data.detail || "");
       mark(point);
-      morphRegion();
+      if (!replay) morphRegion();
       if (marquee && typeof marquee.setOutcome === "function") marquee.setOutcome(data);
       layoutChanged();
       const source = showSources(data);
@@ -6014,7 +6046,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       if (data.visual_issue === "privacy") lastChildQuestion = "";
       else if (questionText && String(questionText).trim()) lastChildQuestion = String(questionText).trim();
       renderZhihuQuestion(lastZhihuQuestion, lastZhihuQuestionUrl);
-      renderPerspectives(Array.isArray(data.perspectives) ? data.perspectives : []);
+      renderPerspectives(Array.isArray(data.perspectives) ? data.perspectives : [], replay);
       if (data.status === "ok" && responseText.trim()) buildReply(responseText, responseVisualNote);   // 正文按句拆开并挂上 ①②③
       if (currentLabel && (data.status === "ok" || data.status === "no_match")) {
         recordTurn(questionText, source?.author, data);
@@ -6035,6 +6067,19 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         || data.photo_quality === "dark" || data.photo_quality === "blurry");
       el("resume-live").setAttribute("data-emphasis", String(!!suggestRetake));
       renderResponseOptions(data, detail);
+      if (replay) {
+        // Repaint only. No narration, autoplay, journal entry, discovery or memory sync.
+        lastExploreMode = data.mode || "science";
+        setMood(data.narration === "visual_observation" ? "observation" : lastExploreMode);
+        if (source) addQuizButton();
+        else if (data.mode === "companion") showZhihuAskOnly();
+        setHint("可以接着刚才的问题继续问");
+        bodyWait(false);
+        showSheet();
+        chatScrollBottom(true);
+        actions();
+        return;
+      }
       // 先接收本轮记忆，再由 recordAtlasEntry 发出新发现，避免覆盖刚点亮的足迹。
       if (!isExample() && (memEpoch === undefined || memEpoch === memoryEpoch)) {
         if (data.memory) {
@@ -6150,6 +6195,112 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       read(spokenReply());
     }
 
+    // Keep only completed public turns. Never serialize DOM, a partial stream,
+    // a rejected question, the original file/EXIF, or an API bearer.
+    const dialogueStore = () => homeClient?.dialogue || pageSession?.dialogue;
+    let restoredId = "";
+    let dialogueEpoch = 0;
+
+    function forgetDialogue(archive = false) {
+      dialogueEpoch++;
+      restoredId = "";
+      dialogueStore()?.clear(archive);
+    }
+
+    function previewPhoto() {
+      const w = subject.naturalWidth, h = subject.naturalHeight;
+      if (!w || !h) return "";
+      const scale = Math.min(1, 1280 / Math.max(w, h));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(w * scale));
+      canvas.height = Math.max(1, Math.round(h * scale));
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(subject, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/jpeg", 0.85);
+    }
+
+    function rememberDialogue(data, message, replace = false) {
+      const store = dialogueStore();
+      if (!store || !data.dialogue || isExample() || pageGone || !point) return;
+      try {
+        const previous = store.read();
+        const history = (previous?.history || []).slice();
+        if (replace) message = history.pop()?.message || "";
+        history.push({detail: currentLabel, message, text: responseText, guide: responseGuide,
+          author: lastSourceAuthor, speaker: chatCurrentAuthor(), mixed: !!responseVisualNote});
+        const {memory, ...answer} = data;
+        store.remember({
+          answer, history: history.slice(-16), point: {x: point.x, y: point.y},
+          photo: inspiration ? "" : previous?.photo || previewPhoto(),
+          inspiration, fromCamera: frameFromCamera, notes: notes.slice(), nextNoteOrder, correctedName
+        });
+      } catch { store.clear(); }  // A blocked canvas must not interrupt a live answer.
+    }
+
+    function attachDialogue(token, restored) {
+      if (restoredId && restored === restoredId) {
+        frameToken = token;
+        restoredId = "";
+      }
+    }
+
+    function restoreDialogue() {
+      const saved = dialogueStore()?.read();
+      if (!saved || pageGone || currentFile || inspiration || isLive() || clock.snapshot().version) return;
+      try {
+        const {answer, history} = saved;
+        const last = history.at(-1);
+        if (!last) return;
+        if (saved.inspiration) {
+          setInspiration(saved.inspiration);
+        } else {
+          const raw = atob(saved.photo.split(",")[1]);
+          const bytes = new Uint8Array(raw.length);
+          for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+          currentFile = new File([bytes], "继续探索.jpg", {type: "image/jpeg"});
+          previewUrl = URL.createObjectURL(currentFile);
+          subject.setAttribute("src", previewUrl);
+          subjectBackdrop?.setAttribute("src", previewUrl);
+          subject.addEventListener("load", () => { layoutFrame(); mark(point); }, {once: true});
+        }
+        restoredId = answer.dialogue;
+        clock.restore(answer);
+        frameFromCamera = !!saved.fromCamera;
+        correctedName = saved.correctedName || "";
+        point = saved.point;
+        ready = heroSeen = true;
+        notes = saved.notes || [];
+        nextNoteOrder = saved.nextNoteOrder || 1;
+        call.setAttribute("data-explored", "true");
+        el("formats").hidden = el("meta-line").hidden = true;
+        el("file-name").textContent = inspiration || currentFile.name;
+        setMode(frameFromCamera ? "camera" : "still", frameFromCamera);
+        renderTrail();
+        for (const turn of history) {
+          ++chatRound;
+          chatAppendMessage("user", turn.message ? "type" : "point", turn.message || turn.detail, chatRound);
+          if (turn === last) break;
+          if (turn.guide) chatAppendMessage("kanshan", "guide", turn.guide, chatRound, "刘看山");
+          chatAppendMessage("kanshan", "reply", turn.text, chatRound, turn.speaker || turn.author);
+        }
+        conversation = history.slice(-4, -1).filter(turn => turn.detail === last.detail);
+        if (chatToggle) chatToggle.hidden = !isMobileViewport();
+        present(answer, last.message, memoryEpoch, false, true);
+      } catch {
+        forgetDialogue();
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        previewUrl = "";
+        currentFile = point = null;
+        ready = frameFromCamera = false;
+        setInspiration("");
+        chatClear();
+        setMode("still", false);
+        actions();
+      }
+    }
+
     let followupInFlight = false;  // 停止追问仍保留已经确认的落点，首次识别和改名则需要重新确认。
     let busyTimer = 0;      // 「从头像框里长出来再收卡」那 800ms：换落点时要能撤掉
     let revealTimer = 0;    // 兜底展开讲稿那 2600ms：换落点时要能撤掉
@@ -6178,7 +6329,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
 
     async function explore(position, message = "", {rename = false, retryStamp = null, mayRestore = true, emotion = ""} = {}) {
       if (!ready || !position) return;
-      if (!inspiration) ensureMarquee();   // 仅点选照片时加载抠图模型
+      if (!inspiration && (!message || rename)) ensureMarquee();   // 仅点选照片时加载抠图模型
       stayInPlace = false;   // 每一轮先按「正常流程」走；答案回来时再按结果决定要不要留在原地
       if (!message) correctedName = "";
       const nameToRestore = rename ? message : correctedName;
@@ -6186,6 +6337,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         return restorePoint(clock.snapshot().version, position, nameToRestore, message, rename);
       }
       const stamp = retryStamp && clock.current(retryStamp) ? retryStamp : clock.point();
+      const turnEpoch = dialogueEpoch;
       const memEpoch = memoryEpoch;   // 这一轮发出去时的记忆代次：回来时若已换代（清空过）就不许再写记忆
       cancelLater(busyTimer); busyTimer = 0;
       cancelLater(revealTimer); revealTimer = 0;
@@ -6247,6 +6399,21 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       try {
         token = await sessionToken();
         if (!clock.current(stamp)) return;
+        if (restoredId) {
+          // The server restarted or evicted the handoff. Do not silently
+          // upload a preview, repeat an old question or invent context.
+          forgetDialogue();
+          if (message) {
+            question.value = message;
+            typingOpen = true;
+            setMood("stopped");
+            bodyWait(false);
+            showNote("对话已过期", "刚才的问题还在输入框里", inspiration
+              ? "请重新选择灵感，再继续问。" : "请在照片上重新指一下，再继续问。");
+            showSheet();
+            return;
+          }
+        }
         // 主页可能已在后台续期。新会话还没有这张照片，要先重新上传再点选。
         if (mayRestore && !inspiration && currentFile && frameToken !== token) {
           return restorePoint(stamp.version, position, nameToRestore, message, rename);
@@ -6260,7 +6427,9 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         if (data.status === "unavailable" || (!isExample() && !data.visual_issue && data.status === "no_match")) {
           retryAction = () => explore(position, message, {rename, emotion});
         }
-        present(data, rename ? "" : message || inspiration, memEpoch, rename);
+        const questionText = rename ? "" : message || inspiration;
+        present(data, questionText, memEpoch, rename);
+        if (turnEpoch === dialogueEpoch) rememberDialogue(data, questionText);
       } catch (error) {
         if (!clock.current(stamp)) return;
         cancelLater(slowTimer);
@@ -6958,6 +7127,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     }
     el("memory-clear").addEventListener("click", async () => {
       memoryEpoch += 1;
+      forgetDialogue();
       writeStoredMemory(null);
       clearAtlas();
       memoryWelcome = "";
@@ -7475,7 +7645,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       return button;
     }
 
-    function renderPerspectives(items) {
+    function renderPerspectives(items, replay = false) {
       activePerspectives = Array.isArray(items) ? items : [];
       // 2026-12-14 第一行答主名标签：放在 <2 位早返回之前，保证任何时序都与 data-active 同步。
       syncPerspectiveAuthorLabel();
@@ -7540,6 +7710,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       }
       box.append(buildPerspectiveNav(1));
       bindPerspectiveSwipe();
+      if (replay) return;
       if (isNewAnswer) maybeShowPerspectiveHint(box);
       if (isNewAnswer) startPerspectiveAutoplay(activePerspectives);
       // 套图异步接线：首帧先保持首字纯色圆，manifest 到了再切插画；失败静默回退（不阻塞、不报错）
@@ -7549,6 +7720,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
     async function switchPerspective(perspectiveId) {
       if (!responseSelection || perspectiveRequest || busy) return;
       const stamp = clock.snapshot();
+      const turnEpoch = dialogueEpoch;
       perspectiveRequest = stamp;
       pendingPerspectiveId = perspectiveId;
       renderPerspectives(activePerspectives);
@@ -7593,6 +7765,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         if (source) addQuizButton();
         rememberNote(data, source);
         recordAtlasEntry(data.detail || currentLabel, source, false);
+        if (turnEpoch === dialogueEpoch) rememberDialogue(data, "", true);
         setMood(data.mode === "story" ? "story" : "science");
         triggerHop();
         play3d("happy");
@@ -8354,7 +8527,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       imageController?.abort();
       hideMediaGate();
       stopCamera();
-      clearFrozenExploration();
+      clearFrozenExploration(true);
       setInspiration(title);
       currentFile = null;
       frameFromCamera = false;
@@ -8386,9 +8559,10 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       const next = el("hot-sparks-next");
       const dots = el("hot-sparks-dots");
       try {
-        const data = homeClient
-          ? await homeClient.getInspirations()
-          : await readJson(await fetch("/api/explore/inspirations", {cache: "no-store"}));
+        const load = async () => readJson(await fetch("/api/explore/inspirations", {cache: "no-store"}));
+        const cache = lifecycle && await lifecycle;
+        const data = homeClient ? await homeClient.getInspirations()
+          : cache ? await cache.publicData("inspirations", load) : await load();
         const items = Array.isArray(data.items) ? data.items : [];
         if (!items.length) return;
         list.replaceChildren();
@@ -8745,6 +8919,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       avatar.removeAttribute("data-mascot");
     });
     window.addEventListener("pageshow", event => {
+      pageGone = false;
       if (event?.persisted) startMascot3d();
     });
     const initialMemory = readStoredMemory();
@@ -8753,6 +8928,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       window.addEventListener("pointatlas:memory-updated", ev => {
         const detail = ev?.detail || {};
         if (detail.reset) {
+          forgetDialogue();
           memoryEpoch += 1;
           memoryWelcome = "";
           renderMemory({ long_term: [], persona: {}, treasure_history: [], active_quest: null });
@@ -9354,6 +9530,8 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       }).catch(() => { marqueeLoading = false; });   // 加载失败就当没这层效果，不影响探索
     }
     if (marqueeEager) ensureMarquee();
+    if (homeClient) restoreDialogue();
+    else lifecycle?.then(restoreDialogue);
   }
 
   if (typeof module !== "undefined" && module.exports) {
