@@ -76,7 +76,12 @@ VISION_DOMAINS = (
 _QWEN_HIERARCHY = (
     '先判断绿色准星中心的实际落点 target，只能是 part、object、background、unclear 之一。'
     '中心直接压在可辨识的构件、纹理、孔洞、透明部位、器官或功能标志上就选 part，'
-    'part 填这个部件在科普中的通用名称，object 填它所属的整体。标志只描述功能类型，不转录内容。'
+    'object 填落点所属、能单独辨认的完整实物，不要写大场景；part 填直接所指的常用部件名。'
+    'target 是 part 时另填 part_role。可单独解释用途的一级构件、操作标志、真实生物器官选 component，'
+    '应填构件或器官的通称，不要细分成它的缝线、色斑或边角。'
+    '纹理、装饰、雕画中的形象、实物自身的某一面、颜色、材料、微小附属件或局部形状选 detail。'
+    '请优先选最小的有独立意义的实物作为 object，保留物种或器物通称，避免猜测专名。'
+    '实物造型模仿生物时，雕塑上的器官只是装饰。标志只描述功能类型，不转录内容。'
     '实物轮廓内没有更具体部位才选 object。中心是虚化景物、空隙、空白底色或无特征的平面选 background。'
     '模糊遮挡无法分辨选 unclear。后两者 object 和 part 必须留空，不要用附近最显眼的实物补齐。'
     '先确认中心是实心结构、反光面、开口还是印刷标志。不能把螺纹中心当开口，把印着的标记当成孔。'
@@ -86,7 +91,7 @@ _QWEN_HIERARCHY = (
     + '、'.join(VISION_DOMAINS) + '中选一个，未知留空。confidence 为落点识别的可信度，0到1。'
     'bbox 框住整个所指实物，可另给 part_bbox 框住部件。两个框都用第一张整图归一化的'
     '[左上角x,左上角y,宽,高]，均须包含落点，无法确定就给空数组。'
-    '格式 {"target":"","object":"","part":"","scene":"","scene_terms":[],"domain":"","confidence":0,"bbox":[],"part_bbox":[]}。'
+    '格式 {"target":"","object":"","part":"","part_role":"","scene":"","scene_terms":[],"domain":"","confidence":0,"bbox":[],"part_bbox":[]}。'
 )
 _HIERARCHY_SCHEMA = {
     "type": "object",
@@ -466,6 +471,8 @@ async def point_hierarchy(path, x, y, *, provider="local", zoomed=False):
                 target = raw.get("target")
                 if target is not None:
                     result["target"] = target if target in ("part", "object", "background", "unclear") else "unclear"
+                if target == "part" and raw.get("part_role") in ("component", "detail"):
+                    result["part_role"] = raw["part_role"]
                 if isinstance(raw.get("scene"), str) and len(raw["scene"]) <= 24:
                     result["scene"] = raw["scene"].strip()
                 if isinstance(raw.get("scene_terms"), list):
@@ -635,8 +642,11 @@ async def identify(path, x, y, need_scene=False, *, scene_hint=""):
 HOTSPOTS_PROMPT = (
     "帮 6-12 岁孩子在这张照片里找出 3 到 4 个最值得好奇探索的物体或局部细节，"
     "优先挑有意思、能讲出原理或故事的具体物件（避开空白背景、人名、品牌商标和隐私文字）。"
-    "只返回 JSON 对象，格式为："
-    '{"hotspots":[{"x":0.5,"y":0.5,"label":"2-6字中文普通名词","teaser":"8-16字引发好奇的短问句"}]}。'
+    "每个热点的 label 应该能独立辨认，局部要在 context 填它所属的具体实物，整体则填所在场景的类别名。"
+    "只用通用名词，不能确定就留空，不要抄录照片上的文字。domain 只能从"
+    + "、".join(VISION_DOMAINS) + "中选一个，不确定留空。只返回 JSON 对象，格式为："
+    '{"hotspots":[{"x":0.5,"y":0.5,"label":"2-6字中文普通名词","teaser":"8-16字引发好奇的短问句",'
+    '"context":"","domain":""}]}。'
     "x 和 y 是该目标中心点在整张图里的归一化坐标（0.08 到 0.92 之间），点之间尽量分散开。"
     "不要输出 Markdown 或任何多余说明。"
 )
@@ -708,6 +718,11 @@ def _parse_hotspots(raw: str) -> list[dict]:
             "label": label,
             "teaser": teaser,
         })
+        context = safe_open_noun(item.get("context"))
+        if context and context != label:
+            cleaned[-1]["context"] = context
+        if item.get("domain") in VISION_DOMAINS:
+            cleaned[-1]["domain"] = item["domain"]
         if len(cleaned) >= 4:
             break
     return cleaned

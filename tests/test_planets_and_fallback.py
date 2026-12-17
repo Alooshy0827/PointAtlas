@@ -132,8 +132,8 @@ class CredentialsAndFallbackTests(unittest.IsolatedAsyncioTestCase):
             AsyncMock(side_effect=[zhida_narrator.ZhidaUnavailable(), {"status": "ok", "text": "ok"}]),
         ) as mock_cli:
             with self.assertRaises(zhida_narrator.ZhidaUnavailable):
-                await zhida_narrator._request("first")
-            result = await zhida_narrator._request("retry")
+                await zhida_narrator._request("first", provider="zhida")
+            result = await zhida_narrator._request("retry", provider="zhida")
         self.assertEqual(result, {"status": "ok", "text": "ok"})
         self.assertEqual(mock_cli.await_count, 2)
         self.assertIsInstance(zhihu_search.SearchUnavailable(), Exception)

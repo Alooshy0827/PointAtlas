@@ -111,6 +111,7 @@ class Point(Selection):
     zoomed: bool = False
     live_capture: bool = False
     inspiration: str = Field(default="", max_length=38)
+    hotspot_id: str = Field(default="", max_length=12, pattern=r"^(?:h[1-4])?$")
 
 
 class MemorySync(BaseModel):
@@ -483,13 +484,13 @@ class Session:
     explanation: dict | None = None
     active_answer: tuple[int, int, dict] | None = None
     quiz_cache: dict[tuple[int, str, str, str], dict] = field(default_factory=dict)
-    # 其它视角的讲述先在后台写好存这儿：点「另一视角」时直接端出来，不用等直答再想 3 秒
+    # 按会话缓存其他视角的讲述，切换答主时可直接复用。
     perspective_cache: dict[tuple[int, int, str], dict] = field(default_factory=dict)
     perspective_tasks: list[asyncio.Task] = field(default_factory=list, repr=False)
     topic_tasks: dict[str, asyncio.Task] = field(default_factory=dict, repr=False, compare=False)
     last_status: str = ""
     last_question: str = ""
-    first_tellings: dict[tuple[str, str, str, str, bool], dict] = field(default_factory=dict)
+    first_tellings: dict[tuple[str, str, str, str, bool, str | None], dict] = field(default_factory=dict)
     memory: CompanionMemory = field(default_factory=CompanionMemory)
     memory_generation: int = 0
     custom_sources: dict[tuple[str, str], str] = field(default_factory=dict, repr=False)
@@ -954,11 +955,41 @@ def _safe_question(question):
             and is_explore_safe(question, stage="input", age=7) else "")
 
 
+def _selected_hotspot(frame, point):
+    """A scan button names a topic that the child explicitly chose on this frame."""
+    if (not point.hotspot_id or point.interaction != "direct" or point.question
+            or point.zoomed or point.rename or not frame.hotspots):
+        return None
+    from backend.agents.object_detail import safe_open_noun
+    for spot in frame.hotspots:
+        if (spot["id"] == point.hotspot_id and spot["x"] == point.x and spot["y"] == point.y
+                and (label := safe_open_noun(spot["label"]))):
+            # A short pin label can refer to different things in different scenes.
+            # Keep only vetted visual context, never the generated teaser.
+            return {"status": "recognized", "label": label, "object": "", "open_label": True,
+                    "method": "hotspot", "point_target": "object",
+                    "scene_context": safe_open_noun(spot.get("context", "")),
+                    "domain": spot.get("domain", "")}
+    return None
+
+
+def _drill_detail(parent):
+    detail = {**parent, "label": parent["sub_detail"], "object": parent["label"],
+              "method": "point_name", "point_hierarchy": True}
+    if parent.get("point_target") == "object":
+        detail["point_target"] = "part"
+    detail.pop("sub_detail")
+    detail.pop("sub_detail_query", None)
+    if "sub_detail_bbox" in detail:
+        detail["bbox"] = detail.pop("sub_detail_bbox")
+    return detail
+
+
 def _keep_point(session, point, detail, question):
     """Remember a recognized detail for button and voice retries, never a partial telling."""
     frame = session.frame
-    stable_label = not point.zoomed and (detail.get("point_target") or not detail.get("point_hierarchy")
-                                        or detail.get("sub_detail"))
+    stable_label = (not point.zoomed and not point.hotspot_id
+                    and (detail.get("point_target") or not detail.get("point_hierarchy") or detail.get("sub_detail")))
     if (frame is not None and point.interaction == "direct" and not question and detail.get("status") == "recognized"
             and (stable_label or detail.get("method") == "child_confirmed")):
         pixel = round(point.x * (frame.width - 1)), round(point.y * (frame.height - 1))
@@ -1022,12 +1053,7 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
         if previous and prior_answer:
             detail["previous_explanation"] = prior_answer
     elif drill:
-        detail = {**drill, "label": drill["sub_detail"], "object": drill["label"],
-                  "method": "point_name", "point_hierarchy": True}
-        detail.pop("sub_detail")
-        detail.pop("sub_detail_query")
-        if "sub_detail_bbox" in detail:
-            detail["bbox"] = detail.pop("sub_detail_bbox")
+        detail = _drill_detail(drill)
         question = ""
     elif is_retry_cmd:
         # Repeat the failed follow-up when there is one, otherwise retry the
@@ -1056,9 +1082,12 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
         question = ""
     else:
         hint = question if point.rename or (previous and previous["status"] != "recognized") else ""
-        detail = frame.labels.get(pixel) if point.interaction == "direct" and not hint and not point.zoomed else None
-        if detail and detail.get("sub_detail") and detail["label"] in session.memory.photo_items:
-            detail = None
+        detail = _selected_hotspot(frame, point)
+        if detail is None and point.interaction == "direct" and not hint and not point.zoomed:
+            detail = frame.labels.get(pixel)
+            if detail and detail.get("sub_detail") and detail["label"] in session.memory.photo_items:
+                # The same tap can reuse the validated part and its own box.
+                detail = _drill_detail(detail) if detail.get("point_target") == "object" else None
         if detail is None:
             await run.progress("stage", {"stage": "vision"})
             with timed("vision"):
@@ -1107,6 +1136,8 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
     matched = False
     if status == "recognized":
         run.recognized = (detail, question, prior_answer)
+        if detail.get("point_target") == "part" and detail.get("object"):
+            result["object_name"] = detail["object"]
         await run.progress("recognized", {"detail": result["detail"], "region": result["region"]})
         key = (detail.get("object", ""), detail["label"], detail.get("scene_context", ""),
                detail.get("domain", ""), point.live_capture, detail.get("point_target"))
@@ -1125,6 +1156,9 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
                 result["visual_issue"] = "unclear"
         if explanation is None:
             query_detail = dict(detail)
+            if (not question and detail.get("point_target") == "part"
+                    and detail.get("point_hierarchy") and detail.get("object")):
+                query_detail["allow_owner_context"] = True
             if preferred_kind:
                 query_detail["preferred_kind"] = preferred_kind
             query_detail["persona_style"] = content_style
@@ -1181,6 +1215,8 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
             "unavailable" if explanation["status"] == "unavailable" else "no_match"),
             text=explanation["text"], mode=explanation["kind"], narration=explanation.get("narration", "none"),
             sources=[source] if matched else [], query=explanation.get("query", ""))
+        if explanation.get("source_subject"):
+            result["source_subject"] = explanation["source_subject"]
         if result.get("visual_note"):
             # Only the general explanation carries a citation.
             result["text"] = result["visual_note"] + "说到原因，" + result["text"]
@@ -1220,7 +1256,7 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
             prev_items = [item for item in session.memory.photo_items if item and item != result["detail"]]
             other_item = _other_scene_hint(result["detail"], scene_terms)
             need_intro = (not question and cached_telling is None
-                          and result["narration"] in {"zhida", "excerpt"})
+                          and result["narration"] in {"zhida", "qwen", "excerpt"})
             # Optional framing must not consume the last second of an audited answer.
             intro = ""
             # A verified answer should not wait another full provider call for
@@ -1232,7 +1268,9 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
                             label=result["detail"],
                             spoken_text=result.get("text", ""),
                             mode=result["mode"],
-                            need_intro=need_intro,
+                            # A creative definition is not part of the checked
+                            # passage. For Qwen, introduce only the visual label.
+                            need_intro=need_intro and result["narration"] != "qwen",
                             sub_detail=sub_detail,
                             other_item=other_item,
                             prev_item=prev_items[-1] if prev_items else "",
@@ -1247,7 +1285,7 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
             # concatenating, caching or recording them in conversation memory.
             framing = audit_narration_rules(text=intro or result["text"], guide=guide,
                                             live_capture=point.live_capture)
-            if not framing.passed:
+            if not framing.passed or result["narration"] == "qwen":
                 intro = ""
             if not framing.guide_ok:
                 guide = ""
@@ -1321,16 +1359,16 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
                              and explanation["source"] == prior_answer.get("source"))
         if not repeating_excerpt:
             session.explanation = explanation
-        if (matched and not question and result["narration"] == "zhida"
+        if (matched and not question and result["narration"] in {"zhida", "qwen"}
                 and content_style == session.memory.persona.content_style):
             if key not in session.first_tellings and len(session.first_tellings) >= 32:
                 del session.first_tellings[next(iter(session.first_tellings))]
             session.first_tellings[key] = {k: v for k, v in explanation.items() if k != "guide"}
-    # 其它视角的讲稿现在就后台写好：点「另一视角」时不用再等直答想 3 秒
+    # 其他视角也走同一讲解通道，提前生成以减少切换时的等待。
     if matched and isinstance(session.explanation, dict) and session.explanation.get("perspectives"):
         _warm_perspectives(
             session, session.explanation["perspectives"],
-            (session.detail or {}).get("label") or result.get("detail") or "这个细节",
+            result.get("source_subject") or (session.detail or {}).get("label") or result.get("detail") or "这个细节",
             session.explanation.get("query", ""),
         )
     if not question or session.last_question:
@@ -1496,7 +1534,7 @@ def _strip_author_for_speech(text: str, answer: dict) -> str:
         if isinstance(src, dict) and str(src.get("author") or "").strip()
     ]
     author_patterns = [re.escape(a) for a in dict.fromkeys(authors)]
-    if not author_patterns and answer.get("narration") in {"zhida", "excerpt"}:
+    if not author_patterns and answer.get("narration") in {"zhida", "qwen", "excerpt"}:
         author_patterns.append(r"[^，。！？：:\s]{1,32}")
     for pat in author_patterns:
         cleaned = re.sub(rf"结合知乎作者{pat}的(?:解释|分享)来说[，,：:]\s*", "", cleaned)
@@ -1820,11 +1858,7 @@ async def stop(selection: Selection, session: Session = Depends(current_session)
 
 
 def _warm_perspectives(session: Session, perspectives: list, label: str, query: str):
-    """后台把其它视角的讲述先写好。
-
-    点「另一视角」原本要等直答现场重新组织一段话（约 3 秒），体感像卡住；
-    答案一给出就在后台把另外几张卡讲稿写好存进 session，点的时候直接端出来。
-    """
+    """后台串行准备其他视角的讲述，只在当前图片和选择仍有效时缓存。"""
     active_id = (session.explanation or {}).get("active_perspective_id", "p0")
     pending = [
         p for p in perspectives or ()
@@ -1895,7 +1929,8 @@ async def switch_perspective(body: PerspectiveRequest, session: Session = Depend
     picked = next((p for p in perspectives if isinstance(p, dict) and p.get("id") == body.perspective_id), None)
     if picked is None:
         raise HTTPException(404, "未找到对应的知乎视角。")
-    label = (session.detail or {}).get("label") or base.get("detail") or "这个细节"
+    selected = (session.detail or {}).get("label") or base.get("detail") or "这个细节"
+    label = base.get("source_subject") or selected
     query = previous.get("query", "")
     live = session.live_capture
     cache_key = (body.version, body.selection, body.perspective_id)
@@ -1918,6 +1953,8 @@ async def switch_perspective(body: PerspectiveRequest, session: Session = Depend
     if not matched:
         raise HTTPException(422, explanation.get("text") or "这个视角暂时无法讲述。")
     session.perspective_cache[cache_key] = explanation
+    if label != selected:
+        explanation = {**explanation, "text": f"这一篇也讲的是{label}。{explanation['text']}"}
     base.update(
         status="ok",
         text=explanation["text"],
@@ -1948,7 +1985,7 @@ async def switch_perspective(body: PerspectiveRequest, session: Session = Depend
         "narration": explanation.get("narration", "zhida"),
         "active_perspective_id": body.perspective_id,
     }
-    session.memory.replace_photo_answer(detail=label, text=base["text"], guide=base["guide"], mode=base["mode"])
+    session.memory.replace_photo_answer(detail=selected, text=base["text"], guide=base["guide"], mode=base["mode"])
     session.cancel_speech()
     session.active_answer = (body.version, body.selection, base)
     session.save_answer(base)
@@ -1968,7 +2005,10 @@ async def discover_hotspots(body: HotspotsRequest, session: Session = Depends(cu
         if session.closed or body.version != session.version or session.frame is not frame:
             raise stale()
         frame.hotspots = hotspots
-    return {"version": body.version, "hotspots": list(frame.hotspots)}
+    return {"version": body.version, "hotspots": [
+        {k: v for k, v in spot.items() if k in ("id", "x", "y", "label", "teaser")}
+        for spot in frame.hotspots
+    ]}
 
 
 @router.post("/quiz")
@@ -1986,7 +2026,7 @@ async def build_quiz(body: QuizRequest, session: Session = Depends(current_sessi
         return explore_example.quiz(previous["example_topic"])
     if not result.get("sources") or not isinstance(source, dict) or not source.get("evidence"):
         return {"available": False}
-    label = (session.detail or {}).get("label") or result.get("detail") or "这个细节"
+    label = result.get("source_subject") or (session.detail or {}).get("label") or result.get("detail") or "这个细节"
     cache_key = (body.version, label, source_md5(source) or source.get("url", ""), source["evidence"])
     if cache_key in session.quiz_cache:
         return dict(session.quiz_cache[cache_key])

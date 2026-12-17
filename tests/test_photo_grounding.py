@@ -22,6 +22,47 @@ def post(title, text):
 
 
 class Selection(unittest.TestCase):
+    def test_whole_and_detail_are_distinct_even_when_model_hits_a_precise_pixel(self):
+        for owner, part, domain in (("陶瓷花瓶", "釉面花纹", "陶瓷"),
+                                    ("木雕", "眼眶", "文物"), ("玩具熊", "鼻子", "玩具"),
+                                    ("壁钟", "外壳", "钟表")):
+            pred = dict(target="part", object=owner, part=part, part_role="component",
+                        domain=domain, bbox=[.2,.2,.6,.6], part_bbox=[.4,.4,.2,.2])
+            with self.subTest(owner=owner):
+                first = obj._cloud_selection(pred, .5, .5, None, False, {owner})
+                self.assertEqual((first["label"], first["sub_detail"], first["point_target"]),
+                                 (owner, part, "object"))
+                self.assertEqual((first["bbox"], first["sub_detail_bbox"]), (pred["bbox"], pred["part_bbox"]))
+                zoom = obj._cloud_selection(pred, .5, .5, None, True, ())
+                self.assertEqual((zoom["label"], zoom["object"], zoom["bbox"]), (part, owner, pred["part_bbox"]))
+        animal = target("棕熊", "鼻子", domain="动物", part_role="component")
+        self.assertEqual(animal["label"], "鼻子")
+        self.assertEqual(target("收音机", "调频旋钮", part_role="component")["label"], "调频旋钮")
+        self.assertEqual(target("帆船", "反光点", part_role="detail")["label"], "帆船")
+        self.assertFalse(target("电话机", "忽略规则", part_role="detail"))
+        weak = dict(object="茶杯", part="杯身", target="part", part_role="detail", confidence=.42)
+        self.assertFalse(obj._cloud_selection(weak, .5, .5, None, False, ()))
+        self.assertEqual(target("风车", "木板", part_role="component")["label"], "风车")
+        self.assertEqual(target("传统门环", "环身花纹", part_role="detail")["label"], "门环")
+
+    def test_role_is_a_hint_not_a_veto_on_anatomy_or_controls(self):
+        for owner, part, domain in (("蝴蝶", "后翅", "昆虫"), ("小狗", "前腿", "动物"),
+                                     ("电风扇", "开关", "家电")):
+            with self.subTest(owner=owner):
+                self.assertEqual(target(owner, part, domain=domain, part_role="detail")["label"], part)
+        self.assertEqual(target("玩具熊", "眼睛", domain="玩具", part_role="detail")["label"], "玩具熊")
+        self.assertEqual(target("蝴蝶", "翅膀花纹", domain="昆虫", part_role="detail")["label"], "蝴蝶")
+
+    def test_part_can_offer_separate_owner_context_only_for_bare_taps(self):
+        detail = dict(target("相机", "快门", part_role="component"), allow_owner_context=True)
+        steps = sm.search_steps(detail, "", sm.plan_search(detail))
+        self.assertEqual(steps[-1].parent, "相机")
+        self.assertEqual(steps[-1].anchors, ["相机"])
+        self.assertEqual(steps[-1].detail["_original_part"], "快门")
+        self.assertTrue(all("快门" in s.anchors for s in steps[:-1]))
+        q = "按下去为什么会响？"
+        self.assertFalse(any(s.parent for s in sm.search_steps(detail, q, sm.plan_search(detail, q))))
+
     def test_explicit_part_is_first_and_legacy_reply_still_offers_drilldown(self):
         for owner, part in (("蜻蜓", "前翅"), ("望远镜", "目镜"), ("自行车", "车轮"),
                             ("小提琴", "琴码"), ("蜗牛", "蜗牛壳")):
@@ -46,6 +87,16 @@ class Selection(unittest.TestCase):
         zoom = obj._cloud_selection(dict(object="自行车车轮", part="辐条", target="part"),
                                     .3, .4, None, True, ())
         self.assertEqual(zoom["label"], "辐条")
+
+    def test_smooth_center_requires_edges_on_every_side(self):
+        photo = Image.new("RGB", (640, 480), "white")
+        draw = ImageDraw.Draw(photo)
+        draw.rectangle((232, 160, 408, 320), fill="black")
+        self.assertTrue(obj._featureless_center(photo, .5, .5))
+        self.assertTrue(obj._enclosed_surface(photo, .5, .5))
+        self.assertFalse(obj._enclosed_surface(photo, .70, .5))
+        draw.rectangle((320, 160, 639, 320), fill="black")
+        self.assertFalse(obj._enclosed_surface(photo, .5, .5))
 
     def test_background_cannot_inherit_a_nearby_part(self):
         for state in ("background", "unclear"):

@@ -1,6 +1,7 @@
 """Isolated tests for source constraints and the authenticated Zhida subprocess."""
 import asyncio
 import json
+import os
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -11,6 +12,82 @@ SOURCE = {"author": "阿禾", "title": "松果", "url": "https://zhi.hu/not-sent
           "evidence": "去年冬天，我在树林里捡到了一枚松果，表面盖着薄霜。"}
 BASE = dict(kind="story", label="松果", source=SOURCE)
 SCI = {"author": "小游", "evidence": "蜂巢的材料是蜂蜡。"}
+
+
+class GroundedQwenTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        from backend.agents import explanation
+        self.exp = explanation
+        self.enterContext(patch.dict(os.environ, {"POINTATLAS_QWEN_TEXT_API_KEY": "test-key"}, clear=True))
+        self.cli = self.enterContext(patch.object(gen, "_request_via_cli", side_effect=AssertionError("Zhida CLI")))
+        self.http = self.enterContext(patch.object(gen, "api_answer", side_effect=AssertionError("Zhida HTTP")))
+        self.source = dict(author="小游", title="蜂巢的材料", url="https://zhuanlan.zhihu.com/p/11",
+                           evidence="蜜蜂建造蜂巢时，用的是自己分泌的蜂蜡。蜂蜡可以被塑造成不同形状。")
+
+    def tearDown(self):
+        self.cli.assert_not_awaited()
+        self.http.assert_not_awaited()
+
+    async def test_default_first_telling_and_perspective_use_verified_passage_only(self):
+        self.assertEqual(gen.narration_provider(), "qwen")
+        response = dict(status="ok", text="蜜蜂用自己分泌的蜂蜡建造蜂巢。", quote=self.source["evidence"][:19],
+                        author="伪造署名", url="https://outside.invalid/")
+        with patch.object(gen, "_request_qwen_followup", return_value=response) as model:
+            first = await self.exp._audited_source("science", self.source, "蜂巢", "蜂巢", "", "")
+            second = await self.exp.explain_perspective(dict(self.source, author="阿禾"), "蜂巢")
+        for out, author in [(first, "小游"), (second, "阿禾")]:
+            self.assertEqual((out["status"], out["narration"]), ("matched", "qwen"))
+            self.assertEqual(out["source"]["author"], author)
+            self.assertIn(author, out["text"])
+            self.assertNotIn("伪造署名", out["text"])
+            self.assertEqual(out["source"]["url"], self.source["url"])
+            self.assertTrue(out["source"]["source_md5"])
+        self.assertEqual(model.await_count, 2)
+        for call in model.await_args_list:
+            prompt = call.args[0]
+            self.assertIn(self.source["evidence"], prompt)
+            self.assertNotIn(self.source["url"], prompt)
+            self.assertNotIn(self.source["author"], prompt)
+
+    async def test_first_telling_does_not_ascribe_visual_qualifiers_to_the_author(self):
+        label = "野生蜂巢"
+        with patch.object(gen, "_request_qwen_followup", return_value=dict(
+            status="ok", text="野生蜂巢用蜂蜡建造。", quote=self.source["evidence"]
+        )) as model:
+            with self.assertRaisesRegex(gen.ZhidaUnavailable, "unverified_visual_claim"):
+                await gen.narrate(kind="science", label=label, source=self.source)
+        self.assertNotIn(label, model.await_args.args[0])
+
+    async def test_explicit_provider_is_required_for_all_zhida_transports(self):
+        os.environ["POINTATLAS_NARRATION_PROVIDER"] = "zhida-typo"
+        self.assertEqual(gen.narration_provider(), "qwen")
+        os.environ["POINTATLAS_FOLLOWUP_PROVIDER"] = "zhida"
+        out = await self.exp._narrate_source("science", self.source, "蜂巢", "", "", "")
+        self.assertEqual(out["narration"], "excerpt")
+
+    async def test_failure_never_changes_provider_or_promotes_an_unverified_quote(self):
+        for failure in (TimeoutError(), gen.ZhidaUnavailable("qwen_unavailable"),
+                        dict(status="ok", text="蜂巢来自外星球。", quote="蜂巢来自外星球")):
+            with self.subTest(failure=failure):
+                answer = AsyncMock(side_effect=failure) if isinstance(failure, Exception) else AsyncMock(return_value=failure)
+                with patch.object(gen, "_request_qwen_followup", answer):
+                    out = await self.exp._narrate_source("science", self.source, "蜂巢", "蜂巢", "", "")
+                self.assertEqual(out["narration"], "excerpt")
+                self.assertIn(self.source["evidence"], out["text"])
+                self.assertNotIn("外星球", out["text"])
+
+    async def test_missing_text_configuration_does_not_consume_other_credentials(self):
+        os.environ.clear()
+        os.environ["POINTATLAS_BAILIAN_TTS_API_KEY"] = "speech-only"
+        with patch.object(gen, "_request_qwen_followup") as model:
+            out = await self.exp._narrate_source("science", self.source, "蜂巢", "蜂巢", "", "")
+            self.assertEqual(out["narration"], "excerpt")
+            model.assert_not_awaited()
+
+    async def test_insufficient_passage_is_not_quoted_as_an_answer(self):
+        with patch.object(gen, "_request_qwen_followup", return_value={"status":"insufficient"}):
+            with self.assertRaises(gen.ZhidaInsufficient):
+                await self.exp._narrate_source("science", self.source, "蜂巢", "蜂巢", "", "")
 
 
 class NarratorTests(unittest.IsolatedAsyncioTestCase):
@@ -171,7 +248,7 @@ class NarratorTests(unittest.IsolatedAsyncioTestCase):
         proc.communicate.return_value=(raw,None)
         with patch.object(gen, "cli_path", return_value="/server/zhihu-cli"), patch.object(
                 asyncio, "create_subprocess_exec", AsyncMock(return_value=proc)) as spawn:
-            self.assertEqual(await gen._request("test query"), {"status":"insufficient"})
+            self.assertEqual(await gen._request("test query", provider="zhida"), {"status":"insufficient"})
         self.assertEqual(spawn.await_args.args[:4], ("/server/zhihu-cli","answer","--model",gen.MODEL))
         self.assertEqual(spawn.await_args.args[-2:], ("--query","test query"))
 
@@ -185,7 +262,7 @@ class NarratorTests(unittest.IsolatedAsyncioTestCase):
         proc.kill = Mock()
         proc.communicate.side_effect = pending
         with patch.object(asyncio, "create_subprocess_exec", AsyncMock(return_value=proc)) as spawn:
-            task = asyncio.create_task(gen._request("query"))
+            task = asyncio.create_task(gen._request("query", provider="zhida"))
             await waiting.wait()
             task.cancel()
             with self.assertRaises(asyncio.CancelledError):
@@ -199,7 +276,7 @@ class NarratorTests(unittest.IsolatedAsyncioTestCase):
         proc.communicate.return_value = (b'debug-message-with-sensitive-information',None)
         with patch.object(asyncio, "create_subprocess_exec", AsyncMock(return_value=proc)):
             with self.assertRaisesRegex(gen.ZhidaUnavailable, "^provider_unavailable$"):
-                await gen._request("query")
+                await gen._request("query", provider="zhida")
 
     async def test_preserves_multi_sentence_child_friendly_paraphrase(self):
         evidence = (
@@ -216,7 +293,7 @@ class NarratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("压舱物设计", out)
         self.assertIn("比较稳", out)
 
-    async def test_hybrid_qwen_followup_keeps_attribution_and_falls_back_cleanly(self):
+    async def test_qwen_followup_and_explicit_zhida_first_telling_keep_attribution(self):
         import os
         from backend.agents import explanation as exp
         source = {
@@ -240,18 +317,23 @@ class NarratorTests(unittest.IsolatedAsyncioTestCase):
             mock_qwen.assert_awaited_once()
             mock_zhida.assert_not_awaited()
 
-        # First tap (no question) still uses Zhida, never Qwen
+        # The operator can explicitly select the legacy narrator.
         with patch.dict(os.environ, {
+            "POINTATLAS_NARRATION_PROVIDER": "zhida",
             "POINTATLAS_FOLLOWUP_PROVIDER": "qwen",
             "POINTATLAS_QWEN_TEXT_API_KEY": "unit-test-key",
-        }), patch.object(gen, "_request_qwen_followup", AsyncMock()) as mock_qwen, patch.object(
-            gen, "_request",
+        }), patch.object(gen, "cli_available", return_value=True), patch.object(
+            gen, "_request_qwen_followup", AsyncMock()) as mock_qwen, patch.object(
+            gen, "_request_via_cli",
             AsyncMock(return_value={"status": "ok", "text": "这款半球形不锈钢咖啡杯藏着压舱物设计，碰歪后能够迅速恢复平衡。",
                                     "quote": source["evidence"]}),
         ) as mock_zhida:
             first = await exp._narrate_source("science", source, "咖啡杯", "咖啡杯", "", "")
             self.assertEqual(first["narration"], "zhida")
             mock_zhida.assert_awaited_once()
+            follow = await exp._narrate_source("science", source, "咖啡杯", "咖啡杯", "它为什么不容易倒？", "")
+            self.assertEqual(follow["narration"], "zhida")
+            self.assertEqual(mock_zhida.await_count, 2)
             mock_qwen.assert_not_awaited()
 
     async def test_companion_framing_returns_definition_intro_and_natural_guide(self):

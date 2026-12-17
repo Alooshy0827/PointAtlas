@@ -419,7 +419,7 @@ def create_app(*, model_lifespan=nullcontext):
             page = page.replace('id="mic"', 'id="mic" data-remote-asr="true"', 1)
             notices.append("<p>使用语音提问时，录音将发送给阿里云百炼识别。请避开姓名、住址和联系方式。</p>")
         if cloud_followup:
-            notices.append("<p>生成追问回复和互动引导时，经过筛查的提问和近期对话文字可能发送给阿里云百炼。</p>")
+            notices.append("<p>生成讲解、追问回复和互动引导时，选中的知乎片段、经过筛查的提问和近期对话文字可能发送给阿里云百炼。</p>")
         if notices:
             page = page.replace("<!-- speech-provider-notice -->", "\n".join(notices))
         return HTMLResponse(page)

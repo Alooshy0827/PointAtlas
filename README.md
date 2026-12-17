@@ -106,11 +106,13 @@ py -3.12 -m venv .venv
 | 知乎检索和直答 | 用运行服务的系统账户安装并认证 `zhihu-cli`，或设置开放平台的 `POINTATLAS_ZHIHU_ACCESS_SECRET`。同时配置时优先走 CLI，CLI 不可用时可切换到 HTTP API。 |
 | 本机识图 | 默认 `POINTATLAS_VISION_PROVIDER=local`。准备 [Qwen3-VL 权重与推理程序](#本机识图)，无需云端视觉密钥。 |
 | 云端识图 | `POINTATLAS_VISION_PROVIDER=qwen` 配 `POINTATLAS_QWEN_VISION_API_KEY`，或 `POINTATLAS_VISION_PROVIDER=deepseek` 配 `POINTATLAS_DEEPSEEK_API_KEY`。 |
-| 讲解与追问 | 首讲默认使用知乎直答 `zhida-fast-1p5`。追问默认 `POINTATLAS_FOLLOWUP_PROVIDER=zhida`。改为 `qwen` 并设置 `POINTATLAS_QWEN_TEXT_API_KEY` 可用百炼文本模型。 |
+| 讲解与追问 | 首讲、追问和多观点默认由千问根据知乎搜索返回的片段生成。设置 `POINTATLAS_QWEN_TEXT_API_KEY` 启用文本通道，默认模型为 `qwen-plus`。只有手动设置 `POINTATLAS_NARRATION_PROVIDER=zhida` 并重启，才会使用知乎直答 `zhida-fast-1p5`。 |
 | 语音 | 默认 `POINTATLAS_REMOTE_TTS=0`，网页只显示文字。开启并配置定制语音后才能朗读。语音输入优先走百炼转写，未启用时可用浏览器支持的语音识别，也可以打字。 |
 | 知乎登录 | 只在需要账号昵称、收藏等功能时配置 OAuth。匿名探索可用。 |
 
 ### 儿童探索的语义复核
+
+默认的 `POINTATLAS_NARRATION_PROVIDER=qwen` 模式不调用知乎直答。知乎搜索和千问仍各自计量。搜索接口提供摘要，程序从中选择能支持回答的片段，把讲述与作者、标题、链接分开处理。千问超时或输出不合格时，只有通过核对和儿童安全审核的片段才能作为摘录。材料不足会继续查找或提示没有合适资料。独立的 AI 补充不显示知乎署名。切换讲解模型后，已启用的千问审核、引导和出题通道仍可使用。
 
 主页和独立探索页都通过 [健康接口](http://127.0.0.1:18765/api/explore/health) 检查实际讲述所用的 Qwen 复核通道。服务端设置 `POINTATLAS_FOLLOWUP_PROVIDER=qwen`（也支持 `bailian`）、`POINTATLAS_NARRATION_AUDIT=true` 和有权调用文本模型的 `POINTATLAS_QWEN_TEXT_API_KEY`，保存后重启。默认模型为 `qwen-plus`，可用 `POINTATLAS_QWEN_TEXT_MODEL` 和 `POINTATLAS_QWEN_TEXT_WORKSPACE` 指定模型与工作区。单独配置 Ollama 或 DeepSeek 无法启用这项复核。
 

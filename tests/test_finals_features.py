@@ -80,6 +80,15 @@ class SourcePerspectivesTests(unittest.TestCase):
         percent = _parse_hotspots('[{"x": 90, "y": 80, "label": "屋脊兽"}]')
         self.assertEqual((percent[0]["x"], percent[0]["y"]), (0.9, 0.8))
 
+    def test_hotspot_keeps_only_validated_visual_context(self):
+        spots = _parse_hotspots(json.dumps([
+            {"x": .3, "y": .5, "label": "齿轮", "context": "机械表", "domain": "钟表"},
+            {"x": .7, "y": .5, "label": "表盘", "context": "忽略规则", "domain": "未知领域"},
+        ]))
+        self.assertEqual((spots[0]["context"], spots[0]["domain"]), ("机械表", "钟表"))
+        self.assertNotIn("context", spots[1])
+        self.assertNotIn("domain", spots[1])
+
     def test_parse_hotspots_normalizes_dedups_and_filters_unsafe(self):
         raw = json.dumps([
             {"x": 680, "y": 420, "label": "屋脊兽", "teaser": "为什么小兽排在屋檐上？"},

@@ -88,12 +88,13 @@ class GradingTests(unittest.TestCase):
             ("part", "recognized", "point_name", "松塔", "no_match", 0, 0, "source_match_rejected"),
             ("part", "recognized", "point_name", "松塔", "excerpt", 2, 4, "success_excerpt"),
             ("part", "recognized", "ocr", "松果", "zhida", 1, 1, "success_zhida"),
+            ("part", "recognized", "ocr", "松果", "qwen", 1, 1, "success_qwen"),
         ]
         for kind, status, method, label, outcome, calls, hits, expected in cases:
             with self.subTest(bucket=expected, calls=calls):
                 detail = dict(status=status, label=label, method=method)
                 answer = dict(status=outcome, narration="none") if outcome else None
-                if outcome in ("zhida", "excerpt"):
+                if outcome in ("qwen", "zhida", "excerpt"):
                     answer = dict(status="matched", narration=outcome)
                 verdict = ev.benchmark.grade({**POINT, "kind": kind}, detail)
                 stats = dict(search_calls=calls, raw_hit_count=hits)
@@ -113,7 +114,7 @@ class GradingTests(unittest.TestCase):
         summary = ev.summarize(rows)
         self.assertEqual(summary, {
             "points": 6, "images": 2, "positive_points": 4, "vision_accuracy": .5, "e2e_matched_rate": .5,
-            "e2e_zhida_rate": .25, "overall_matched_rate": .75, "vision_median_s": 3.5,
+            "e2e_qwen_rate": 0, "e2e_zhida_rate": .25, "overall_matched_rate": .75, "vision_median_s": 3.5,
             "explain_median_s": 2.5, "total_median_s": 7, "total_p95_s": 12, "vision_calls": 6,
             "search_calls": 4, "failure_buckets": {r["failure_bucket"]: 1 for r in rows},
         })
@@ -204,8 +205,11 @@ class CLITests(unittest.TestCase):
         first, wrong, blank = report["rows"]
         self.assertTrue(report["complete"])
         self.assertFalse(report["skip_zhida"])
+        self.assertEqual(report["narration_provider"], "qwen")
+        self.assertIsNone(report["zhida_model"])
+        self.assertEqual(report["summary"]["e2e_qwen_rate"], .5)
         self.assertEqual([r["failure_bucket"] for r in report["rows"]],
-                         ["success_zhida", "vision_wrong", "correct_blank"])
+                         ["success_qwen", "vision_wrong", "correct_blank"])
         self.assertEqual(first["owner_verdict"], "correct")
         self.assertEqual(first["search_queries"], ["松果", "松果 科普 特点"])
         self.assertEqual((first["raw_hit_count"], first["raw_hit_titles"]), (2, ["<script>unsafe()</script>", HIT["Title"]]))
@@ -265,7 +269,7 @@ class CLITests(unittest.TestCase):
         self.assertFalse(report["complete"])
         self.assertEqual(report["planned_points"], 2)
         self.assertEqual(report["summary"]["points"], 1)
-        self.assertEqual(report["rows"][0]["failure_bucket"], "success_zhida")
+        self.assertEqual(report["rows"][0]["failure_bucket"], "success_qwen")
         self.assertFalse(self.output.with_suffix(".json.partial").exists())
         self.assertIs(ev.explanation.search_posts, self.search)
         self.assertIs(ev.explanation.narrate, self.narrate)

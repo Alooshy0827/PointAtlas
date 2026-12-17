@@ -99,7 +99,7 @@ class ExplanationTests(unittest.TestCase):
         self.assertEqual([call.args[0] for call in search.await_args_list], ["水壶", "水壶 原理 科普"])
         self.assertEqual([call.kwargs["source"]["url"] for call in self.narrate.await_args_list], [old["Url"], new["Url"]])
         self.assertEqual((answer["narration"], answer["query"], answer["source"]["url"]),
-                         ("zhida", "水壶 原理 科普", new["Url"]))
+                         ("qwen", "水壶 原理 科普", new["Url"]))
 
     def test_repeated_or_insufficient_evidence_stops_within_two_searches(self):
         detail = dict(status="recognized", label="水壶")
@@ -217,7 +217,7 @@ class ExplanationTests(unittest.TestCase):
         self.narrate.side_effect = None
         self.narrate.return_value = "阿禾解释，秋天有些树叶可能会变红。"
         result = answered("树叶", "有些树叶在秋天可能会变成红色。")
-        self.assertEqual(result["narration"], "zhida")
+        self.assertEqual(result["narration"], "qwen")
         self.assertEqual(self.narrate.await_args.kwargs["source"], result["source"])
         self.assertEqual(self.narrate.await_args.kwargs["kind"], "science")
         self.assertEqual(result["text"], self.narrate.return_value)
@@ -226,7 +226,7 @@ class ExplanationTests(unittest.TestCase):
         self.narrate.side_effect = None
         self.narrate.return_value = "阿禾写过，作者在树林里捡到了一枚松果。"
         result = answered("松果", "去年冬天，我在树林里捡到了一枚松果，表面覆着薄霜。")
-        self.assertEqual((result["kind"], result["narration"]), ("story", "zhida"))
+        self.assertEqual((result["kind"], result["narration"]), ("story", "qwen"))
         self.assertEqual(self.narrate.await_args.kwargs["kind"], "story")
 
     def test_oddly_worded_followup_can_reuse_evidence(self):
@@ -238,7 +238,7 @@ class ExplanationTests(unittest.TestCase):
         d = dict(status="recognized", label="树叶", previous_explanation=old)
         with patch.object(exp, "search_posts", AsyncMock(side_effect=AssertionError("unneeded search"))):
             answer = asyncio.run(exp.explain_detail(d, "刚刚说它会变成什么颜色呀？"))
-        self.assertEqual(answer["narration"], "zhida")
+        self.assertEqual(answer["narration"], "qwen")
         self.assertEqual(answer["source"], old["source"])
         self.assertEqual(self.narrate.await_args.kwargs["previous_text"], old["text"])
         self.assertEqual(answer.get("active_perspective_id"), "p1")
@@ -256,7 +256,7 @@ class ExplanationTests(unittest.TestCase):
             answer = asyncio.run(exp.explain_detail(d, "那它有什么用？"))
         search.assert_awaited_once()
         self.assertEqual(answer["source"]["url"], row["Url"])
-        self.assertEqual(answer["narration"], "zhida")
+        self.assertEqual(answer["narration"], "qwen")
         self.assertEqual(self.narrate.await_args.kwargs["previous_text"], old["text"])
 
     def test_insufficient_evidence_never_becomes_an_invented_answer(self):

@@ -7,6 +7,7 @@ import re
 
 from ..explore_timing import timed
 from ..provenance import attach_source_md5
+from .answer_focus import covers_focus, position_evidence
 from .content_safety import is_explore_safe
 from .companion_memory import MAX_PHOTO_CONTEXT
 from .narration_audit import NarrationRejected, answers_followup, audit_narration_llm, specific_followup
@@ -24,6 +25,7 @@ from .zhida_narrator import (
     narrate,
     narrate_followup_qwen,
     narrate_third_party_fallback,
+    narration_provider,
     photo_attribution,
     qwen_followup_available,
     safe_followup_context,
@@ -68,38 +70,36 @@ async def _narrate_source(kind, source, label, query, question, previous_text, o
     if source.get("source_md5"):
         matched["source_md5"] = source["source_md5"]
     await _progress(on_progress, "matched", matched)
-    if question and qwen_followup_available():
-        try:
-            async with asyncio.timeout(_QWEN_ATTEMPT):
-                with timed("narration"):
+    provider = narration_provider()
+    dynamic_guide = ""
+    try:
+        async with asyncio.timeout(_QWEN_ATTEMPT if provider == "qwen" else _ZHIDA_ATTEMPT):
+            with timed("narration"):
+                if provider == "qwen" and question and qwen_followup_available():
                     text, dynamic_guide = await narrate_followup_qwen(
                         kind=kind, source=source, label=label, question=question,
                         previous_text=previous_text, persona_style=persona_style, emotion=emotion,
                         live_capture=live_capture, return_guide=True, object_name=object_name,
                     )
-            if text and is_explore_safe(text, age=7):
-                out = {"status": "matched", "kind": kind, "text": text, "source": source,
-                       "query": query, "narration": "qwen"}
-                if dynamic_guide:
-                    out["guide"] = dynamic_guide
-                return out
-        except (ZhidaUnavailable, TimeoutError):
-            # Seamless fallback to Zhida official narrator if Qwen text is unavailable.
-            pass
-    try:
-        async with asyncio.timeout(_ZHIDA_ATTEMPT):
-            with timed("narration"):
-                text = await narrate(kind=kind, source=source, label=label, question=question,
-                                     previous_text=previous_text)
+                else:
+                    # First tellings and perspectives share the same quote and
+                    # attribution checks regardless of the selected text model.
+                    text = await narrate(kind=kind, source=source, label=label, question=question,
+                                         previous_text=previous_text, provider=provider)
         if not text or not is_explore_safe(text, age=7):
             raise ZhidaUnavailable("unsuitable_output")
-        narration = "zhida"
+        out = {"status": "matched", "kind": kind, "text": text, "source": source,
+               "query": query, "narration": provider}
+        if dynamic_guide:
+            out["guide"] = dynamic_guide
+        return out
     except (ZhidaUnavailable, TimeoutError) as exc:
         # A provider outage can leave a directly answering literal quote usable.
         # A rejected rewrite, or a merely related passage, cannot answer a follow-up.
         if specific_followup(question) and (
             (not isinstance(exc, TimeoutError) and
-             exc.args not in {("provider_unavailable",), ("cli_unavailable",), ("timeout",)})
+             exc.args not in {("provider_unavailable",), ("cli_unavailable",), ("timeout",),
+                                 ("qwen_unavailable",), ("qwen_unconfigured",)})
             or not answers_followup(source["evidence"], question, label, require_signal=True)
         ):
             raise ZhidaInsufficient("evidence_insufficient") from exc
@@ -107,9 +107,8 @@ async def _narrate_source(kind, source, label, query, question, previous_text, o
         evidence = source["evidence"]
         ending = "" if evidence.endswith(("。", "！", "？", ".", "!", "?")) else "。"
         text = f"{credit}“{evidence}”{ending}"
-        narration = "excerpt"
-    return {"status": "matched", "kind": kind, "text": text, "source": source,
-            "query": query, "narration": narration}
+        return {"status": "matched", "kind": kind, "text": text, "source": source,
+                "query": query, "narration": "excerpt"}
 
 
 async def _audited_source(kind, source, label, query, question, previous_text, on_progress=None, *,
@@ -196,6 +195,10 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
                     "text": f"这一段来自知乎作者{author}。你可以打开下方的原文，找到这句话的出处。"}
         return _observation("no_match", "刚才还没有找到能解释这里的帖子。")
 
+    if previous.get("source_subject") and previous["source_subject"] != label:
+        # The child may ask who wrote it (handled above). Do not recycle
+        # background reading about the owner as evidence about the part.
+        previous = previous_source = {}
     prior_question = detail.get("prior_question", "") if question else ""
     if not safe_followup_context(prior_question):
         prior_question = ""
@@ -244,10 +247,13 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
         return len(tried_passages) >= _MAX_SOURCES or loop.time() + margin >= deadline
 
     async def attempt(kind, source, subject, search_query):
-        # Count reused evidence and both narrators as one post. The deadline also
+        # Count reused evidence and its retelling as one post. The deadline also
         # bounds in-flight requests, including the optional semantic check.
         url = source.get("url") or ""
         tried_passages.add((url, source["evidence"]))
+        if kind == "science" and (positions := position_evidence(question, source["evidence"])):
+            # Review, pronounce and display exactly the same contiguous extract.
+            source = {**source, "evidence": positions}
         async with asyncio.timeout_at(deadline):
             return await _audited_source(
                 kind, source, subject, search_query, question, previous_text, on_progress,
@@ -265,9 +271,31 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
     def insufficient():
         return _observation("no_match", "这段原文还不足以回答这个问题。你可以换个问法，或指另一处。", query)
 
+    # A neutral question about the object can have a direct answer in a
+    # different, already vetted perspective of the same selection. Keep the
+    # selected author for references to the current telling or its author.
+    if (previous_source and specific and covers_focus(old_passage, question, label) is False
+            and not re.search(r"作者|答主|他说|她说|刚才|这篇|这段|上面|文中|原文|观点|说法|它们", question)):
+        for view in previous.get("perspectives") or ():
+            if (not isinstance(view, dict) or view.get("kind") != "science"
+                    or not view.get("id") or view.get("url") == previous_source.get("url")
+                    or not view.get("author") or not view.get("evidence")):
+                continue
+            passage = view["evidence"]
+            if (covers_focus(passage, question, label) is not True
+                    or not property_supported(passage, q_terms, focus)):
+                continue
+            candidate_source = _perspective_source(view)
+            if candidate_source.get("source_md5"):
+                previous_source, previous_kind, old_passage = candidate_source, view["kind"], passage
+                previous = {**previous, "active_perspective_id": view["id"]}
+                break
+
     prev_covers_q = (not q_terms or any(t.casefold() in old_passage.casefold() for t in q_terms)
                      or answers_followup(old_passage, question, label, require_signal=True))
-    if (previous_source and specific and prev_covers_q and property_supported(old_passage, q_terms, focus)
+    if (previous_source and specific and prev_covers_q
+            and covers_focus(old_passage, question, label) is not False
+            and property_supported(old_passage, q_terms, focus)
             and (not focus or previous_kind == "story" or focus[0] != "经历")):
         try:
             out = await attempt(previous_kind, previous_source, label, previous.get("query", query))
@@ -309,6 +337,8 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
         same_batch_refusal = False
         batch_attempts = 0
         for candidate in _matching_levels(steps):
+            if candidate.parent and detail.get("allow_owner_context") and not step.parent:
+                continue  # Give both searches for the requested part priority.
             while not exhausted() and batch_attempts < 2:
                 pool = [it for it in items if not tried_urls
                         or tuple(_post_id(it.get("Url") or "")) not in tried_urls]
@@ -317,7 +347,7 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
                 match = match_source(pool, candidate.detail, candidate.anchors, focus, old_passage,
                                      refused=refused, different_post=same_batch_refusal,
                                      use_scene_context=candidate.scene, preferred_kind=preferred_kind,
-                                     question_terms=q_terms)
+                                     question_terms=q_terms, question=question)
                 if not match:
                     break
                 kind, source = match
@@ -343,7 +373,8 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
                         break
                     continue
                 if candidate.parent:
-                    out["text"] = (f"知乎里专门讲{label}的内容不多，不过关于它所在的{candidate.parent}，"
+                    out["source_subject"] = candidate.parent
+                    out["text"] = (f"没找到专门讲{label}的资料。关于它所在的{candidate.parent}，"
                                    + out["text"])
                 # A rejected candidate must not reappear as an alternate author.
                 _attach_perspectives(out, pool, candidate, kind, source)
@@ -363,7 +394,8 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
                     with timed("narration"):
                         fb = await narrate_third_party_fallback(
                             label=label, object_name=detail.get("object") or "", domain=_domain(detail),
-                            scene_context=detail.get("scene_context") or "", sub_detail=detail.get("sub_detail") or "",
+                            scene_context=detail.get("scene_context") or "",
+                            sub_detail="" if detail.get("point_target") == "object" else detail.get("sub_detail") or "",
                             question=question, previous_text=context, prior_question=prior_question, audit_hint=hint,
                             persona_style=persona_style, emotion=emotion, live_capture=live_capture,
                         )
@@ -388,18 +420,16 @@ async def explain_detail(detail: dict, question: str = "", on_progress=None, *,
     return _observation("no_match", "我找到的帖子还不足以解释你问的这一处。我们换个细节看看吧。", query)
 
 
+def _perspective_source(perspective):
+    return attach_source_md5({key: perspective.get(key, "") for key in ("title", "author", "url", "evidence")})
+
+
 async def explain_perspective(perspective: dict, label: str, *, query: str = "",
                               persona_style: str = "balanced", live_capture: bool = False) -> dict:
     """Narrate a specific server-validated Zhihu perspective card on demand."""
     if not isinstance(perspective, dict) or not perspective.get("evidence") or not perspective.get("author"):
         return _observation("no_match", "这位答主的观点暂时没有可读依据。", query)
-    source = {
-        "title": perspective.get("title", ""),
-        "author": perspective.get("author", ""),
-        "url": perspective.get("url", ""),
-        "evidence": perspective.get("evidence", ""),
-    }
-    source = attach_source_md5(source)
+    source = _perspective_source(perspective)
     kind = "story" if perspective.get("kind") == "story" else "science"
     try:
         return await _audited_source(kind, source, label or "这个细节", query, "", "",

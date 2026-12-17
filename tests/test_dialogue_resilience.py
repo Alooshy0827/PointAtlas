@@ -103,7 +103,7 @@ class IntentTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("张三", query)
                 self.assertNotIn(prior, query)
 
-    async def test_qwen_stall_uses_zhida_and_missing_zhida_uses_verified_excerpt(self):
+    async def test_qwen_stall_only_uses_verified_excerpt_without_zhida(self):
         async def wait(**kw):
             await asyncio.Future()
         with patch.object(e, "_QWEN_ATTEMPT", .03), patch.object(e, "_ZHIDA_ATTEMPT", .03), \
@@ -111,10 +111,8 @@ class IntentTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(e, "narrate_followup_qwen", side_effect=wait), \
                 patch.object(e, "narrate", return_value=SOURCE["evidence"]) as zhida, \
                 patch("backend.agents.narration_audit.qwen_followup_available", return_value=False):
-            a = await asyncio.wait_for(e.explain_detail(CUP, "它的材质是什么？"), 1)
-            self.assertEqual(a["narration"], "zhida")
-            zhida.side_effect = wait
             b = await asyncio.wait_for(e.explain_detail(CUP, "它的材质是什么？"), 1)
+            zhida.assert_not_awaited()
             self.assertEqual(b["narration"], "excerpt")
             self.assertEqual(b["source"]["url"], SOURCE["url"])
             self.assertIn(SOURCE["author"], b["text"])

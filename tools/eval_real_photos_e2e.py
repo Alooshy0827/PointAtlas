@@ -20,7 +20,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from backend.agents import explanation, object_detail, point_vision, source_match
-from backend.agents.zhida_narrator import MODEL
+from backend.agents.zhida_narrator import MODEL, narration_provider, _qwen_followup_endpoint
 from backend.explore_routes import prepare_frame
 from tools import benchmark_points as benchmark
 
@@ -99,7 +99,7 @@ def failure_bucket(verdict, detail, answer, searches):
     if verdict == "wrong":
         return "vision_wrong"
     if answer["status"] == "matched":
-        return {"zhida": "success_zhida", "excerpt": "success_excerpt"}[answer["narration"]]
+        return {"qwen": "success_qwen", "zhida": "success_zhida", "excerpt": "success_excerpt"}[answer["narration"]]
     if answer["status"] == "unavailable":
         return "zhihu_unavailable"
     if searches["search_calls"] and not searches["raw_hit_count"]:
@@ -125,6 +125,7 @@ def summarize(rows):
         "positive_points": len(positives),
         "vision_accuracy": rate(sum(row["verdict"] == "correct" for row in positives)),
         "e2e_matched_rate": rate(len(strict)),
+        "e2e_qwen_rate": rate(sum(row["explanation"]["narration"] == "qwen" for row in strict)),
         "e2e_zhida_rate": rate(sum(row["explanation"]["narration"] == "zhida" for row in strict)),
         "overall_matched_rate": rate(len(matched)),
         "failure_buckets": dict(Counter(row["failure_bucket"] for row in rows)),
@@ -226,7 +227,7 @@ def write_html(path, report, articles):
     metrics = [
         ("落点", "points"), ("图片", "images"), ("正样本", "positive_points"),
         ("严格识图命中率", "vision_accuracy"), ("严格出处命中率", "e2e_matched_rate"),
-        ("严格直答成功率", "e2e_zhida_rate"), ("全部正样本出处命中率", "overall_matched_rate"),
+        ("严格千问成功率", "e2e_qwen_rate"), ("严格直答成功率", "e2e_zhida_rate"), ("全部正样本出处命中率", "overall_matched_rate"),
         ("识图中位耗时", "vision_median_s"), ("检索与讲述中位耗时", "explain_median_s"),
         ("全程中位耗时", "total_median_s"), ("全程 P95", "total_p95_s"),
         ("视觉模型调用", "vision_calls"), ("知乎检索调用", "search_calls"),
@@ -244,7 +245,7 @@ def write_html(path, report, articles):
     buckets = "".join(f'<li><code>{escape(bucket)}</code> '
                       f'<meter min="0" max="{summary["points"]}" value="{count}"></meter> {count}</li>'
                       for bucket, count in sorted(summary["failure_buckets"].items()))
-    mode = "跳过直答，命中后摘述原文" if report["skip_zhida"] else MODEL
+    mode = "仅摘述原文" if report["skip_zhida"] else report["narrator_model"]
     html = f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>真实照片全链路评测</title>
 <style>
@@ -267,8 +268,11 @@ dd{{margin:0;white-space:pre-wrap}}a{{color:#096547}}@media(max-width:650px){{ar
 async def measure(args, points, sources, calls):
     rows = []
     articles = []
+    provider = narration_provider()
+    model = None if args.skip_zhida else (MODEL if provider == "zhida" else _qwen_followup_endpoint()[1])
     report = {"split": args.split, "image": args.image, "limit": args.limit, "skip_zhida": args.skip_zhida,
-              "zhida_model": None if args.skip_zhida else MODEL, "throttle_s": args.throttle_s,
+              "zhida_model": model if provider == "zhida" else None, "throttle_s": args.throttle_s,
+              "narrator_model": model, "narration_provider": provider if model else None,
               "model_dir": str(point_vision.MODEL_DIR), "planned_points": len(points), "rows": rows}
     meter = SearchMeter(args.throttle_s)
     by_image = {}

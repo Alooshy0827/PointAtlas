@@ -6238,7 +6238,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       } else if (validSources.length && data.narration === "zhida") {
         addText("这段讲述由知乎直答根据所列原文片段生成。");
       } else if (validSources.length && data.narration === "qwen") {
-        addText("这段追问回复由 AI 结合所列原文片段生成。");
+        addText("这段讲述由通义千问根据所列知乎原文片段生成。");
       } else if (validSources.length && data.narration === "excerpt") {
         addText("本次讲述采用原文摘述。");
       }
@@ -6400,6 +6400,12 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       el("reply").textContent = peekText.textContent = responseText = searchAccessBody();
     }
 
+    // Keep the selected part as the dialogue key while showing its owner in the same title.
+    function discoveryTitle(data, detail) {
+      const owner = data.object_name;
+      return owner && !detail.includes(owner) && !owner.endsWith(detail) ? owner + "的" + detail : detail;
+    }
+
     function present(data, questionText, memEpoch, renamed = false) {
       const detail = data.detail || "这个细节";
       const rejectedName = homeClient && renamed && data.status === "unclear";
@@ -6412,7 +6418,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         : data.mode === "companion" ? "看山小百科 · 第三方 AI 补充"
         : "知乎 · 知识发现";
       const labels = {
-        ok: [okLabel, detail],
+        ok: [okLabel, discoveryTitle(data, detail)],
         unclear: rejectedName ? ["没认出这个名称", "换个物品名试试"]
           : needsName ? ["识图暂不可用", "告诉我它叫什么"] : ["还没看清", unclearHeading],
         no_match: data.visual_issue ? ["看图观察", data.visual_issue === "privacy" ? "保护隐私" : "这次没看清"]
@@ -6653,7 +6659,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       }
     }
 
-    async function explore(position, message = "", {rename = false, retryStamp = null, mayRestore = true, emotion = ""} = {}) {
+    async function explore(position, message = "", {rename = false, retryStamp = null, mayRestore = true, emotion = "", hotspotId = ""} = {}) {
       if (restricted && (!isExample() || message || rename)) return;
       if (!ready || !position) return;
       if (!inspiration && (!message || rename)) ensureMarquee();   // 仅点选照片时加载抠图模型
@@ -6700,12 +6706,13 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       setWhisper(message || inspiration ? "让我查查这个问题…" : "让我仔细瞧瞧…", 0);
       question.value = "";
       busy = true;
-      pendingRetry = () => explore(position, message, {rename, emotion});
+      pendingRetry = () => explore(position, message, {rename, emotion, hotspotId});
       pointController = typeof AbortController === "function" ? new AbortController() : null;
       const controller = pointController;
       const signal = controller?.signal;
       const body = {...stamp, ...point, interaction: "direct", question: message, request_id: stamp.version + "-" + stamp.selection};
       if (inspiration) body.inspiration = inspiration;
+      if (hotspotId && !isExample() && !zoomed) body.hotspot_id = hotspotId;
       if (rename) body.rename = true;
       if (emotion) body.emotion = emotion;
       if (zoomed) body.zoomed = true;
@@ -6745,7 +6752,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         if (!clock.current(stamp)) return;
         cancelLater(slowTimer);
         // If the HTTP response was lost, the server may already have completed it.
-        retryAction = () => explore(position, message, {rename, emotion, retryStamp: error instanceof TypeError ? stamp : null});
+        retryAction = () => explore(position, message, {rename, emotion, hotspotId, retryStamp: error instanceof TypeError ? stamp : null});
         if (error.status === 401) {
           invalidateSession(token);
           if (inspiration && mayRestore) {
@@ -8051,7 +8058,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         responseText = displayBody;
         responseVisualNote = "";
         const modeLabel = data.mode === "story" ? "知乎 · 亲历故事" : "知乎 · 知识发现";
-        showNote(modeLabel, data.detail || currentLabel || "这个细节", displayBody);
+        showNote(modeLabel, discoveryTitle(data, data.detail || currentLabel || "这个细节"), displayBody);
         const source = showSources(data);
         lastSourceAuthor = source?.author || "";
         lastExploreMode = data.mode || "science";
@@ -8165,7 +8172,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
           visitedHotspots.add(spot.id);
           renderHotspots();
           chatUserAction("point", spot.label || spot.teaser || "这里");
-          explore({x: spot.x, y: spot.y});
+          explore({x: spot.x, y: spot.y}, "", {hotspotId: spot.id});
         });
         box.append(btn);
       }

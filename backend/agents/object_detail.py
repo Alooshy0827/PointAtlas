@@ -421,6 +421,31 @@ def _featureless_center(image, x, y):
     return ImageStat.Stat(edges).stddev[0] < 9
 
 
+def _enclosed_surface(image, x, y):
+    """Require sharp boundaries on all sides before accepting a smooth object's name."""
+    gray = image.copy()
+    gray.thumbnail((512, 512))
+    gray = gray.convert("L")
+    px, py = round(x * (gray.width - 1)), round(y * (gray.height - 1))
+    radius = round(min(gray.size) * .35)
+    pixels = gray.load()
+    # Sample at a bounded scale. An isolated edge on one side of a sky
+    # or background tap is not evidence that the tap is on the object.
+    for i in range(12):
+        dx, dy = math.cos(i * math.pi / 6), math.sin(i * math.pi / 6)
+        ray = []
+        for d in range(radius):
+            a, b = px + round(d * dx), py + round(d * dy)
+            if not (0 <= a < gray.width and 0 <= b < gray.height):
+                return False
+            ray.append(pixels[a, b])
+            if d >= 3 and abs(ray[-1] - ray[-4]) >= 48:
+                break
+        else:
+            return False
+    return True
+
+
 def _inspect(path, x, y, native_cache=None, *, direct=False):
     box = _roi(x, y)
     def located(data):
@@ -464,6 +489,7 @@ def _inspect(path, x, y, native_cache=None, *, direct=False):
             has_feature = max(ImageStat.Stat(small.convert("RGB")).stddev) >= 10
             if direct:
                 featureless = _featureless_center(im, x, y)
+                enclosed = featureless and _enclosed_surface(im, x, y)
             # A finger may land on a uniform interior while the crop includes an edge.
             context_has_edges = not has_feature and max(ImageStat.Stat(_crop(im, box).convert("RGB")).stddev) >= 25
     if choices and (not is_ticket or has_feature or _class_scores(data, "local")):
@@ -490,6 +516,7 @@ def _inspect(path, x, y, native_cache=None, *, direct=False):
         detail["native_available"] = data.get("native_available")
     if featureless:
         detail["_featureless"] = True
+        detail["_enclosed"] = enclosed
     if direct and not obj and detail["method"] != "blank":
         detail["_crop_species"] = _agreed_crop_species(data)
     if direct and detail["method"] != "blank":
@@ -706,7 +733,7 @@ _GENERIC_LABELS = _PLACEHOLDERS | _POSITIONS | {
 # OCR still treats any mention of 电话 as private. Only the visual path can
 # distinguish a telephone from a contact field, before splitting or relaxing it.
 _PHONE_OBJECT = re.compile(
-    r"(?:老式?|旧式?|复古|传统|手摇式?|拨号式?|转盘式?|旋转式?|按键式?|固定|有线|无线|移动|"
+    r"(?:老式?|旧式?|复古|传统|手摇式?|拨号式?|转盘式?|拨盘式?|旋转式?|按键式?|固定|有线|无线|移动|"
     r"公用|家用|壁挂式?|台式|座式|机械式?|数字|卫星|可视|磁石式?)*电话(?:机|线|亭|听筒|话筒|拨号盘|按键|手表)?"
 )
 
@@ -1170,6 +1197,51 @@ def _component_level(obj, part):
     return obj, part
 
 
+# A mark can be exactly under the cursor without being the subject of the
+# first question. Interpret the part relative to its owner, never to the scene.
+_DECORATION = re.compile(r"纹饰|装饰|图案|雕饰|浮雕|雕花|花纹|纹理|涂层|印花|缝线|色块|贴花|釉面|彩绘")
+_SURFACE = re.compile(r"(?:顶面|底面|侧面|背面|正面|外壁|内壁|表皮|外皮|边框|轮廓|边沿|边缘|接缝|外壳|[身球]面)$")
+_DEPICTED_FEATURE = re.compile(r"(?:眼|眼睛|眼眶|眼窝|眼部|眼珠|瞳孔|眉毛|鼻子|鼻孔|鼻头|嘴巴|耳朵|鳞片|羽毛|鬃毛|爪子|翅膀)$")
+
+
+# The role is a model hint. A complete anatomical name or working control
+# is more specific evidence than a "detail" guess. Match complete labels,
+# so "wings" and "markings on wings" can lead to different first topics.
+_ORGAN = re.compile(
+    r"(?:[左右]?[前后]?(?:翅|翅膀|翼|腿|肢|足|爪)|[左右]?(?:眼睛|复眼|单眼|耳朵|耳廓|触角|触须)"
+    r"|鼻子|鼻孔|口器|喙部|牙齿|瞳孔|虹膜|尾巴|尾鳍|胸鳍|背鳍|鱼鳃|叶脉|叶柄|花蕊|花瓣)"
+)
+
+
+def _first_tap_component(hier, obj, part):
+    """A functional component can stand alone. Cosmetic detail stays explorable."""
+    domain = hier.get("domain")
+    biological = domain in ("动物", "昆虫", "植物") or is_animal_owner(obj)
+    if part in _PET_ACCESSORIES or part == "头发":
+        return True  # A separate accessory or hair is not the subject's identity.
+    if biological and _ORGAN.fullmatch(part):
+        return True
+    if part in _NAMED_CONTROLS or part in {"手柄", "把手", "车轮", "辐条", "齿轮", "接口", "阀门", "踏板"}:
+        return True
+    if (not biological and (_DECORATION.search(part) or _SURFACE.search(part)
+                            or re.fullmatch(r"(?:木|石|玻璃|塑料|金属|陶瓷|橡胶|纸|铁|钢|铝)(?:板|片|条|块|层|面|棒)", part))):
+        return False
+    if domain in ("建筑", "古建筑", "文物", "陶瓷", "玩具") and _DEPICTED_FEATURE.search(part):
+        return False
+    # A fitting on a component is a second level, as are joints, finish
+    # and small fasteners. Keep a usable first level for a wide shot.
+    if (not biological and len(part) >= 3 and
+            re.search(r"螺栓|接合|连接点|节点|接缝|分离线|边角|安装孔|外壳|壳体|印刷|涂鸦|饰面|反射|涂层", part)):
+        return False
+    if not biological and any(obj.endswith(t) for t in _VISUAL_PARTS) and len(part) > 2:
+        return False
+    role = hier.get("part_role")
+    if role in ("detail", "component"):
+        return role == "component"
+    # Compatibility for providers that omit the role.
+    return biological or part in _VISUAL_PARTS or len(part) <= 3 or part.endswith(("装置", "机构"))
+
+
 def _cloud_selection(hier, x, y, cache, prefer_detail, explored_objects):
     """Use only validated fields. A scene is frame-wide, ownership is point-specific."""
     from . import point_vision
@@ -1179,7 +1251,14 @@ def _cloud_selection(hier, x, y, cache, prefer_detail, explored_objects):
     target = hier.get("target")
     if target in ("background", "unclear"):
         return {}
-    obj = safe_open_noun(hier.get("object"))
+    raw_obj = hier.get("object")
+    obj = safe_open_noun(raw_obj)
+    # Colour + an existing produce name can also look like a proper noun.
+    # Normalize only a complete, closed-vocabulary match in the correct domain.
+    if (isinstance(raw_obj, str) and hier.get("domain") in ("水果", "植物", "食物")
+            and re.fullmatch(r"[红黄绿青紫橙白黑][\u3400-\u9fff]{2,5}", raw_obj)
+            and raw_obj[1:] in _public_noun_groups()["果蔬"]):
+        obj = safe_open_noun(raw_obj[1:])
     if target == "part" and hier.get("object") == "窗" and hier.get("domain") in {"建筑", "古建筑"}:
         obj = "窗户"
     raw_part = hier.get("part")
@@ -1190,12 +1269,27 @@ def _cloud_selection(hier, x, y, cache, prefer_detail, explored_objects):
             and isinstance(raw_part, str)
             and (optics := re.fullmatch(r"[左右]?(目镜|物镜)(?:十字线|镜片|镜筒)?", raw_part))):
         raw_part = optics[1]
+    if hier.get("domain") in ("动物", "昆虫") and isinstance(raw_part, str):
+        raw_part = {"眼": "眼睛", "耳": "耳朵", "鼻": "鼻子", "翅": "翅膀"}.get(raw_part, raw_part)
     part = safe_open_noun(raw_part)
+    normalized_component = False
+    if target == "part" and not part and obj and not prefer_detail:
+        # An unusable texture or compound must not erase a separately
+        # validated object. Never salvage any substring of a rejected part.
+        if (isinstance(raw_part, str) and re.fullmatch(r"[\u3400-\u9fff]{2,10}", raw_part)
+                and not unsafe_lookup_text(raw_part) and not PRIVATE_WORDS.search(raw_part)
+                and not _INVALID_OPEN_NOUN.search(raw_part) and not _ACTION_OR_SENTENCE.search(raw_part)
+                and _input_safe(raw_part)):
+            target = "object"
     if target == "part":
         if not part or (not obj and part in {"标识", "方向标识", "提示标识", "符号", "图案", "标志"}):
             return {}
         if obj and not prefer_detail:
-            obj, part = _component_level(obj, part)
+            component = _component_level(obj, part)
+            normalized_component = component != (obj, part)
+            obj, part = component
+            if obj in _VISUAL_MODIFIERS:
+                obj = ""
     if target == "object":
         part = ""
     if obj in {"机器", "设备", "器具"}:
@@ -1218,12 +1312,13 @@ def _cloud_selection(hier, x, y, cache, prefer_detail, explored_objects):
         cache.scene_terms = terms
         cache.scene_ready = True
 
-    # New replies distinguish the exact target from a suggested sub-detail.
-    # Older providers retain the whole-first and zoom-to-drill interaction.
-    fine = part and (target == "part" or not obj or prefer_detail or obj in (explored_objects or ()))
+    # The physical hit and the subject of this turn are different decisions.
+    fine = bool(part and (not obj or prefer_detail or normalized_component
+                         or (target is None and obj in (explored_objects or ()))
+                         or (target == "part" and _first_tap_component(hier, obj, part))))
     result = {"label": part if fine else obj, "object": obj if fine else "", "open_label": True}
     if target in ("part", "object"):
-        result["point_target"] = target
+        result["point_target"] = "part" if fine else "object"
     if hier.get("domain") in point_vision.VISION_DOMAINS:
         result["domain"] = hier["domain"]
     if "confidence" in hier:
@@ -1251,6 +1346,7 @@ async def _direct_detail(detail, path, x, y, native_cache=None, crop_species="",
                          *, prefer_detail=False, explored_objects=()):
     from . import point_vision
     featureless = detail.pop("_featureless", False)
+    enclosed = detail.pop("_enclosed", False)
     method = detail["method"]
     if detail.get("private_text") or detail["status"] == "recognized":
         return detail
@@ -1272,6 +1368,15 @@ async def _direct_detail(detail, path, x, y, native_cache=None, crop_species="",
                 provider = "local" if point_vision.available() else None
             else:
                 target = hier.get("target")
+                if featureless and target == "part" and enclosed and not prefer_detail:
+                    # Require agreement between the point owner and scene.
+                    # The same evidence cannot establish a tiny fitting here.
+                    owner = safe_open_noun(hier.get("object"))
+                    score = hier.get("confidence")
+                    if (owner and type(score) in (float, int) and .85 <= score <= 1
+                            and owner in (hier.get("scene_terms") or [])):
+                        target = "object"
+                        hier = {**hier, "target": target, "part": ""}
                 if target in ("background", "unclear") or (featureless and target == "part"):
                     # Do not fall back to an adjacent classifier hit, OCR, or a cached owner.
                     return _detail("unclear", "", "", detail["bbox"], "pixels", prompt=(

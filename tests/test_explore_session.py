@@ -240,6 +240,36 @@ class ExploreSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(detail["previous_explanation"]["source"], SOURCE)
         self.inspect.assert_awaited_once()
 
+    async def test_same_pixel_reuses_measured_detail_and_other_pixels_start_fresh(self):
+        self.inspect.return_value = {**DETAIL, "label": "花瓶", "object": "", "point_target": "object",
+                                     "sub_detail": "花纹", "sub_detail_query": "花瓶的花纹",
+                                     "point_hierarchy": True, "sub_detail_bbox": [.4, .2, .2, .2]}
+        first = await self.point(interaction="direct")
+        self.assertEqual(first.json()["detail"], "花瓶")
+        repeat = await self.point(2, interaction="direct")
+        self.assertEqual(repeat.json()["detail"], "花纹")
+        self.assertEqual(repeat.json()["region"], [.4, .2, .2, .2])
+        self.assertTrue(self.explain.await_args.args[0]["allow_owner_context"])
+        self.inspect.assert_awaited_once()
+        other = await self.point(3, x=.9, interaction="direct")
+        self.assertEqual(other.json()["detail"], "花瓶")
+        self.assertEqual(self.inspect.await_count, 2)
+
+    async def test_only_a_matching_current_scan_button_can_choose_a_topic(self):
+        session = self.app.state.sessions.lookup(self.auth["Authorization"])
+        session.frame.hotspots = [dict(id="h1", x=.5, y=.3, label="茶壶")]
+        click = await self.point(interaction="direct", hotspot_id="h1")
+        self.assertEqual(click.json()["detail"], "茶壶")
+        self.inspect.assert_not_awaited()
+        self.assertEqual((await self.point(2, interaction="direct", hotspot_id="茶壶")).status_code, 422)
+        for i, kw in enumerate([{}, dict(x=.6, hotspot_id="h1"), dict(hotspot_id="h2")], 2):
+            other = await self.point(i, interaction="direct", **kw)
+            self.assertEqual(other.json()["detail"], DETAIL["label"])
+        self.assertGreaterEqual(self.inspect.await_count, 2)
+        session.frame.hotspots = []
+        stale = await self.point(5, interaction="direct", hotspot_id="h1")
+        self.assertNotEqual(stale.json()["detail"], "茶壶")
+
     async def test_hierarchy_revisit_uses_current_depth_and_drill_preserves_owner(self):
         coarse = {**DETAIL, "object": "", "label": "饮料瓶", "point_hierarchy": True,
                   "sub_detail": "瓶盖", "sub_detail_query": "饮料瓶的瓶盖"}
@@ -618,6 +648,30 @@ class ExploreSessionTests(unittest.IsolatedAsyncioTestCase):
         result = (await self.point(2, question="我不知道")).json()
         self.assertEqual(result["status"], "unclear")
         self.explain.assert_not_awaited()
+
+    async def test_qwen_framing_cannot_prepend_unverified_facts_to_a_sourced_telling(self):
+        self.explain.return_value = {**EXPLANATION, "narration": "qwen"}
+        qwen = "backend.agents.zhida_narrator"
+        with patch(qwen + ".qwen_followup_available", return_value=True), patch(
+                qwen + ".generate_companion_framing", return_value=("这是小孔，已有一千年。", "还想看看哪里？")) as frame:
+            result = (await self.point(interaction="direct")).json()
+        self.assertFalse(frame.await_args.kwargs["need_intro"])
+        self.assertEqual(result["text"], "这是小孔。测试讲述")
+        self.assertNotIn("一千年", result["text"])
+        self.assertEqual(result["guide"], "还想看看哪里？")
+
+    async def test_qwen_first_telling_cache_retains_source_and_is_limited_to_one_image(self):
+        self.explain.return_value = {**EXPLANATION, "narration": "qwen"}
+        for selection in (1, 3):
+            await self.point(selection)
+            answer = (await self.point(selection + 1, question="小孔")).json()
+            self.assertEqual(answer["narration"], "qwen")
+            self.assertEqual(answer["sources"][0]["source_md5"], SOURCE["source_md5"])
+        self.assertEqual(self.explain.await_count, 1)
+        await self.upload(2)
+        await self.point(1, version=2)
+        await self.point(2, version=2, question="小孔")
+        self.assertEqual(self.explain.await_count, 2)
 
     async def test_reconfirm_uses_private_cache_until_image_changes(self):
         for selection in (1, 3):

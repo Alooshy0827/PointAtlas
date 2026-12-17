@@ -146,6 +146,23 @@ class GateTests(unittest.IsolatedAsyncioTestCase):
         self.available = self.enterContext(patch.object(exp, "third_party_fallback_available", return_value=True))
         self.fb = self.enterContext(patch.object(exp, "narrate_third_party_fallback", AsyncMock(return_value=SCRIPT)))
 
+    async def test_owner_context_after_both_part_queries_is_explicit(self):
+        row = hit("相机的工作原理", "相机通过镜头把外界景物的光线聚焦到感光元件上。")
+        child = detail("快门", object="相机", point_target="part", point_hierarchy=True,
+                       allow_owner_context=True)
+        self.search.side_effect = [[row], [], [row]]
+        out = await exp.explain_detail(child)
+        self.assertEqual(self.search.await_count, 3)
+        self.assertEqual(out["source_subject"], "相机")
+        self.assertIn("没找到专门讲快门的资料", out["text"])
+        self.assertNotIn("快门", out["source"]["evidence"])
+        self.fb.assert_not_awaited()
+
+    async def test_whole_does_not_send_incidental_detail_as_a_fact(self):
+        out = await exp.explain_detail(detail("灯笼", point_target="object", sub_detail="彩绘"))
+        self.assertEqual(out["status"], "fallback")
+        self.assertEqual(self.fb.await_args.kwargs["sub_detail"], "")
+
     async def test_phonograph_parent_precedes_ai_without_claiming_part_evidence(self):
         row = hit("留声机的原理", "留声机通过唱针的振动带动振膜发声。")
         self.search.side_effect = [[], [], [row]]

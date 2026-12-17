@@ -301,6 +301,21 @@ test("手机键盘缩小可视区域时抬高输入栏，失焦后恢复", async
   assert.equal(properties.get("--keyboard-offset"), "");
 });
 
+test("千问首讲展示知乎依据和真实生成方", async () => {
+  const {get, clickPoint, points} = await openDemo();
+  clickPoint(60, 40);
+  await flush();
+  points[0].resolve({status: "ok", detail: "叶脉", mode: "science", narration: "qwen",
+    text: "叶脉能够输送水分。", sources: [
+      {url: "https://www.zhihu.com/question/1/answer/2", title: "树叶", author: "阿禾", evidence: "叶脉能够输送水分。"}
+    ]});
+  await flush();
+  assert.equal(get("source-credit").textContent, "知乎原文 · 阿禾");
+  const rows = get("sources").children;
+  assert.equal(rows[2].textContent, "原文线索 · 叶脉能够输送水分。");
+  assert.equal(rows[3].textContent, "这段讲述由通义千问根据所列知乎原文片段生成。");
+});
+
 test("点一下直接讲述，保留追问与原文出处，不调用浏览器朗读", async () => {
   const {get, clickPoint, points, speech} = await openDemo();
   assert.equal(get("surface").disabled, false);
@@ -3076,6 +3091,38 @@ test("原文不足时只隐藏该答主的挑战入口", async () => {
   await switchAuthor();
   assert.equal(trigger.hidden, false);
   assert.equal(trigger.disabled, false);
+});
+
+test("雷达按钮只发送当前图的热点编号和坐标，手动点图不沿用热点", async () => {
+  const spot = {id: "h1", label: "纸风车", x: .28, y: .61};
+  const {get, clickPoint, points} = await openDemo({hotspots: () => ({hotspots: [spot]})});
+  get("radar-quick-btn").fire("click");
+  await flush();
+  get("photo-hotspots").children[0].fire("click");
+  await flush();
+  assert.equal(points[0].body.hotspot_id, "h1");
+  assert.equal(points[0].body.x, spot.x);
+  assert.equal(points[0].body.y, spot.y);
+  assert.equal(points[0].body.question, "");
+  assert.ok(!JSON.stringify(points[0].body).includes(spot.label));
+  points[0].resolve({status: "ok", detail: "纸风车", mode: "science", text: "迎风转。", sources: []});
+  await flush();
+  clickPoint(42, 38);
+  await flush();
+  assert.equal(points[1].body.hotspot_id, undefined);
+  points[1].resolve({status: "unclear", text: "再看看。"});
+  await flush();
+});
+
+test("功能部件标题交代所属物品", async () => {
+  const {get, clickPoint, points} = await openDemo();
+  clickPoint(80, 50);
+  await flush();
+  points[0].resolve({status: "ok", detail: "光圈", object_name: "照相机",
+    mode: "science", text: "调节进光量。", sources: []});
+  await flush();
+  assert.equal(get("reply-heading").textContent, "照相机的光圈");
+  assert.equal(get("peek-title").textContent, "照相机的光圈");
 });
 
 test("扫描时改指，旧扫描结束后雷达按钮可再次点击", async () => {

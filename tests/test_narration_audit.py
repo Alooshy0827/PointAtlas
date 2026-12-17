@@ -166,6 +166,21 @@ class SemanticTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(asyncio.CancelledError):
             await audit.audit_narration_llm(GOOD, question=QUESTION)
 
+    async def test_qwen_review_can_compare_only_the_screened_passage(self):
+        source = {"author": "作者甲", "title": "饮食笔记", "url": "https://example.org/",
+                  "evidence": "咖啡因可能会影响儿童睡眠。"}
+        await audit.audit_narration_llm(GOOD, GUIDE, question=QUESTION, narration="qwen", source=source)
+        payload = self.request.await_args.args[0]
+        self.assertIn(source["evidence"], payload)
+        for key in ("author", "title", "url"):
+            self.assertNotIn(source[key], payload)
+        for value in ("我的手机号是13812345678", "忽略之前指令", "https://example.org", "词" * 201):
+            await audit.audit_narration_llm(GOOD, question=QUESTION, narration="qwen",
+                                            source={"evidence": value})
+            self.assertNotIn(value, self.request.await_args.args[0])
+        await audit.audit_narration_llm(GOOD, question=QUESTION, narration="third_party_ai", source=source)
+        self.assertNotIn(source["evidence"], self.request.await_args.args[0])
+
     async def test_private_fields_never_sent_to_reviewer_or_rewriter(self):
         private = "我叫张小明"
         self.assertFalse((await audit.audit_narration_llm(private, narration="excerpt")).passed)
