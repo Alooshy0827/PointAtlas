@@ -4,13 +4,11 @@ import { state, closeOverlay, visitStamp, planetOf } from '../store/home.js'
 import { STAGES, STAGE_LABEL } from '../config.js'
 import { formatAgo, formatDay, daysUntil } from '../lib/format.js'
 import { stampFact } from '../data/stamp-library.js'
-import { stampCredit } from '../data/flower-library.js'
 import StampArt from './StampArt.vue'
 
 const item = computed(() => state.activeStamp)
 const planet = computed(() => (item.value ? planetOf(item.value.label) : null))
 const fact = computed(() => (item.value ? stampFact(item.value.label) : ''))
-const credit = computed(() => (item.value ? stampCredit(item.value.label) : null))
 const stageIndex = computed(() => (item.value ? STAGES.indexOf(item.value.stage) : 0))
 const nextReview = computed(() => {
   if (!item.value) return ''
@@ -22,7 +20,7 @@ const nextReview = computed(() => {
 
 <template>
   <div class="overlay" @click.self="closeOverlay">
-    <div v-if="item" class="h-sheet" role="dialog" aria-modal="true" aria-labelledby="stamp-title">
+    <div v-if="item" class="h-sheet paper-sheet" role="dialog" aria-modal="true" aria-labelledby="stamp-title">
       <div class="h-sheet-head">
         <h2 id="stamp-title">{{ item.label }}</h2>
         <button type="button" class="x" aria-label="关闭" @click="closeOverlay">×</button>
@@ -64,20 +62,6 @@ const nextReview = computed(() => {
           <p class="fact-line">{{ fact }}</p>
         </section>
 
-        <section v-if="credit" class="panel">
-          <p class="panel-label">图片来源</p>
-          <div class="source">
-            <span class="byline">
-              {{ credit.species }}
-              <template v-if="credit.author"> · {{ credit.author }}</template>
-            </span>
-            <p class="excerpt">
-              许可：<a :href="credit.licenseUrl" target="_blank" rel="noopener noreferrer">{{ credit.license }}</a>
-              · <a :href="credit.url" target="_blank" rel="noopener noreferrer">查看原图出处</a>
-            </p>
-            <p v-if="credit.note" class="excerpt muted">{{ credit.note }}</p>
-          </div>
-        </section>
 
         <section class="panel">
           <p class="panel-label">这枚印章的出处</p>

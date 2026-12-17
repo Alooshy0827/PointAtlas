@@ -11,14 +11,14 @@ const side = read("pointatlas-home/src/components/TreasureSidePanel.vue");
 const css = read("pointatlas-home/src/styles/treasure-duo.css");
 const onboarding = read("pointatlas-home/src/data/onboarding.js");
 
-test("藏宝图采用多邻国骨架：顶部战绩条、彩色单元横幅、3D 节点与焦点浮层", () => {
+test("藏宝图保留单元进度和立体节点，任务操作集中到看山卡片", () => {
   assert.match(vue, /class="tmd-stats"/);
   assert.match(vue, /class="tmd-banner"/);
   assert.match(vue, /:data-focus="isSpotlight\(item\)"/);
-  assert.match(vue, /class="tmd-popover"/);
+  assert.match(vue, /class="tmd-guide-actions"/);
   assert.match(vue, /class="tmd-stone"/);
   assert.match(css, /\.tmd-banner\s*\{/);
-  assert.match(css, /\.tmd-popover\s*\{/);
+  assert.match(css, /\.tmd-guide-actions\s*\{/);
   assert.match(css, /\.tmd-stone\[data-state="done"\]/);
   assert.match(css, /\.tmd-stone\[data-state="current"\]/);
   assert.match(css, /\.tmd-stone\[data-state="ready"\]/);
@@ -32,7 +32,7 @@ test("配色只用我们自己的知乎蓝金，不用多邻国绿", () => {
   assert.ok(!/#58cc02/i.test(vue), "模板不得出现多邻国绿");
 });
 
-test("路径上只保留看山短气泡，展开的推荐内容整块搬到侧栏", () => {
+test("看山提示与路径分开，推荐详情可以在进度抽屉展开", () => {
   assert.match(vue, /class="tmd-guide"/);
   assert.match(vue, /class="tmd-guide-bubble"/);
   assert.ok(!/class="tmd-guide-details"/.test(vue), "路径上不应再有展开面板");
@@ -46,7 +46,7 @@ test("路径上只保留看山短气泡，展开的推荐内容整块搬到侧�
   assert.match(onboarding, /selectors:\s*\['\.tmd-guide'\]/);
 });
 
-test("改成左右切换单元：一次只渲染一个单元，箭头在横幅两侧，首末单元禁用", () => {
+test("改成左右切换单元：一次只渲染一个单元，箭头在标题旁，首末单元禁用", () => {
   assert.match(vue, /class="tmd-switch"/);
   assert.match(vue, /class="tmd-arrow is-prev"/);
   assert.match(vue, /class="tmd-arrow is-next"/);
@@ -80,17 +80,23 @@ test("已下线的死规则清干净：样式里不再有吉祥物与筛选条�
   assert.ok(!/tmd-chip/.test(css), "样式里不应再有筛选胶囊死规则");
 });
 
-test("弹出卡落位由实测决定，且贴节点盒外缘（不压铭牌）", () => {
-  assert.match(vue, /function measurePopover\(\)/);
-  assert.match(vue, /:data-side="popSide"/);
-  assert.match(vue, /--pop-w/);
-  assert.match(css, /\.tmd-popover\[data-side="right"\]\s*\{[\s\S]{0,80}left:\s*calc\(100%\s*\+\s*12px\)/);
-  assert.match(css, /\.tmd-popover\[data-side="left"\]\s*\{[\s\S]{0,80}right:\s*calc\(100%\s*\+\s*12px\)/);
+test("任务卡独立于路线，线索、出发和完成后查看手账都使用当前单元", () => {
+  const guide = vue.slice(vue.indexOf('class="tmd-guide"'), vue.indexOf('</aside>'));
+  assert.ok(guide.length > 0);
+  assert.match(guide, /openTreasure\(focusItem\)/);
+  assert.match(guide, /startQuest\(focusItem\)/);
+  assert.match(guide, /activeUnit\.done[\s\S]*?openJournal\(activeUnit.name, activeUnit.items\)/);
+  assert.match(vue, /activeUnit\.value\?\.items\.find\(isSpotlight\)/);
+  assert.doesNotMatch(vue.slice(vue.indexOf('class="tmd-path"')), /class="tmd-guide"|class="tmd-popover"/);
+  assert.doesNotMatch(onboarding, /\.tmd-popover/);
 });
 
-test("弹出卡循环动画在交互时暂停，触屏设备直接关闭", () => {
-  assert.match(css, /\.tmd-popover:focus-within\s*\{[\s\S]{0,60}animation-play-state:\s*paused/);
-  assert.match(css, /@media \(hover:\s*none\)[\s\S]{0,160}animation-name:\s*none/);
+test("看山不自动漫游，桌面任务卡在左栏，窄屏在路线下方，横屏并排", () => {
+  assert.match(vue, /<Mascot3DRunner[^>]*:roam="false"/);
+  assert.match(css, /\.tmd-guide\s*\{[^}]*grid-area:\s*guide/);
+  assert.match(css, /"bar"\s*"layout"\s*"guide"/);
+  assert.match(css, /"guide layout"\s*"side layout"/);
+  assert.match(css, /"guide layout"\s*"bar layout"/);
 });
 
 test("手机抽屉展开态是浮层，不下推地图", () => {

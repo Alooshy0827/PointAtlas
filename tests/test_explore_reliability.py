@@ -81,9 +81,11 @@ class PublicSurface(unittest.IsolatedAsyncioTestCase):
         self.assertIn("script-src 'self'", main.headers["content-security-policy"])
         self.assertEqual(main.headers["cache-control"], "no-store")
         self.assertEqual((await self.client.head("/?code=ignore")).status_code, 200)
-        with patch.object(zhihu_search, "cli_available", return_value=False):
+        with patch.object(zhihu_search, "cli_available", return_value=False), \
+                patch.dict(os.environ, POINTATLAS_MODERATION_OFFLINE="1"):
             health = await self.client.get("/api/explore/health")
         self.assertEqual(health.json()["app"], "ok")
+        self.assertEqual(health.json()["moderation"], "offline")
         self.assertEqual(health.headers["cache-control"], "no-store")
         self.assertNotIn("content-encoding", health.headers)
         self.assertEqual((await self.client.get("/api/health")).status_code, 404)

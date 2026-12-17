@@ -1,14 +1,4 @@
-"""角色活化（分角色配音 + 投影动画）离线测试。
-
-覆盖面（全部不需要相机/投影仪/显示器）：
-  1. char_voice：角色→音色三级回落、名字关联、非角色不路由
-  2. char_anim：纯函数不变量（无 bbox 不画、说话才有口型、半径有界、
-     亮度量化、同输入同输出、登场粒子只在窗口内）
-  3. tts_cpu：多音色模型目录/可用性/归一化（不加载模型、不合成）
-  4. scheduler.touch_recognize：voice 为空时保持旧调用形状（形状回归）
-
-运行：python tests/test_char_activation.py
-"""
+"""角色音色选择、模型目录与触点播报调用。"""
 from __future__ import annotations
 
 import asyncio
@@ -23,7 +13,6 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app import char_anim as A  # noqa: E402
 from backend.agents import char_voice as V  # noqa: E402
 from backend.agents import tts_cpu  # noqa: E402
 
@@ -84,81 +73,6 @@ class TestCharVoiceMap(unittest.TestCase):
         chars = ["小鱼", "小乌龟"]
         self.assertEqual("小鱼", V.match_character("小鱼", chars)["name"])
         self.assertEqual(["小鱼", "小乌龟"], V.char_names(chars))
-
-
-class TestCharAnimPure(unittest.TestCase):
-    def _state(self, **kw):
-        base = dict(name="小鱼", bbox=(0.10, 0.40, 0.20, 0.15),
-                    entered_at=0.0, speaking=False)
-        base.update(kw)
-        return A.CharState(**base)
-
-    def test_no_bbox_or_name_means_no_light(self):
-        self.assertEqual([], A.build_char_commands(
-            A.CharState(name="小鱼", bbox=None), 1.0))
-        self.assertEqual([], A.build_char_commands(
-            A.CharState(name="", bbox=(0.1, 0.1, 0.2, 0.2)), 1.0))
-        self.assertIsNone(A.entry_burst(A.CharState(bbox=None), 0.1))
-        self.assertFalse(A.character_pose(A.CharState(bbox=None), 0.0)["visible"])
-
-    def test_deterministic_same_input_same_output(self):
-        st = self._state(speaking=True)
-        self.assertEqual(A.build_char_commands(st, 1.234),
-                         A.build_char_commands(st, 1.234))
-
-    def test_halo_radius_is_periodic(self):
-        st = self._state()
-        # 呼吸 = 0.5+0.5·sin(2πt/T)：t=0 与 t=T 相同，t=T/4 最大、t=3T/4 最小
-        r0 = [c for c in A.build_char_commands(st, 0.0) if c.kind == "halo"][0].r
-        r1 = [c for c in A.build_char_commands(
-            st, A.BREATH_PERIOD_S) if c.kind == "halo"][0].r
-        r_peak = [c for c in A.build_char_commands(
-            st, A.BREATH_PERIOD_S / 4) if c.kind == "halo"][0].r
-        r_low = [c for c in A.build_char_commands(
-            st, A.BREATH_PERIOD_S * 3 / 4) if c.kind == "halo"][0].r
-        self.assertAlmostEqual(r0, r1, places=3)
-        self.assertGreater(r_peak, r0)
-        self.assertLess(r_low, r0)
-
-    def test_mouth_only_when_speaking(self):
-        quiet = [c for c in A.build_char_commands(self._state(), 1.0)
-                 if c.kind == "dot"]
-        loud = [c for c in A.build_char_commands(
-            self._state(speaking=True), 1.0) if c.kind == "dot"]
-        self.assertEqual([], quiet)
-        self.assertEqual(1, len(loud))
-
-    def test_radius_bounded_and_alpha_quantized(self):
-        for t in (0.0, 0.1, 0.5, 1.2, 3.3, 9.9):
-            for c in A.build_char_commands(self._state(speaking=True), t):
-                self.assertLessEqual(c.r, A.MAX_RADIUS + 1e-9)
-                self.assertGreaterEqual(c.r, A.MIN_RADIUS * 0.5)
-                # 0.1 档：乘 10 之后应接近整数
-                self.assertAlmostEqual(round(c.alpha * 10) / 10, c.alpha,
-                                       places=6)
-
-    def test_entry_burst_only_inside_window(self):
-        st = self._state()
-        self.assertEqual((12, 60.0), A.entry_burst(st, 0.0))
-        self.assertIsNone(A.entry_burst(st, A.ENTRY_WINDOW_S + 0.01))
-        # 窗口内 ring 存在，窗口外消失
-        kinds_in = {c.kind for c in A.build_char_commands(st, 0.2)}
-        kinds_out = {c.kind for c in A.build_char_commands(st, 2.0)}
-        self.assertIn("ring", kinds_in)
-        self.assertNotIn("ring", kinds_out)
-
-    def test_barkey_changes_on_reentry(self):
-        a = A.barkey(self._state(entered_at=1.0))
-        b = A.barkey(self._state(entered_at=2.0))
-        self.assertNotEqual(a, b)
-
-    def test_pose_never_negative_age(self):
-        pose = A.character_pose(self._state(entered_at=5.0), 1.0)
-        self.assertEqual(0.0, pose["age"])
-
-    def test_center_uv_matches_bbox_center(self):
-        self.assertEqual((0.2, 0.475), A.center_uv(self._state()))
-        self.assertEqual((0.5, 0.5), A.center_uv(A.CharState()))
 
 
 class TestTtsCpuVoices(unittest.TestCase):

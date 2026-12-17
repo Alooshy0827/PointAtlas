@@ -1,5 +1,5 @@
 <script setup>
-import { defineAsyncComponent, onMounted, onBeforeUnmount } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onBeforeUnmount } from 'vue'
 import {
   state,
   boot,
@@ -8,7 +8,8 @@ import {
   closeParentGate,
   askExternal,
   showChildLinkReminder,
-  finishModeSwitch
+  finishModeSwitch,
+  toggleUserMode
 } from './store/home.js'
 import ExploreStage from './components/ExploreStage.vue'
 import TopBar from './components/TopBar.vue'
@@ -22,6 +23,7 @@ import LinkConfirm from './components/LinkConfirm.vue'
 import LinkReminder from './components/LinkReminder.vue'
 import KidRestReminder from './components/KidRestReminder.vue'
 import ModeSwitchOverlay from './components/ModeSwitchOverlay.vue'
+import ModerationGate from './components/ModerationGate.vue'
 
 // 重页面与条件弹层只在真正打开时加载，避免把首屏包体一次拉满。
 const JournalPage = defineAsyncComponent(() => import('./components/JournalPage.vue'))
@@ -29,6 +31,10 @@ const TreasureMapPage = defineAsyncComponent(() => import('./components/Treasure
 const TopicOverlay = defineAsyncComponent(() => import('./components/TopicOverlay.vue'))
 const JournalDetail = defineAsyncComponent(() => import('./components/JournalDetail.vue'))
 const TreasureSheet = defineAsyncComponent(() => import('./components/TreasureSheet.vue'))
+
+const limited = computed(() => state.page === 'explore' && state.userMode === 'child' && state.moderation !== 'ready')
+const prompt = computed(() => limited.value && state.moderation === 'offline'
+  && !state.exampleOnly && !state.parentGate && !state.modeSwitch)
 
 onMounted(boot)
 
@@ -72,14 +78,20 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="home" :data-stage="state.homeStage" :data-page="state.page" :data-user-mode="state.userMode">
+  <div class="home" :data-stage="state.homeStage" :data-page="state.page" :data-user-mode="state.userMode"
+    :data-limited="limited || undefined"
+    :inert="state.recheckingAccess && state.userMode === 'child' && state.page === 'explore'">
     <!-- 探索页：镜头、点选、识别、讲述都在这里；换页时不卸载，状态留着 -->
     <ExploreStage />
 
-    <TopBar />
-    <QuestBanner />
+    <TopBar v-if="!limited" />
+    <div v-else-if="state.exampleOnly" class="example-access" :inert="state.parentGate || !!state.modeSwitch">
+      <span>示例体验</span>
+      <button type="button" @click="toggleUserMode">请家长开启更多功能</button>
+    </div>
+    <QuestBanner v-if="!limited" />
     <MessageStack />
-    <CardSheet />
+    <CardSheet v-if="!limited" />
 
     <!-- 手记 / 藏宝图是独立页面：各自占满视口，美术各自挂在自己的 .page-art 上 -->
     <JournalPage v-if="state.page === 'journal'" />
@@ -87,23 +99,31 @@ onBeforeUnmount(() => {
 
     <!-- 退出动画播完再清空面板内容 -->
     <Transition name="sheet" @after-leave="settleOverlay">
-      <TopicOverlay v-if="state.overlayShown === 'topic'" />
-      <JournalDetail v-else-if="state.overlayShown === 'journal'" />
-      <TreasureSheet v-else-if="state.overlayShown === 'treasure'" />
+      <TopicOverlay v-if="!limited && state.overlayShown === 'topic'" />
+      <JournalDetail v-else-if="!limited && state.overlayShown === 'journal'" />
+      <TreasureSheet v-else-if="!limited && state.overlayShown === 'treasure'" />
     </Transition>
 
     <Transition name="sheet">
-      <SettingsDialog v-if="state.settings" />
+      <SettingsDialog v-if="state.settings && !limited" />
     </Transition>
 
     <!-- 新手引导由顶栏或设置主动打开 -->
-    <OnboardingOverlay />
+    <OnboardingOverlay v-if="!limited" />
+
+    <!-- 只有家长验证或固定示例两个出口。家长验证取消后重新显示提示。 -->
+    <ModerationGate
+      v-if="prompt"
+      :failed="state.moderationReason === 'sample_failed'"
+      @sample="state.exampleOnly = true"
+      @request-parent="toggleUserMode"
+    />
 
     <!-- 家长门禁：儿童态点顶栏模式按钮时弹出 -->
     <ParentGate v-if="state.parentGate" @unlock="unlockParentMode" @cancel="closeParentGate" />
 
     <!-- 护眼 / 每日时长提醒：只提醒不锁定，儿童态弹出，家长在设置里调阈值 -->
-    <KidRestReminder v-if="state.restReminder && state.userMode === 'child'" />
+    <KidRestReminder v-if="state.restReminder && state.userMode === 'child' && !limited" />
 
     <!-- 模式切换前的「后端内容过滤机制」可视化：播完（或点跳过）才真正切模式 -->
     <ModeSwitchOverlay

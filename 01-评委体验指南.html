@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>指间万象 · 评委体验指南</title>
+<style>
+@font-face{font-family:atlas;src:url('frontend/assets/ZCOOLKuaiLe-Regular.ttf')}
+*{box-sizing:border-box}body{margin:0;color:#12365e;background:radial-gradient(#d1e4fa 1px,transparent 1.2px) 0 0/24px 24px,#eaf4ff;font:17px/1.65 "Microsoft YaHei",sans-serif}
+main{width:min(1010px,92%);margin:auto;padding:4vh 0 6vh}header{display:flex;align-items:center;gap:15px;margin:0 0 24px}header img{height:64px}header b{font:30px atlas,sans-serif}header small{margin-left:auto}
+article,aside{background:white;border:1px solid #cce1fb;box-shadow:0 12px 30px #22599309;border-radius:24px;padding:clamp(20px,4vw,42px)}
+article{display:grid;grid-template-columns:1.2fr 1fr;gap:32px;align-items:center}h1{font:clamp(28px,3.2vw,38px)/1.3 atlas,sans-serif;margin:0 0 16px;color:#065ed7}
+p{margin:10px 0 0;color:#435e80}strong{color:#004fb7}figure{margin:0}figure img{width:100%;border-radius:16px;display:block}figcaption{font-size:15px;margin-top:8px}a{color:#085dcc}
+ol{padding:0;list-style:none;display:grid;grid-template-columns:repeat(3,1fr);gap:16px;counter-reset:n}
+li{background:white;border-radius:18px;padding:20px;counter-increment:n;border:1px solid #cee3fd}li:before{content:counter(n);color:#0066e8;background:#e2f0ff;margin-right:9px;border-radius:50%;display:inline-grid;place-items:center;width:32px;height:32px;font-weight:bold}
+aside{padding:24px}aside>a{display:inline-block;font-weight:bold;padding:11px 22px;border-radius:25px;text-decoration:none;background:#0066ed;color:#fff}aside p{font-size:15px}
+@media(max-width:740px){article,ol{grid-template-columns:1fr}header small{font-size:13px}article{gap:14px}}
+</style>
+<main>
+<header><img src="frontend/assets/kanshan-line-front.png" alt=""><b>指间万象</b><small>评委体验指南</small></header>
+<article><div><h1>屋顶上，怎么有两只小兽？</h1>
+<p>在 Windows 64 位离线包里，先<strong>完整解压</strong>，再双击根目录的 <strong>00-一键体验指间万象.cmd</strong>。保留终端窗口，浏览器会自动打开互动示例。</p>
+<p>无需登录、联网或授权摄像头。关闭体验时，在终端按 Ctrl+C。</p></div>
+<figure><img src="frontend/assets/sample-eaves.jpg" alt="故宫屋檐上的两只脊兽"><figcaption>打开应用后，可以先点右边的大兽。</figcaption></figure></article>
+<ol><li><b>指一指</b><p>点照片上的蓝色圆点，跟着刘看山看看点选位置和资料是怎样对应的。</p></li>
+<li><b>看依据</b><p>点讲解里的编号或「看依据」，对照留存片段。示例内容固定，不计入个人手记。</p></li>
+<li><b>接着追问</b><p>点「请家长开启更多功能」，完成家长验证后，从设置打开「体验完整示例」。试问「它有什么用？」再看示例手记。</p></li></ol>
+<aside><a href="frontend/home/demo/pointatlas.mp4">直接看演示视频　▶</a>
+<p>如果网页暂时打不开，可直接播放包内录屏。录像展示家长模式下的固定示例。实时识图、知乎检索和安全复核需要另外配置服务。素材信息在家长模式「设置 → 素材与署名」。</p>
+<p>如果解压后没有 runtime 目录，你拿到的是纯源码版。请先按 <a href="README.md">README</a> 安装网页依赖。macOS 可在准备好环境后运行「启动探索网页.command」。</p></aside></main></html>

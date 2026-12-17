@@ -1,7 +1,6 @@
-"""HW-03 稀疏锚点：指尖局部 VLM 与单锚点误答回滚测试。"""
+"""局部视觉识别、结果审查与调度器兜底。"""
 import asyncio
 import tempfile
-import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -9,8 +8,6 @@ from unittest import mock
 import numpy as np
 from PIL import Image
 
-from app import config as app_config
-from app.main import App
 from backend import scheduler as sch
 from backend.agents import retrieval, vlm_story
 from backend.agents.retrieval import PageContent
@@ -179,23 +176,6 @@ class TestSchedulerTouchRegion(unittest.TestCase):
             result = asyncio.run(sch.Scheduler().touch_recognize("p1", 0.17, 0.20))
         self.assertFalse(result["matched"])
         local_call.assert_not_awaited()
-
-
-class TestSingleAnchorNoLongerStealsTouch(unittest.TestCase):
-    def _app(self):
-        return types.SimpleNamespace(
-            objects=[{"name": "杠铃", "desc": "哑铃", "bbox": [0.1, 0.1, 0.1, 0.1]}],
-            _last_pick_d=None)
-
-    def test_far_single_anchor_misses_when_local_vlm_enabled(self):
-        with mock.patch.object(app_config, "TOUCH_LOCAL_VLM", True):
-            hit = App._object_near(self._app(), 0.9, 0.9)
-        self.assertIsNone(hit)
-
-    def test_guard_zero_restores_legacy_single_anchor_fallback(self):
-        with mock.patch.object(app_config, "TOUCH_LOCAL_VLM", False):
-            hit = App._object_near(self._app(), 0.9, 0.9)
-        self.assertEqual(hit["name"], "杠铃")
 
 
 if __name__ == "__main__":

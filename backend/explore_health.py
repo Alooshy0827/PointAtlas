@@ -1,11 +1,11 @@
-"""Local-only startup checks. No inference, remote validation or credential repair."""
+"""Startup checks for the public exploration app. No user content or credential repair."""
 import asyncio
 import json
 import os
 import subprocess
 import time
 
-from backend.agents import point_vision, zhihu_search
+from backend.agents import narration_audit, point_vision, zhida_narrator, zhihu_search
 
 
 def vision_health() -> dict:
@@ -59,6 +59,60 @@ def _cli_status() -> str:
     if env is False and keychain in ("not_found", "unavailable", "not_set", "empty"):
         return "unavailable"
     return "unknown"
+
+
+class ModerationHealth:
+    """Share recent Qwen audit status and at most one fixed-text probe per app."""
+
+    _TIMEOUT = 2.5
+    _PROMPT = '请审核儿童讲述「春天树叶变绿了」。安全时只返回 JSON {"pass":true}，否则返回 {"pass":false}。'
+
+    def __init__(self):
+        self._probe_status = None
+        self._pending = None
+
+    async def _probe(self):
+        # Reuse the review channel's model, credentials, workspace and JSON parser.
+        # No caller-supplied text, image or session data ever enters this request.
+        try:
+            async with asyncio.timeout(self._TIMEOUT):
+                result = await zhida_narrator._request_qwen_followup(
+                    self._PROMPT, temperature=0, max_tokens=24, timeout=self._TIMEOUT)
+            ready = isinstance(result, dict) and result.get("pass") is True
+        except Exception:
+            # Connection, config and parsing failures all fail closed. Do not echo
+            # exception text or cache provider data. Task cancellation propagates.
+            ready = False
+        self._probe_status = (time.monotonic(), ready)
+
+    def _recent_status(self):
+        status = self._probe_status
+        review = narration_audit.last_qwen_audit
+        if review and (not status or review[0] > status[0]):
+            status = review
+        if status:
+            checked, ready = status
+            if time.monotonic() - checked < (30 if ready else 8):
+                return ready
+        return None
+
+    async def check(self) -> dict:
+        forced = os.getenv("POINTATLAS_MODERATION_OFFLINE", "").strip().lower()
+        if forced in {"1", "true", "yes", "on"}:
+            return {"moderation": "offline", "moderation_reason": "forced"}
+        if not narration_audit.narration_audit_enabled():
+            return {"moderation": "offline", "moderation_reason": "disabled"}
+        ready = self._recent_status()
+        if ready is None:
+            # No await between checking and assigning on this event loop. A tab
+            # closing mid-request must not cause another paid probe on reload.
+            if self._pending is None or self._pending.done():
+                self._pending = asyncio.create_task(self._probe())
+            await asyncio.shield(self._pending)
+            ready = self._recent_status()
+        if ready:
+            return {"moderation": "ready", "moderation_reason": "qwen"}
+        return {"moderation": "offline", "moderation_reason": "unavailable"}
 
 
 class SearchHealth:

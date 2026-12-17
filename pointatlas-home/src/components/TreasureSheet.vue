@@ -15,6 +15,8 @@ import {
   toast
 } from '../store/home.js'
 import { formatAgo } from '../lib/format.js'
+import { zhihuPostUrl } from '../lib/api.js'
+import { EXPLORE_ASSET_BASE } from '../config.js'
 import { useEscape } from '../lib/useEscape.js'
 import {
   discoveryLabel,
@@ -27,6 +29,7 @@ import {
 import { recommendTreasure, personaGrowthMeta } from '../lib/memory-treasure.js'
 import StampArt from './StampArt.vue'
 import SourceSticker from './SourceSticker.vue'
+import ZhihuQuestion from './ZhihuQuestion.vue'
 
 const childNote = ref('')
 const receiptBusy = ref(false)
@@ -47,7 +50,7 @@ const routeInfo = computed(() => {
 const stars = computed(() => '★'.repeat(Math.max(1, Math.min(3, Number(item.value?.difficulty) || 1))))
 const zhihuTargetUrl = computed(() => {
   const url = item.value?.zhihu_url || progress.value?.url || ''
-  return url.startsWith('https://') ? url : 'https://www.zhihu.com/'
+  return zhihuPostUrl(url)
 })
 const receiptText = computed(() => (item.value ? buildReceiptText(item.value, progress.value, childNote.value) : ''))
 const bountyText = computed(() => (item.value ? buildBountyText(item.value, childNote.value) : ''))
@@ -71,11 +74,6 @@ async function copyReceipt() {
   toast(ok ? '已复制发现回执，分享前请先检查内容 ✓' : '请手动复制上方文案')
 }
 
-async function copyBounty() {
-  const ok = await copyText(bountyText.value)
-  toast(ok ? '已复制知乎征集问题文案 ✓' : '请手动复制上方文案')
-}
-
 async function downloadReceipt() {
   if (!item.value || !progress.value || receiptBusy.value) return
   const target = item.value
@@ -96,7 +94,7 @@ async function downloadReceipt() {
 }
 
 async function retryBounty() {
-  if (!item.value || bountyBusy.value) return
+  if (state.userMode !== 'parent' || !item.value || bountyBusy.value) return
   bountyBusy.value = true
   try {
     await refreshSingleBounty(item.value)
@@ -172,27 +170,14 @@ function deleteCustom() {
         />
 
         <section v-else-if="item.bounty" class="panel tsheet-bounty">
-          <p class="panel-label">? 迷雾悬赏 · 向知乎社区征集线索</p>
+          <p class="panel-label">迷雾悬赏 · 寻找线索</p>
           <p class="muted">
-            知乎上暂未匹配到适合小朋友的详细科普。拍下实物后，带家长一起去知乎发问征集答主解谜吧！
+            暂未找到适合这关的科普原帖。可以先和家长一起观察实物。
           </p>
-          <div data-parent-only>
-            <textarea
-              class="tmap-textarea"
-              rows="3"
-              readonly
-              :value="bountyText"
-              aria-label="知乎征集问题文案"
-            ></textarea>
-            <div class="tsheet-inline-actions">
-              <button type="button" class="h-chip" @click="copyBounty">复制提问文案</button>
-              <a class="h-chip is-blue" href="https://www.zhihu.com/" target="_blank" rel="noopener noreferrer">
-                去知乎发问 ↗
-              </a>
-              <button type="button" class="h-chip" :disabled="bountyBusy" @click="retryBounty">
-                {{ bountyBusy ? '检索中…' : '刷新查新回答' }}
-              </button>
-            </div>
+          <div v-if="state.userMode === 'parent'" class="tsheet-inline-actions" data-parent-only>
+            <button type="button" class="h-chip" :disabled="bountyBusy" @click="retryBounty">
+              {{ bountyBusy ? '检索中…' : '按物品重找科普原帖' }}
+            </button>
           </div>
         </section>
 
@@ -205,19 +190,34 @@ function deleteCustom() {
             </button>
           </div>
         </section>
+        <ZhihuQuestion
+          v-if="state.userMode === 'parent'"
+          :key="item.id"
+          :record="'treasure:' + item.id"
+          :draft="bountyText"
+          :expanded="!!item.bounty"
+        />
         </div>
 
         <!-- 右栏：观察任务与已点亮后的回执卡 -->
         <div class="tsheet-col is-right">
         <!-- 板块 2：观察任务 -->
-        <section class="panel tsheet-mission">
-          <p class="panel-label">一起观察「{{ item.target }}」</p>
-          <ul class="tsheet-clues">
-            <li><b>去哪找</b><span>{{ item.where_to_find }}</span></li>
-            <li><b>怎么看</b><span>{{ item.spot_tip }}</span></li>
-          </ul>
-          <p class="tsheet-fox">刘看山：{{ item.mission_prompt }}</p>
-          <p v-if="!found && memoryReason && state.userMode !== 'child'" class="tsheet-memory-note">★ 记忆联结：{{ memoryReason }}</p>
+        <section class="panel tsheet-mission" aria-labelledby="mission-heading">
+          <h3 id="mission-heading"><span>一起观察</span>「{{ item.target }}」</h3>
+          <dl class="mission-clues">
+            <dt>去哪找</dt>
+            <dd>{{ item.where_to_find }}</dd>
+            <dt>怎么看</dt>
+            <dd>{{ item.spot_tip }}</dd>
+          </dl>
+          <div class="mission-tip">
+            <img :src="EXPLORE_ASSET_BASE + 'kanshan-line-front.png'" alt="" width="34" height="44" />
+            <p><strong>刘看山</strong>{{ item.mission_prompt }}</p>
+          </div>
+          <p v-if="!found && memoryReason && state.userMode !== 'child'" class="mission-memory">
+            <span aria-hidden="true">★</span>
+            <span><strong>记忆联结</strong>{{ memoryReason }}</span>
+          </p>
         </section>
 
         <!-- 板块 3：照片发现回执 -->
@@ -246,8 +246,8 @@ function deleteCustom() {
             <button type="button" class="h-chip" :disabled="receiptBusy" @click="downloadReceipt">
               {{ receiptBusy ? '绘图中…' : '下载手绘回执卡' }}
             </button>
-            <a class="h-chip is-blue" :href="zhihuTargetUrl" target="_blank" rel="noopener noreferrer">
-              {{ item.zhihu_ready ? '去看原帖 ↗' : '去知乎分享 ↗' }}
+            <a class="h-chip is-blue" :href="zhihuTargetUrl || 'https://www.zhihu.com/'" target="_blank" rel="noopener noreferrer">
+              {{ zhihuTargetUrl ? '去看原帖 ↗' : '去知乎分享 ↗' }}
             </a>
           </div>
         </section>
@@ -266,3 +266,86 @@ function deleteCustom() {
     </div>
   </div>
 </template>
+
+<style scoped>
+/* 间距归整组控制，避免通用 .panel p 的边距让线索和提示连在一起。 */
+.tsheet-mission {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  color: #223f5e;
+}
+.tsheet-mission h3 {
+  margin: 0;
+  font: 700 1.1rem/1.5 var(--hand);
+  color: #234b76;
+}
+.tsheet-mission h3 span {
+  color: #0b5cbf;
+  white-space: nowrap;
+  background: linear-gradient(transparent 68%, #ffe189 68% 93%, transparent 93%);
+}
+.mission-clues {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+  margin: 0;
+}
+.mission-clues dt {
+  padding: 3px 10px;
+  border-radius: 8px 10px 7px 9px;
+  background: #def0df;
+  color: #265b56;
+  font: 700 .9rem/1.5 var(--hand);
+}
+.mission-clues dd {
+  margin: 0;
+  font: 400 max(16px, .94rem)/1.65 var(--body);
+  text-wrap: pretty;
+}
+.mission-tip {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 12px 16px 14px 12px;
+  background: #fff0bd;
+  color: #55411b;
+}
+.mission-tip img { object-fit: contain; }
+.mission-tip p {
+  margin: 0;
+  font: 400 .94rem/1.7 var(--body);
+}
+.mission-tip strong {
+  display: block;
+  margin-bottom: 4px;
+  color: #80560f;
+  font: 700 1rem/1.4 var(--hand);
+}
+.mission-memory {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  color: #53657a;
+  font: 400 .875rem/1.65 var(--body);
+}
+.mission-memory > span:first-child { color: #b27119; }
+.mission-memory strong { margin-right: .6em; color: #784c2e; }
+@media (min-width: 900px) and (max-height: 700px) {
+  .tsheet-mission { gap: 14px; }
+  .mission-clues { gap: 10px 12px; }
+  .mission-tip { padding-block: 12px; }
+  .mission-tip strong { display: inline; margin-right: .6em; }
+}
+@media (max-width: 480px) {
+  .tsheet-mission { gap: 16px; }
+  .mission-clues { gap: 12px 10px; }
+  .mission-clues dt { padding-inline: 7px; }
+  .mission-tip { display: block; padding: 12px 14px; }
+  .mission-tip img { float: left; width: 24px; height: 30px; margin-right: 8px; }
+  .mission-tip strong { line-height: 30px; margin-bottom: 8px; }
+}
+</style>

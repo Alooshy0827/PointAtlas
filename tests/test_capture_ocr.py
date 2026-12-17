@@ -1,11 +1,10 @@
-"""多帧选帧 / OCR 增强的最小离线回归。"""
+"""多帧选帧和 OCR 增强的离线回归。"""
 import unittest
 
 import cv2
 import numpy as np
 
-from app import config as C
-from app import frame_fusion, page
+from tools import frame_fusion
 from backend.agents import ocr_enhance
 
 
@@ -25,23 +24,6 @@ class TestFrameFusion(unittest.TestCase):
         out = frame_fusion.median_fusion([(0, a), (1, b), (2, c)])
         self.assertEqual(out.shape, a.shape)
         self.assertTrue(np.all(out == 20))
-
-    def test_snapshot_best_filters_old_frames(self):
-        tr = page.PageTracker()
-        old = np.zeros((30, 40, 3), np.uint8)
-        new = np.zeros((30, 40, 3), np.uint8)
-        cv2.putText(new, "X", (5, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.8,
-                    (255, 255, 255), 2)
-        tr._recent = [(1.0, old), (5.0, new)]
-        tr.last_warped = new
-        tr.last_warped_t = 5.0
-        saved = C.CAPTURE_FUSION
-        try:
-            C.CAPTURE_FUSION = "select"
-            out = tr.snapshot_best(not_before=4.0)
-            self.assertIs(out, new)
-        finally:
-            C.CAPTURE_FUSION = saved
 
 
 class TestOcrEnhance(unittest.TestCase):

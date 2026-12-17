@@ -33,10 +33,12 @@ test("探索页先备齐样式并注入 head，再挂载原始 DOM", () => {
   );
 });
 
-test("首屏加载态用薄荷纸底遮住未初始化内容，装饰 SVG 不画成黑块", () => {
+test("首屏加载态使用统一图鉴底色遮住未初始化内容，装饰 SVG 不画成黑块", () => {
+  const tokens = fs.readFileSync(path.join(root, "pointatlas-home/src/styles/tokens.css"), "utf8");
+  assert.match(tokens, /--atlas-page:\s*#eaf4ff/i);
   assert.match(
     homeCss,
-    /\.home\[data-page="explore"\]\s*\{[^}]*background-color:\s*#dcefd8/
+    /\.home\[data-page="explore"\]\s*\{[^}]*background-color:\s*var\(--atlas-page\)/
   );
   assert.match(
     homeCss,

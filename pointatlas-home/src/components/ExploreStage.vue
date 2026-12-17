@@ -10,10 +10,11 @@
 // 否则装饰 SVG、看山图片和对话卡会以浏览器默认样式闪现一帧。
 import { ref, shallowRef, watch, onMounted, onBeforeUnmount } from 'vue'
 import { scopeCss } from '../lib/scopeCss.js'
-import { getInspirations, getSession, invalidateSession, dialogue } from '../lib/api.js'
+import { getInspirations, getSession, invalidateSession } from '../lib/api.js'
 import { checkStartup } from '../lib/startup-check.js'
+import { moderationReady, publishHealth, watchHealth } from '../../../frontend/assets/explore-health.mjs'
 import { EXPLORE_HTML_URL, EXPLORE_ASSET_BASE } from '../config.js'
-import { state, applyUserMode, applySpeechPref, toast, openExampleJournal } from '../store/home.js'
+import { state, applyUserMode, applySpeechPref, toast, openExampleJournal, closeOverlay } from '../store/home.js'
 import PointStart from './PointStart.vue'
 import QuestionSuggestions from './QuestionSuggestions.vue'
 import CameraStart from './CameraStart.vue'
@@ -30,7 +31,12 @@ const serviceIssue = ref('')
 const cameraIssue = ref('')
 const checking = ref(false)
 const previewOnly = ref(false)
-const checkController = new AbortController()
+const demoVideo = () => new URL('demo/pointatlas.mp4', document.baseURI).href
+let checkController
+let healthMonitor
+const limited = () => state.userMode === 'child' && state.moderation !== 'ready'
+const inExplore = () => state.page === 'explore'
+
 const issueText = {
   vision: '暂时不能自动识图。',
   zhihu: '暂时无法搜索知乎资料。',
@@ -42,20 +48,28 @@ const issueText = {
 const helpText = {
   ...issueText,
   camera: '相机暂时没能打开。',
+  cameraDenied: '当前浏览器未允许使用摄像头，可在网站设置里允许后再试。',
+  cameraNoDevice: '这台设备没有可用摄像头，可以从相册选图。',
   load: '探索画面还没能打开。',
   photo: '照片暂时没能打开。'
 }
 // 启动自检和点选可能报告同一问题。仅记住本次页面里已提醒过的功能。
 const notified = new Set()
 function askForHelp(kind) {
-  if (disposed || state.userMode !== 'child' || state.page !== 'explore' || document.hidden
+  if (disposed || limited() || state.userMode !== 'child' || state.page !== 'explore' || document.hidden
     || state.modeSwitch || typeof kind !== 'string' || !Object.hasOwn(helpText, kind)) return
   const keys = ({
     both: ['vision', 'zhihu'], 'vision-uncertain': ['vision', 'zhihu'],
-    uncertain: ['zhihu'], load: ['unreachable']
+    uncertain: ['zhihu'], load: ['unreachable'],
+    camera: ['camera'], cameraDenied: ['camera'], cameraNoDevice: ['camera']
   })[kind] || [kind]
   if (keys.every(key => notified.has(key))) return
   keys.forEach(key => notified.add(key))
+  // 服务类问题只记录提示，不弹家长门禁，避免儿童被卡住。
+  if (Object.hasOwn(issueText, kind)) {
+    serviceIssue.value = kind
+    return
+  }
   if (state.parentGate) return
   state.parentGateHelp = helpText[kind]
   state.parentGate = true
@@ -67,18 +81,50 @@ let resolveSafety
 let attempt = 0
 let firstView = ''
 
-// 与探索舞台并行准备，检查结果只能更新提示，不切页、不触发设备权限。
+// 同一次请求检查识图、检索与复核。只有复核不可用才限制为固定示例。
+function updateHealth(data) {
+  state.moderation = moderationReady(data) ? 'ready' : 'offline'
+  state.moderationReason = data?.moderation_reason || (data ? 'unknown' : 'unreachable')
+  if (limited() && firstView === 'offline' && inExplore() && status.value !== 'failed') {
+    firstView = ''
+    state.exampleOnly = true
+  }
+  publishHealth(data)
+}
+
 async function inspectServices() {
   if (checking.value || disposed) return
   checking.value = true
+  const controller = new AbortController()
+  checkController = controller
   try {
-    const result = await checkStartup(checkController.signal)
-    if (disposed) return
+    const result = await checkStartup(controller.signal, updateHealth)
+    if (disposed || controller.signal.aborted) return
     serviceIssue.value = issueText[result] ? result : ''
     askForHelp(serviceIssue.value)
   } finally {
-    checking.value = false
+    if (checkController === controller) {
+      checking.value = false
+      state.recheckingAccess = false
+    }
   }
+}
+
+// 从其他页面或后台回来时保留照片和问答，暂缓交互，直至本次复检完成。
+function revalidateAccess() {
+  if (!inExplore() || state.userMode !== 'child' || disposed) return
+  if (state.moderation === 'ready') state.recheckingAccess = true
+  checkController?.abort()
+  checking.value = false
+  inspectServices()
+}
+
+function offline() {
+  checkController?.abort()
+  checking.value = false
+  state.recheckingAccess = false
+  serviceIssue.value = 'unreachable'
+  updateHealth(null)
 }
 
 function cameraUnavailable(reason) {
@@ -88,16 +134,16 @@ function cameraUnavailable(reason) {
     NotReadableError: '摄像头可能正被其他应用占用。',
     NotSupportedError: '当前浏览器不支持实时取景。'
   })[reason] || '相机暂时无法打开。'
-  askForHelp('camera')
+  askForHelp(({ NotAllowedError: 'cameraDenied', NotFoundError: 'cameraNoDevice' })[reason] || 'camera')
 }
 
 function videoUnavailable() {
-  if (state.userMode === 'child') cameraUnavailable('NotReadableError')
+  cameraUnavailable('NotReadableError')
   samples()
 }
 
 function beforeCamera() {
-  if (state.page !== 'explore' || document.hidden || disposed) return false
+  if (limited() || state.recheckingAccess || state.page !== 'explore' || document.hidden || disposed) return false
   if (state.userMode === 'parent') return true
   if (resolveSafety) return false
   safety.value = true
@@ -105,7 +151,7 @@ function beforeCamera() {
 }
 
 function answerSafety(allowed) {
-  if (allowed && (state.parentGate || document.hidden || state.page !== 'explore' || disposed)) return
+  if (allowed && (limited() || state.recheckingAccess || state.parentGate || document.hidden || state.page !== 'explore' || disposed)) return
   const resolve = resolveSafety
   resolveSafety = null
   safety.value = false
@@ -122,7 +168,7 @@ function samples() {
 }
 
 async function camera({ flip = false, automatic = false } = {}) {
-  if (opening.value) return
+  if (opening.value || limited()) return
   if (!navigator.mediaDevices?.getUserMedia && !automatic) {
     if (await beforeCamera()) {
       const input = document.getElementById('camera')
@@ -148,25 +194,41 @@ async function camera({ flip = false, automatic = false } = {}) {
 }
 
 async function openOffline() {
-  if (state.page !== 'explore' || disposed) return
+  if (!inExplore() || disposed || (limited() && !state.exampleOnly)) return
+  if (status.value === 'failed') {
+    window.location.reload()
+    return
+  }
   if (status.value !== 'ready') { firstView = 'offline'; return }
   answerSafety(false)
   leaveCamera()
   try {
     await controls.startExample()
   } catch {
-    if (state.userMode === 'child') askForHelp('photo')
+    if (limited()) {
+      state.exampleOnly = false
+      state.moderationReason = 'sample_failed'
+    } else if (state.userMode === 'child') askForHelp('photo')
     else toast('示例照片暂时打不开，请稍后重试。')
   }
 }
 
 function present(event) {
   const view = event.detail?.view
+  if (limited()) return
   if (view === 'offline') return openOffline()
   if (!['camera', 'sample'].includes(view)) return
   if (status.value !== 'ready') { firstView = view; return }
   samples()
   if (view === 'camera') camera()
+}
+// 教程要高亮顶部导航和示例图；仍停在开机确认页时先切到示例图，让这些目标可见。
+// 手记页与藏宝图页的教程不走这里：探索页既不在前台也不该在后台切示例图。
+function tutorialStart(event) {
+  if (disposed || limited() || state.page !== 'explore') return
+  const variant = event?.detail?.variant
+  if (variant !== 'child' && variant !== 'parent') return
+  if (safety.value || opening.value || cameraStream.value) samples()
 }
 function leaveCamera() {
   // 首页仅显示提醒、尚未请求视频。回来后仍需本人确认，不能自动开机。
@@ -180,7 +242,10 @@ function leaveCamera() {
 }
 function visibility() {
   if (document.hidden) leaveCamera()
-  else remindIfNeeded()
+  else {
+    revalidateAccess()
+    remindIfNeeded()
+  }
 }
 function remindIfNeeded() {
   if (status.value === 'failed' || (status.value === 'loading' && slow.value)) askForHelp('load')
@@ -188,8 +253,19 @@ function remindIfNeeded() {
 }
 watch(() => state.page, page => {
   if (page !== 'explore') { leaveCamera(); demo.value = false }
-  else remindIfNeeded()
+  else {
+    revalidateAccess()
+    remindIfNeeded()
+  }
+  healthMonitor?.schedule()
 })
+watch(() => state.userMode, mode => {
+  if (mode === 'child') {
+    state.moderation = 'checking'
+    revalidateAccess()
+  }
+  healthMonitor?.schedule()
+}, { flush: 'sync' })
 watch(() => state.activeQuest, quest => { if (quest) demo.value = false })
 const status = ref('loading')   // loading | ready | failed
 let styleEl = null
@@ -198,6 +274,43 @@ let scriptEl = null
 let disposed = false
 const slow = ref(false)
 let loadingTimer
+let waitingForEntry = true
+
+function enterStage() {
+  if (status.value !== 'ready' || !inExplore() || disposed) return
+  if (limited()) {
+    if (state.moderation === 'offline' && firstView === 'offline') {
+      firstView = ''
+      if (state.exampleOnly) openOffline()
+      else state.exampleOnly = true
+    }
+    return
+  }
+  if (!waitingForEntry) return
+  waitingForEntry = false
+  const params = new URLSearchParams(window.location.search)
+  if (firstView) present({ detail: { view: firstView } })
+  else if (showStart.value && !document.hidden && !state.settings
+    && !params.has('overlay') && !params.has('stage') && !state.activeQuest) camera({ automatic: true })
+  firstView = ''
+}
+
+watch(() => [state.moderation, state.userMode], () => {
+  if (limited()) {
+    answerSafety(false)
+    cameraStream.value = null
+    opening.value = false
+    if (inExplore() && state.overlayShown === 'topic') closeOverlay()
+    controls.setRestricted?.(true)
+  } else {
+    state.exampleOnly = false
+    controls.setRestricted?.(false)
+  }
+  enterStage()
+})
+watch(() => state.exampleOnly, chosen => {
+  if (chosen && limited()) openOffline()
+})
 
 async function fetchText(url, { optional = false } = {}) {
   const response = await fetch(url, { cache: url === EXPLORE_HTML_URL ? 'no-store' : 'default' })
@@ -214,11 +327,12 @@ function loadScript(src) {
     el.src = src
     // 只传给这次挂载的脚本，不在 window 或持久化存储中暴露令牌。
     el.pointAtlasClient = {
-      getInspirations, getSession, invalidateSession, dialogue, beforeCamera, openOffline,
+      getInspirations, getSession, invalidateSession, beforeCamera, openOffline,
       cameraUnavailable,
-      canStartExample: () => !disposed && state.page === 'explore',
+      canStartExample: () => !disposed && inExplore() && (!limited() || state.exampleOnly),
       openExampleJournal: entry => openExampleJournal(entry),
       showStart: (visible, stream) => {
+        if (visible && !showStart.value && limited()) state.exampleOnly = false
         showStart.value = visible
         cameraStream.value = stream || null
         if (!visible) { opening.value = false; attempt++ }
@@ -235,7 +349,9 @@ function loadScript(src) {
 onMounted(async () => {
   window.addEventListener('pointatlas:show-home', present)
   window.addEventListener('pointatlas:service-issue', stageIssue)
+  window.addEventListener('pointatlas:tutorial-start', tutorialStart)
   document.addEventListener('visibilitychange', visibility)
+  healthMonitor = watchHealth(inspectServices, { active: () => inExplore() && state.userMode === 'child', onUnavailable: offline })
   inspectServices()
   // 演示链接只指定这次打开的画面。清掉临时参数，让刷新和再点探索回到默认入口。
   const url = new URL(window.location.href)
@@ -282,14 +398,16 @@ onMounted(async () => {
     applyUserMode()
     applySpeechPref()
     status.value = 'ready'
-    if (firstView) present({ detail: { view: firstView } })
-    else if (showStart.value && state.page === 'explore' && !document.hidden && !state.settings
-      && !params.has('overlay') && !params.has('stage') && !state.activeQuest) {
-      camera({ automatic: true })
-    }
+    controls.setRestricted?.(limited())
+    if (!inExplore()) waitingForEntry = false
+    enterStage()
   } catch (err) {
     if (disposed) return
     status.value = 'failed'
+    if (limited()) {
+      state.exampleOnly = false
+      state.moderationReason = 'sample_failed'
+    }
     askForHelp('load')
   } finally {
     clearTimeout(loadingTimer)
@@ -298,9 +416,11 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   disposed = true
-  checkController.abort()
+  checkController?.abort()
+  healthMonitor?.stop()
   window.removeEventListener('pointatlas:show-home', present)
   window.removeEventListener('pointatlas:service-issue', stageIssue)
+  window.removeEventListener('pointatlas:tutorial-start', tutorialStart)
   document.removeEventListener('visibilitychange', visibility)
   leaveCamera()
   clearTimeout(loadingTimer)
@@ -311,9 +431,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="host" class="explore-root" :data-status="status"></div>
-  <QuestionSuggestions v-if="status === 'ready'" />
-  <template v-if="status === 'ready' && state.page === 'explore'">
+  <div ref="host" class="explore-root" :data-status="status"
+    :inert="limited() && (!state.exampleOnly || state.parentGate || !!state.modeSwitch)" />
+  <QuestionSuggestions v-if="status === 'ready' && !limited()" />
+  <template v-if="status === 'ready' && state.page === 'explore' && !limited()">
     <CameraStart v-if="safety || opening || cameraStream" :stream="safety ? null : cameraStream" :controls="controls"
       :issue="issueText[serviceIssue]" :checking="checking" :can-play="serviceIssue !== 'unreachable'"
       @check="inspectServices" @example="openOffline" @video-error="videoUnavailable"
@@ -322,7 +443,7 @@ onBeforeUnmount(() => {
       :camera-issue="cameraIssue" :issue="issueText[serviceIssue]" :checking="checking"
       :can-play="serviceIssue !== 'unreachable'" @check="inspectServices" @example="openOffline" @photo-error="askForHelp('photo')" />
   </template>
-  <div v-if="status !== 'ready'" role="status" class="explore-loading">
+  <div v-if="status !== 'ready' || (limited() && state.moderation === 'checking')" role="status" class="explore-loading">
     <strong>{{ status === 'failed' ? '探索画面加载失败' : slow ? '探索画面加载有点慢' : '正在准备探索画面…' }}</strong>
     <template v-if="(status === 'failed' || slow) && state.userMode === 'parent'">
       <p>探索服务还没连上。可以先看示例图，连接后再点图提问。</p>
@@ -331,6 +452,7 @@ onBeforeUnmount(() => {
           {{ previewOnly ? '收起示例图' : '查看示例图' }}
         </button>
         <a href="">重新加载</a>
+        <a :href="demoVideo()" data-parent-only target="_blank" rel="noopener noreferrer">看演示视频</a>
       </div>
       <img v-if="previewOnly" :src="fallbackPhoto" alt="小猫示例图" />
     </template>
@@ -346,7 +468,7 @@ onBeforeUnmount(() => {
   color: #345672; font-size: 17px;
 }
 .explore-loading strong { font-size: 23px; }
-.loading-actions { display: flex; gap: 20px; align-items: center; }
+.loading-actions { display: flex; gap: 8px 20px; align-items: center; justify-content: center; flex-wrap: wrap; }
 .loading-actions button {
   border: 0; border-radius: 22px; padding: 0 20px; min-height: 46px;
   background: #1768d3; color: white; font: inherit; cursor: pointer;

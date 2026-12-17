@@ -7,5 +7,9 @@ import './styles/kid-mode.css'      // 儿童态基线（拍板版）：排在�
 import './styles/rest-reminder.css' // 护眼 / 时长提醒卡
 import './styles/mode-switch.css'   // 模式切换时的内容过滤可视化
 import './styles/point-start.css'
+import './styles/atlas-journal.css'
+import './styles/atlas-map.css'
+import './styles/atlas-compact.css'
+import './styles/atlas-reading.css'
 
 createApp(App).mount('#app')

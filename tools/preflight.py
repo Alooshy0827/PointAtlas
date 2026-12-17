@@ -1,13 +1,9 @@
-"""一键自检：单测 → 固定语音包覆盖 → 标定对比 → 延迟基准 → 状态机干跑。
-
-吊装设备现场排障最怕"看起来正常"：投影亮、界面动，但标定早偏了、
-翻页阈值在新光照下失效。这个脚本把四件事串成一条命令，给出可复现的
-通过/失败清单，交付前和换场地后各跑一次。
+"""单元测试、固定语音包检查与延迟基准。
 
 用法：
     python -m tools.preflight              # 全量
     python -m tools.preflight --quick      # 延迟基准只跑 1 次/项
-    python -m tools.preflight --skip latency,dryrun
+    python -m tools.preflight --skip latency
 """
 
 from __future__ import annotations
@@ -48,12 +44,7 @@ def _tail(text: str, n: int = 3) -> str:
 
 
 def step_tests(quick: bool) -> tuple[str, bool, float, str]:
-    """逐个文件跑测试，不能用 `unittest discover -s tests`。
-
-    `tests/` 不是 package：discover 会把 `tests/` 当成顶层目录，`from app
-    import ...` 解析失败，轻则整批报错、重则静默少跑（AGENTS.md §9）。
-    这里与手工回归同口径：每个文件独立进程 + PYTHONPATH 指向仓库根。
-    """
+    """按仓库约定逐个文件运行，每个文件独立进程。"""
     files = sorted((ROOT / "tests").glob("test_*.py"))
     failed: list[str] = []
     cases = 0
@@ -79,19 +70,6 @@ def step_tests(quick: bool) -> tuple[str, bool, float, str]:
     return "单元测试", ok, dt, summary
 
 
-def step_calib(quick: bool) -> tuple[str, bool, float, str]:
-    args = [PY, "-m", "tools.compare_calib"]
-    if quick:
-        args += ["--reps", "1"]
-    code, out, dt = _run(args)
-    ok = code == 0
-    lines = [ln for ln in out.splitlines() if "通过" in ln or "全部未通过" in ln]
-    summary = "；".join(ln.strip() for ln in lines) or _tail(out)
-    if any("全部未通过" in ln for ln in lines):
-        ok = False
-    return "标定对比", ok, dt, summary
-
-
 def step_latency(quick: bool) -> tuple[str, bool, float, str]:
     args = [PY, "-m", "tools.bench_latency", "--no-gpu",
             "--runs", "1" if quick else "3"]
@@ -102,13 +80,6 @@ def step_latency(quick: bool) -> tuple[str, bool, float, str]:
     summary = "；".join(ln.strip() for ln in out.splitlines()
                        if ln.strip().startswith(("== ", "   加载", "   识别")))
     return "延迟基准", ok, dt, summary or _tail(out)
-
-
-def step_dryrun(quick: bool) -> tuple[str, bool, float, str]:
-    code, out, dt = _run([PY, "-m", "app.main", "--dry-run"], timeout=180.0)
-    ok = code == 0 and "状态序列正确" in out
-    summary = next((ln.strip() for ln in out.splitlines() if "共 " in ln), "")
-    return "状态机干跑", ok, dt, summary or _tail(out)
 
 
 def step_voice_pack(quick: bool) -> tuple[str, bool, float, str]:
@@ -134,16 +105,14 @@ def step_voice_pack(quick: bool) -> tuple[str, bool, float, str]:
 STEPS = {
     "tests": step_tests,
     "voicepack": step_voice_pack,
-    "calib": step_calib,
     "latency": step_latency,
-    "dryrun": step_dryrun,
 }
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="PointAtlas 一键自检")
     ap.add_argument("--quick", action="store_true", help="缩短基准耗时")
-    ap.add_argument("--skip", default="", help="跳过步骤，逗号分隔：tests,voicepack,calib,latency,dryrun")
+    ap.add_argument("--skip", default="", help="跳过步骤，逗号分隔：tests,voicepack,latency")
     a = ap.parse_args()
     skip = {s.strip() for s in a.skip.split(",") if s.strip()}
     unknown = skip - set(STEPS)

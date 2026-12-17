@@ -73,6 +73,7 @@ test("儿童仅在识图或检索功能异常时请家长帮忙，事件不含�
   switchMode("parent");
   assert.equal(get("offline-discovery").hidden, false);
   assert.match(get("reply").textContent, /知乎搜索授权/);
+  assert.equal(get("offline-hint").hidden, false, "授权异常仍保留示例说明");
   switchMode("child");
   assert.equal(get("offline-discovery").hidden, true);
   assert.doesNotMatch(get("reply-heading").textContent + get("reply").textContent, /示例|授权/);
@@ -135,7 +136,7 @@ test("家长在识图或搜索服务异常时可选离线示例，退出保留�
   await pending;
   assert.equal(get("guide-actions").hidden, false);
   assert.equal(get("offline-discovery").hidden, false);
-  assert.equal(get("offline-hint").hidden, false);
+  assert.equal(get("offline-hint").hidden, true, "命名卡不再额外展示多行示例说明");
   get("offline-discovery").fire("click");
   assert.equal(opened, 1);
   assert.equal(points.length, 1);
@@ -316,7 +317,7 @@ async function openChildCamera(permission) {
   const vue = fs.readFileSync(path.join(__dirname, "../../pointatlas-home/src/components/ExploreStage.vue"), "utf8");
   const script = vue.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm, "");
   const ref = value => ({value});
-  const state = {userMode: "child", page: "explore"};
+  const state = {userMode: "child", page: "explore", moderation: "ready"};
   const watchers = [];
   function navigate(page) {
     const old = watchers.map(([read]) => read());
@@ -338,7 +339,7 @@ async function openChildCamera(permission) {
   const gate = vm.runInNewContext(script + "\n;({loadScript, answerSafety, safety, samples, cameraStream, visibility})", {
     state, document, AbortController, ref, shallowRef: ref, watch(read, update) { watchers.push([read, update]); },
     onMounted() {}, onBeforeUnmount() {},
-    getInspirations() {}, getSession() {}, invalidateSession() {}, dialogue: null
+    getInspirations() {}, getSession() {}, invalidateSession() {}, checkStartup: async () => "ok"
   });
   await gate.loadScript("explore.js");
   return {...start, gate, state, document, navigate};
@@ -416,6 +417,9 @@ test("首页安全提醒未开流时切换标签再回来仍显示，后台不�
   assert.equal(calls.length, 0);
   document.hidden = false;
   gate.visibility();
+  gate.answerSafety(true);
+  assert.equal(calls.length, 0, "复检返回前不能确认开机");
+  await flush();
   assert.equal(gate.safety.value, true);
   assert.equal(calls.length, 0);
   gate.answerSafety(true);
@@ -494,6 +498,7 @@ for (const action of ["切到后台", "打开手记"]) {
     }
     assert.equal(stopped(), true);
     assert.equal(get("cam").srcObject, null);
+    await flush(); // 从手记或后台返回后，等待本次复检通过。
     assert.equal(get("subject").src, photoUrl);
     assert.equal(get("call")["data-frozen"], "true");
     assert.equal(get("source-credit").textContent, "知乎原文 · 作者");
@@ -603,4 +608,63 @@ test("还在等权限时切回示例，迟到的视频流会关闭且从未显�
   assert.equal(visible.at(-1), true);
   assert.equal(previews.some(Boolean), false);
   assert.deepEqual(uploads, []);
+});
+
+
+test("复核不可用只接受屋脊兽示例，拦住选图、拖放、相机和自由提问", async () => {
+  const {controls, get, uploads, requests, clickPoint, points, calls} = await openCameraStart();
+  controls.setRestricted(true);
+  assert.equal(await controls.openCamera(), false);
+  assert.deepEqual(calls, []);
+  controls.choose(photo("local.png"));
+  get("stage").fire("drop", {dataTransfer: {files: [photo("drag.png")]}, preventDefault() {}});
+  await controls.pointSample("sample-coffee.png", fallback);
+  await flush();
+  assert.deepEqual(uploads, []);
+  await controls.startExample();
+  await flush();
+  assert.ok(requests.some(url => url.endsWith("/image?example=eaves")));
+  clickPoint(155, 54);
+  await flush();
+  assert.equal(points.length, 1);
+  points[0].resolve({example: "eaves", status: "ok", mode: "science", detail: "屋脊兽", text: "这是脊兽。",
+    sources: [{example: "eaves", author: "筑思想", title: "标题", excerpt: "资料。", url: ""}]});
+  await flush();
+  assert.equal(get("question").disabled, true);
+  assert.equal(get("mic").disabled, true);
+  get("question").value = "额外问题";
+  get("question-form").fire("submit", {preventDefault() {}});
+  controls.choose(photo("another.png"));
+  await flush();
+  assert.equal(points.length, 1);
+  assert.equal(uploads.length, 1);
+  assert.equal(get("receipt-toggle").hidden, false);
+  get("exit-example").fire("click");
+  controls.setRestricted(false);
+  controls.choose(photo("parent.png"));
+  await flush();
+  assert.equal(uploads.length, 2);
+});
+
+test("使用相机时失去复核能力，关闭现有视频流并阻止重开", async () => {
+  const {controls, calls, stopped, homeClient} = await openCameraStart();
+  homeClient.beforeCamera = () => true;
+  assert.equal(await controls.openCamera(), true);
+  controls.setRestricted(true);
+  assert.equal(stopped(), true);
+  assert.equal(await controls.openCamera(), false);
+  assert.equal(calls.length, 1);
+});
+
+test("离线后迟到的镜头权限被释放，不恢复预览", async () => {
+  const permission = deferred();
+  const {controls, stopped, homeClient, previews} = await openCameraStart(permission.promise);
+  homeClient.beforeCamera = () => true;
+  const pending = controls.openCamera();
+  await flush();
+  controls.setRestricted(true);
+  permission.resolve();
+  assert.equal(await pending, false);
+  assert.equal(stopped(), true);
+  assert.equal(previews.at(-1), null);
 });

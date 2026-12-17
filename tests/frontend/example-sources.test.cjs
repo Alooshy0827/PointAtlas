@@ -26,6 +26,7 @@ function page() {
   };
   const ctx = {
     el, document: {createElement}, safeSourceUrl, example: true,
+    homeClient: {}, twoColumns: {matches: true}, guide: {hasAttribute: () => false},
     isExample: () => ctx.example, isMobileViewport: () => false,
     cancelPerspectiveAutoplay() {}, refreshChainSummaryRow() {}, citeSources: [],
     vfActive: false, vfTitle: el("vf-title"), vfMd5: el("vf-md5"), vfStatus: el("vf-status"),
@@ -47,6 +48,7 @@ function page() {
     section("function vfSyncChain(", "function vfPosition("),
     section("function chainCreditInfo(", "function refreshChainSummaryRow("),
     section("function exampleStep(", "function chainSeal("),
+    section("function scrollResultTo(", "\n    }") + "\n    }",
     section("function citeEvidence(", "function highlightSource("),
     section("function highlightSource(", "\n    }") + "\n    }",
     section("function syncSourceBox(", "function cleanDisplayText("),
@@ -57,6 +59,33 @@ function page() {
 
 const source = {example: "eaves", url: "", title: "测试标题", author: "测试作者", excerpt: "测试片段"};
 const result = {status: "ok", example: "eaves", mode: "science", narration: "example", sources: [source]};
+
+test("桌面长讲述点击引用只滚正文，收起回到原句，第二处引用能定位到对应来源", () => {
+  const app = page();
+  const {el} = app;
+  const body = el("sheet");
+  body.clientHeight = 246;
+  body.scrollTop = 172;
+  body.getBoundingClientRect = () => ({top: 281});
+  const at = offset => () => ({top: 281 + offset - body.scrollTop});
+  el("source-receipt").getBoundingClientRect = at(993);
+  app.showSources(result);
+  const second = {getAttribute: () => "2", setAttribute() {}, getBoundingClientRect: at(1280)};
+  el("sources").append(second);
+  const [sentence] = app.buildReply("测试讲述。");
+  sentence.children[0].click();
+  assert.equal(body.scrollTop, 989);
+  app.highlightSource(2);
+  assert.equal(body.scrollTop, 1276);
+  el("receipt-toggle").click();
+  assert.equal(body.scrollTop, 172);
+  app.twoColumns.matches = false;
+  assert.equal(app.scrollResultTo(el("source-receipt")), false);
+  app.twoColumns.matches = true;
+  app.guide.hasAttribute = key => key === "data-scroll-card";
+  assert.equal(app.scrollResultTo(el("source-receipt")), false);
+  assert.equal(body.scrollTop, 172);
+});
 
 test("看山的过程提示放在图下，同一行在提示结束后恢复显示最新步骤", () => {
   const app = page();
@@ -89,6 +118,7 @@ test("示例的留存片段可展开和收起，不继承上轮原文或作者�
   for (const narration of ["example", "attribution"]) {
     assert.equal(app.showSources({...result, narration}), source);
     assert.match(el("receipt-kind").textContent, /示例.*留存/);
+    assert.equal(el("receipt-provenance").hidden, false);
     assert.equal(el("receipt-title").textContent, source.title);
     assert.equal(el("receipt-author").href, undefined);
     assert.equal(el("receipt-title").href, undefined);
@@ -109,6 +139,7 @@ test("示例的留存片段可展开和收起，不继承上轮原文或作者�
   }
   app.example = false;
   app.showSources({sources: [live]});
+  assert.equal(el("receipt-provenance").hidden, true);
   assert.equal(el("receipt-title").href, live.url);
   assert.equal(el("receipt-title").style.textDecoration, "");
 });

@@ -686,7 +686,6 @@ function downloadWeekly() {
             <span class="jnl-empty-polaroid-caption">屋檐上的小兽</span>
           </div>
           <span class="jnl-empty-sticker" aria-hidden="true">好奇<br />待续</span>
-          <small class="jnl-photo-credit">© Jan Bockaert · CC BY-SA 2.0<br />已裁切调色</small>
         </div>
         <div class="jnl-empty-copy">
           <span class="jnl-empty-kicker">空白手账页</span>
@@ -712,7 +711,7 @@ function downloadWeekly() {
     <!-- 知乎探索周报长图弹窗（家长专属：儿童态入口已收起，这里再兜一层） -->
     <Transition name="sheet">
       <div v-if="weeklyOpen" class="overlay" data-parent-only @click.self="weeklyOpen = false">
-        <div class="h-sheet tmap-journal-sheet" role="dialog" aria-modal="true" aria-labelledby="weekly-title">
+        <div class="h-sheet tmap-journal-sheet paper-sheet" role="dialog" aria-modal="true" aria-labelledby="weekly-title">
           <div class="h-sheet-head">
             <h2 id="weekly-title">我的知乎探索周报</h2>
             <button type="button" class="x" aria-label="关闭" @click="weeklyOpen = false">×</button>
@@ -818,6 +817,9 @@ function downloadWeekly() {
   padding: 8px 18px;
   line-height: 1.35;
   background: #2663a7;
+  border: 2px solid var(--blue, #1772f6);
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-sm);
 }
 .jnl-stamp-stack .jnl-stamp-stack-hint {
   margin: 0;
@@ -847,8 +849,9 @@ function downloadWeekly() {
   font-size: .9rem;
   color: #fff;
   background: #225999;
-  border-color: #16457b;
-  box-shadow: 0 3px 0 #153d69;
+  border: 2px solid var(--blue, #1772f6);
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-sm);
 }
 .jnl-authors-stage-btn:hover { background: #174b86; }
 .jnl-authors-stage-btn b { color: #ffdf73; }
@@ -860,12 +863,11 @@ function downloadWeekly() {
 }
 .jnl-empty-polaroid-caption { font: 600 .88rem/1.5 var(--body); }
 .jnl-empty-sticker { bottom: 62px; }
-.jnl-photo-credit { display: block; margin-top: 13px; color: #536977; font-size: .75rem; text-align: center; }
 .jnl-first-actions { display: flex; flex-wrap: wrap; gap: 6px 12px; }
 .jnl-first-actions .duo-3d-btn { font: 600 .875rem/1.35 var(--body); }
 .jnl-first-actions .jnl-example-btn {
-  background: #fffdf5; color: #21578d; border-color: #78a8d2;
-  box-shadow: 0 4px 0 #9fbdd3; transform: rotate(.6deg);
+  background: #fffdf5; color: #21578d; border: var(--line);
+  border-radius: var(--radius-xs); box-shadow: var(--shadow-sm); transform: rotate(.6deg);
 }
 @media (min-width: 1410px) {
   .jnl-cover:has(.jnl-downloads) { grid-template-columns: 1fr auto minmax(315px, 36%); }

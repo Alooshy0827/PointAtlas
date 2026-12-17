@@ -84,3 +84,29 @@ test("3.5 秒时限覆盖已取得响应头但仍未读完的响应体", async t
   assert.equal(signal.aborted, true);
   assert.equal(await pending, "unreachable");
 });
+
+
+test("复核与启动自检共享请求。只接受在线 Qwen，旧通道及不完整响应不能解锁", async t => {
+  const {checkStartup} = await import(modulePath);
+  const {moderationReady} = await import("../../frontend/assets/explore-health.mjs");
+  let data;
+  const fetch = t.mock.method(globalThis, "fetch", async () => response(data));
+  let result;
+  for (const [change, allowed] of [
+    [{}, false],
+    [{moderation: "ready"}, false],
+    [{moderation: "ready", moderation_reason: "local"}, false],
+    [{moderation: "ready", moderation_reason: "cloud"}, false],
+    [{moderation: "offline", moderation_reason: "forced"}, false],
+    [{moderation: "ready", moderation_reason: "qwen"}, true]
+  ]) {
+    data = {...ready, ...change};
+    const count = fetch.mock.callCount();
+    assert.equal(await checkStartup(undefined, r => {result = moderationReady(r);}), "ok");
+    assert.equal(result, allowed);
+    assert.equal(fetch.mock.callCount(), count + 1);
+  }
+  data = null;
+  assert.equal(await checkStartup(undefined, r => {result = moderationReady(r);}), "unreachable");
+  assert.equal(result, false);
+});

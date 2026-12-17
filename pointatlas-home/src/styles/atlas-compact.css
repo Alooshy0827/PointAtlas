@@ -1,0 +1,84 @@
+/* 蓝白图鉴 · 仅调整主页的手机结果态。未点选和受限示例沿用原来的入口规则。 */
+@media (max-width: 899px), (max-height: 559px) {
+  .home[data-page="explore"] .explore-root #call[data-example] #island {
+    /* 复用原按钮。保留完整的 44px 触控区，不受正文滚动和渐隐遮罩影响。 */
+    & .guide-title-row > #example-journal {
+      flex: none;
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 22px;
+      border: 1px solid #bfdafa;
+      color: #0957b9;
+      background: white;
+      font: 600 14px/1.2 var(--body);
+      white-space: nowrap;
+      box-shadow: var(--atlas-lift);
+    }
+    & .guide-title-row > #example-journal::after { content: none; }
+    & .guide-title-row > #example-journal:hover { background: #f5faff; }
+    & .guide-title-row:has(#example-journal:not([hidden])) { gap: 6px; }
+    & #drawer-handle { min-height: 44px; }
+    &:not([data-state="sheet"]) .guide-title-row > #example-journal { display: none; }
+  }
+
+  .home[data-page="explore"]:not([data-limited]) .explore-root #call[data-explored="true"] {
+    /* 收起正文后还能继续追问；有新结果前不会重新展开卡片。 */
+    & #island[data-state="bubble"] > #dock:has(#question:enabled) {
+      display: flex;
+      flex: none;
+      margin-top: 6px;
+    }
+    & #island[data-state="bubble"] #peek-text { display: none; }
+    & #island #ask { flex: 0 0 44px; min-height: 44px; }
+    /* 系统键盘可能只缩小 visualViewport，使用探索页已有的可视高度。 */
+    & #island[data-keyboard="true"]:has(#dock #question) {
+      top: auto;
+      bottom: var(--keyboard-offset, 0px);
+      max-height: max(72px, calc(var(--keyboard-height, 100dvh) - var(--bar-edge) - 8px));
+      padding-bottom: 4px;
+    }
+  }
+}
+
+/* 极小窗口仍给可滚动的正文留出至少两行。 */
+@media (max-width: 519px) and (max-height: 480px) {
+  .home[data-page="explore"] .explore-root #call:not([data-chat-full="true"]) #island[data-state="sheet"] {
+    max-height: max(190px, 41dvh);
+  }
+}
+
+/* 568×320 等小横屏也给讲稿独立一列，避免标题与输入栏占满整个抽屉。 */
+@media (min-width: 520px) and (max-width: 639px) and (max-height: 559px) {
+  .home[data-page="explore"] .explore-root #call:not([data-chat-full="true"]):has(#island[data-state="sheet"]) {
+    --compact-sheet: clamp(264px, 50vw, 310px);
+    & #stage { right: calc(var(--compact-sheet) + 16px); --tools-space: 64px; }
+    & #island[data-state="sheet"] {
+      top: calc(var(--bar-edge) + 8px);
+      right: 8px;
+      bottom: calc(8px + var(--safe-foot));
+      left: auto;
+      width: var(--compact-sheet);
+      max-height: none;
+      transform: none;
+      padding: 0;
+    }
+    & #stage-tools { left: auto; top: auto; right: 6px; bottom: calc(8px + var(--safe-foot)); gap: 4px; }
+    & #stage-tools #exit-example { padding-inline: 8px; font-size: 14px; }
+    & #island[data-state="sheet"] #chat-toggle {
+      right: var(--pa-chat-right, calc(100% + 192px));
+      bottom: 8px;
+      padding-inline: 9px;
+    }
+    & #chat-toggle .chat-toggle-ico { display: none; }
+    & #island #guide #guide-head-bar { padding-inline: 8px; }
+    & #island #guide .guide-title-row > #example-journal { padding-inline: 8px; }
+    & #island #guide #peek-title { font-size: 17px; }
+    & #avatar[data-away="false"]:not([data-talking="true"]) { width: 64px; height: 64px; }
+    & #avatar[data-away="false"]:not([data-talking="true"]) .mascot-3d { width: 86px; height: 86px; }
+  }
+}
+
+@media (min-width: 520px) and (max-width: 720px) and (max-height: 559px) {
+  /* 贴近左右栏分界时，浮动提示会盖住回答。讲稿和「看依据」本身仍可读。 */
+  .home .explore-root #call[data-example]:has(#island[data-state="sheet"]) #avatar .whisper { display: none; }
+}

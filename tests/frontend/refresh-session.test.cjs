@@ -171,56 +171,55 @@ function dialogueView() {
   };
 }
 
-test("接续仅在刷新后主动使用，历史和预览不作为请求正文提交，凭证不落盘", async t => {
+test("两种入口刷新仅续用限流标识，旧版照片与对话立刻删除，离页不再申请保存内容", async t => {
   const { open, snapshots, beacons } = browser(t);
-  const starts = [];
-  globalThis.fetch = async (path, options) => {
-    assert.equal(path, session);
-    starts.push(JSON.parse(options.body));
-    return Response.json({token: "secret-" + starts.length, continued: starts.length > 1});
-  };
-  const first = await open();
-  await first.client.getSession();
-  const view = dialogueView();
-  first.client.dialogue.remember(view);
-  assert.equal(snapshots.size,0);
-  first.leave();
-  assert.deepEqual(JSON.parse(await beacons[0].blob.text()), { token: "secret-1", dialogue: view.answer.dialogue });
-  assert.doesNotMatch(JSON.stringify([...snapshots]), /secret-/);
-  const fresh = await open("reload");
-  assert.deepEqual(fresh.client.dialogue.read(),view);
-  assert.equal(snapshots.size,0);
-  fresh.leave();
-  const final = await open("reload");
-  assert.equal(starts.length,1);
-  const result = await final.client.getSession();
-  assert.deepEqual(starts[1], {page_key: starts[1].page_key, resume_key: starts[0].page_key, dialogue: view.answer.dialogue});
-  assert.equal(result.restored,view.answer.dialogue);
-  final.client.dialogue.clear();
-  final.leave();
-  assert.deepEqual(JSON.parse(await beacons[1].blob.text()),{token:"secret-2"});
-  assert.equal((await open("reload")).client.dialogue.read(),undefined);
+  const { pageSession } = await import("../../frontend/assets/page-session.mjs");
+  const key = "a".repeat(64);
+  await open("reload");
+  for (const entry of ["home", "explore"]) {
+    const name = "pointatlas.reload.v1." + entry;
+    const dialogue = {...dialogueView(), inspiration: "", photo: "data:image/jpeg;base64,YQ=="};
+    snapshots.set(name, JSON.stringify({value:key, at:Date.now(), dialogue}));
+    const page = pageSession(entry, api);
+    assert.equal(snapshots.has(name), false);
+    assert.equal(page.dialogue, undefined);
+    const body = page.begin();
+    assert.match(body.page_key,/^[a-f0-9]{64}$/);
+    assert.deepEqual(body,{page_key:body.page_key, resume_key:key});
+    assert.equal(page.accepted(true),undefined);
+    page.leave("test-token");
+    assert.deepEqual(JSON.parse(await beacons.at(-1).blob.text()),{token:"test-token"});
+    const saved = JSON.parse(snapshots.get(name));
+    assert.deepEqual(saved, {at:saved.at, value:body.page_key});
+    snapshots.clear();
+  }
 });
 
 test("普通导航、过期、损坏或禁用临时存储，都不会带入上一次对话", async t => {
   const {open, snapshots, beacons} = browser(t);
-  const view = dialogueView();
   const name = "pointatlas.reload.v1.home";
-  for (const [type, at, dialogue] of [
-    ["navigate",Date.now(),view],
-    ["reload",Date.now()-300001,view],
-    ["reload",Date.now(),{...view,history:[null]}],
-    ["reload",Date.now(),{...view,inspiration:"",photo:"https://example.invalid/track"}]
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push(JSON.parse(options.body));
+    return Response.json({token:"short-lived",continued:true});
+  };
+  for (const [type, at, value] of [
+    ["navigate",Date.now(),"a".repeat(64)],
+    ["reload",Date.now()-60001,"a".repeat(64)],
+    ["reload",Date.now(),"broken"]
   ]) {
-    snapshots.set(name,JSON.stringify({value:"a".repeat(64),at,dialogue}));
+    snapshots.set(name,JSON.stringify({value,at,dialogue:dialogueView()}));
     const tab = await open(type);
-    assert.equal(tab.client.dialogue.read(),undefined);
     assert.equal(snapshots.size,0);
+    assert.equal((await tab.client.getSession()).restored,undefined);
+    const body = requests.at(-1);
+    assert.deepEqual(body,{page_key:body.page_key});
+    tab.leave();
+    const saved = JSON.parse(snapshots.get(name));
+    assert.deepEqual(saved,{at:saved.at,value:body.page_key});
   }
-  globalThis.fetch = async () => Response.json({token: "short-lived"});
   const failed = await open("navigate",{setItem() { throw Error("quota"); },removeItem() {}});
   await failed.client.getSession();
-  failed.client.dialogue.remember(view);
   failed.leave();
-  assert.deepEqual(JSON.parse(await beacons[0].blob.text()),{token:"short-lived"});
+  assert.deepEqual(JSON.parse(await beacons.at(-1).blob.text()),{token:"short-lived"});
 });

@@ -1,0 +1,165 @@
+/* 蓝白图鉴 · 藏宝图。保留插画和金色任务标记，移动端抽屉与桌面卡片共用配色。 */
+.home[data-page="map"] .page[data-page="map"] {
+  background: var(--atlas-grid), var(--atlas-page);
+  color: var(--atlas-ink);
+  & .page-art { background: none; }
+  & :is(.tmd-side .tmd-card, .tmd-guide, .tmd-unit) {
+    border: 1px solid var(--atlas-rule);
+    border-radius: 20px;
+    background: white;
+    box-shadow: var(--atlas-lift);
+    color: var(--atlas-ink);
+  }
+  & .tmd-unit { overflow: hidden; }
+  & :is(.tmd-card-title, .tmd-link-btn, .tmd-hot-go, .tmd-mem-chip i) { color: var(--atlas-blue); }
+  & :is(.tmd-drawer-toggle, .tmd-rec-copy strong, .tmd-mem-chip span, .tmd-hot-q) { color: var(--atlas-ink); }
+  & :is(.tmd-card-sub, .tmd-drawer-toggle small, .tmd-persona, .tmd-rec-copy small, .tmd-rec-reason, .tmd-scenes-label) { color: var(--atlas-body); }
+  & .tmd-path {
+    background:
+      radial-gradient(ellipse at 97% 3%, #e2f3ff 0%, transparent 49%),
+      radial-gradient(ellipse at 0% 98%, #e1f3ff 0%, transparent 50%),
+      radial-gradient(#acd2fa44 .9px, transparent 1.2px) 0 0 / 24px 24px, #f7fbff;
+  }
+  & .tmd-road:not(.is-lit) .tmd-road-bed { stroke: #d4e8fc; }
+  & .tmd-road:not(.is-lit) .tmd-road-dash { stroke: #7faddb; }
+  & .tmd-stone[data-state="ready"] { --stone-top: white; --stone-bottom: #e5effc; }
+  & .tmd-stone-face { box-shadow: inset 0 -3px #18446e13; }
+  & .tmd-stone-art { box-shadow: none; }
+  & .tmd-stone { box-shadow: 0 4px 10px #255d9428; }
+  & .tmd-stop-number { font-family: var(--body); }
+  & .tmd-node-caption {
+    color: var(--atlas-ink);
+    background: white;
+    border: 1px solid #cfe3f9;
+    border-radius: 10px;
+    box-shadow: none;
+    font-family: var(--body);
+    font-weight: 650;
+  }
+  & .tmd-node[data-state="done"] .tmd-node-caption { background: #dcecff; color: #095ab9; }
+  & .tmd-node[data-focus="true"] .tmd-node-caption { background: #ffe075; border-color: #faca48; }
+  & .tmd-node-caption:hover { border-color: var(--atlas-blue); }
+  & .tmd-chest-label { font-family: var(--body); font-weight: 600; color: #805409; background: #fff1c8; border-radius: 12px; }
+  & .tmd-chest[data-has="true"] .tmd-chest-label { background: var(--atlas-blue); color: white; }
+
+  /* 进度、记忆和添加目标 */
+  & .tmd-zh-tag { border: 0; color: white; background: var(--atlas-blue); }
+  & :is(.tmd-rec, .tmd-interest-pill, .tmd-quest-art, .tmd-rec-art,
+         .tmd-mem-chip, .tmd-hot-item, .tmd-scene-chip, .tmd-input) {
+    color: var(--atlas-body);
+    border: 1px solid var(--atlas-rule);
+    border-radius: 12px;
+    background: #eff6ff;
+    box-shadow: none;
+  }
+  & .tmd-kpis { gap: 0; padding: 13px 0; border-radius: 14px; background: #f2f7fe; }
+  & .tmd-kpi { gap: 6px; border: none; padding: 0; background: none; border-radius: 0; box-shadow: none; }
+  & .tmd-kpi + .tmd-kpi { border-left: 1px solid #dbe7f5; }
+  & .tmd-kpi strong { font: 700 clamp(19px, 1.55vw, 26px)/1.2 var(--body); color: var(--atlas-ink); font-variant-numeric: tabular-nums; }
+  & .tmd-kpi span { color: var(--atlas-body); font-weight: 500; }
+  & .tmd-meter-track { background: #dfebfa; box-shadow: none; }
+  & .tmd-meter-track i { background: linear-gradient(90deg, var(--atlas-blue), #73acf5); }
+  & .tmd-input { color: var(--atlas-ink); background: white; border-color: #b8d5f7; }
+  & .tmd-input:focus { border-color: var(--atlas-blue); box-shadow: 0 0 0 3px #0066f51a; }
+  & :is(.tmd-scene-chip, .tmd-interest-pill) { color: #145cae; border-radius: 999px; }
+  & :is(.tmd-scene-chip, .tmd-mem-chip, .tmd-hot-item):hover:not(:disabled) {
+    border-color: #74aeef;
+    background: #e5f1ff;
+  }
+  & :is(.tmd-btn, .tmd-mini-btn) {
+    border: 1px solid #b4d4f6;
+    border-radius: 12px;
+    background: white;
+    color: #105fbf;
+    box-shadow: 0 2px 0 #d9e8f9;
+  }
+  & :is(.tmd-btn.is-white, .tmd-mini-btn[aria-expanded="false"]):hover:not(:disabled) { background: var(--atlas-wash); }
+  & :is(.tmd-btn.is-blue, .tmd-mobile-bar .tmd-mini-btn[aria-expanded="true"]) {
+    background: var(--atlas-blue);
+    border-color: var(--atlas-blue);
+    box-shadow: 0 2px 0 #0856be;
+    color: white;
+  }
+  & :is(.tmd-btn, .tmd-mini-btn).is-gold {
+    background: #ffe075;
+    border-color: #faca48;
+    color: var(--atlas-ink);
+    box-shadow: 0 2px 0 #efbc3f;
+  }
+  & :is(.tmd-btn, .tmd-mini-btn).is-gold:hover:not(:disabled) { background: #ffe99b; }
+  & :is(.tmd-btn, .tmd-mini-btn):active { box-shadow: none; }
+  @media (max-width: 860px) {
+    /* 让进度与目标抽屉完整盖住地图上的提示气泡。 */
+    & .tmd-layout { isolation: isolate; }
+    & .tmd-mobile-bar .tmd-mini-btn { border: 0; box-shadow: none; border-radius: 11px; }
+    & .tmd-mobile-bar .tmd-mini-btn:disabled { color: var(--atlas-body); background: #edf3fa; opacity: .72; }
+    & :is(.tmd-mobile-bar, .tmd-progress-panel, .tmd-bury) {
+      border: 1px solid var(--atlas-rule);
+      border-radius: 16px;
+      background: white;
+      box-shadow: var(--atlas-lift);
+    }
+  }
+}
+
+/* 详情也能从探索页打开。手账分享仅限藏宝图，不覆盖手记周报。 */
+.home .overlay > .h-sheet.tsheet,
+.home .page[data-page="map"] .h-sheet.tmap-journal-sheet {
+  background: #f3f8ff;
+  color: var(--atlas-ink);
+  border: 1px solid var(--atlas-rule);
+  box-shadow: 0 20px 72px #12365e30;
+  &::before { content: none; }
+  & .h-sheet-head { background: white; border-bottom: 1px solid var(--atlas-rule); }
+  & .h-sheet-head h2 { color: var(--atlas-ink); text-shadow: none; }
+  & .h-sheet-foot { background: white; border-top: 1px solid var(--atlas-rule); }
+  & :is(.panel, .stamp-hero, .source-sticker, .tmap-poster-box) {
+    background: white;
+    color: var(--atlas-ink);
+    border: 1px solid var(--atlas-rule);
+    border-radius: 16px;
+    box-shadow: var(--atlas-lift);
+  }
+  & .tsheet-col.is-right { border-left-color: var(--atlas-rule); }
+  & .tmap-poster-box { flex: none; }
+  & .tmap-poster-img { max-height: clamp(180px, 88dvh - 455px, 420px); }
+  @media (max-width: 640px) {
+    & .tmap-poster-img { max-height: clamp(180px, 88dvh - 515px, 360px); }
+  }
+  & :is(.muted, .mission-memory, .source-sticker-body) { color: var(--atlas-body); }
+  & .h-sheet-body .panel-label, & .stamp-hero .tag, & :is(.tsheet-growth-tag, .mission-clues dt, .tmap-badge) {
+    background: var(--atlas-wash);
+    color: #095abc;
+    border: none;
+    border-radius: 9px;
+    box-shadow: none;
+  }
+  & .tsheet-diff, & .tmap-badge:is(.is-found, .is-bounty) {
+    background: #fff3c9;
+    border: none;
+    color: #79500c;
+    border-radius: 9px;
+    box-shadow: none;
+  }
+  & :is(.tsheet-mission h3, .mission-memory strong) { color: var(--atlas-ink); }
+  & .tsheet-mission h3 span { color: var(--atlas-blue); }
+  & .mission-tip { background: #fff6d8; border-radius: 14px; }
+  & :is(.tmap-input, .tmap-textarea, .tsheet-receipt-preview) {
+    background: #f7faff;
+    color: var(--atlas-ink);
+    border: 1px solid var(--atlas-rule);
+    border-radius: 12px;
+    box-shadow: none;
+  }
+  & :is(.tmap-input, .tmap-textarea):focus { background: white; border-color: var(--atlas-blue); }
+  & :is(.h-chip, .h-pill, .h-sheet-head .x, .h-sheet-foot .cta) {
+    background: var(--atlas-wash);
+    color: #095abc;
+    box-shadow: none;
+    border: none;
+    border-radius: 999px;
+  }
+  & :is(.h-chip, .h-pill, .h-sheet-head .x):hover { background: #daeaff; }
+  & :is(.h-chip.is-blue, .h-sheet-foot .cta) { color: white; background: var(--atlas-blue); }
+  & :is(.h-chip.is-blue, .h-sheet-foot .cta):hover { background: #0057d8; }
+}

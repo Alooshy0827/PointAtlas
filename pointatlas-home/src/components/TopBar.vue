@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { state, openPage, treasureStats, toggleUserMode } from '../store/home.js'
 import { requestTutorial } from '../lib/onboarding.js'
+import TutorialIcon from './TutorialIcon.vue'
 import { EXPLORE_ASSET_BASE } from '../config.js'
 
 // 三个独立页面：探索是默认页，放在最左边；手记与藏宝图各自一页。
@@ -21,9 +22,8 @@ const modeTitle = computed(() => (isParent.value
   : '儿童模式：点这里由家长解锁'))
 const kanshanImgUrl = EXPLORE_ASSET_BASE + 'kanshan-line-front.png'
 const barEl = ref(null)
-const searchInputEl = ref(null)
-const searchQuery = ref('')
-const searchOpen = ref(false)
+const replayEl = ref(null)
+const replayStyle = ref({ left: '0px', top: '0px' })
 const compact = ref(false)
 let fitFrame = 0
 let barObserver = null
@@ -55,48 +55,64 @@ function syncTopbarHeight() {
   if (baseHeight > 0) host.style.setProperty('--topbar-h', Math.round(baseHeight) + 'px')
 }
 
-// 顶栏带文字说明的按钮（页签、新手教程、模式）在空间不足时统一下沉为纯图标，
-// aria-label / title 仍保留含义；搜索框在窄屏另有搜索图标入口。
+// 教程是顶栏旁边独立的一枚小岛：贴着顶栏右缘垂直居中；窄屏右边放不下就落到顶栏下方。
+// 小岛挂在右侧时，把「顶栏 + 间距 + 小岛」整组相对页面居中，避免整条导航向右歪出半个小岛。
+function placeReplayIsland() {
+  const bar = barEl.value
+  const islandBtn = replayEl.value
+  if (!bar || !islandBtn || typeof window === 'undefined') return
+  const box = bar.getBoundingClientRect?.()
+  if (!box || !box.width) return
+  const width = islandBtn.offsetWidth || 112
+  // 高度直接跟顶栏实测高度对齐（盒子含边框），两枚胶囊永远等高、上下沿齐平。
+  const height = Math.round(box.height) || islandBtn.offsetHeight || 54
+  const vw = window.innerWidth || 1280
+  const gap = 10, edge = 8
+  const setShift = shift => {
+    if (typeof bar.style?.setProperty === 'function') bar.style.setProperty('--nav-shift', Math.round(shift) + 'px')
+  }
+  // 相机起始页临时遮住教程时仍预摆位置，
+  // 这样示例页一露出来小岛与顶栏偏移就已经对齐。
+  const style = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(islandBtn) : null
+  if (style ? style.display === 'none' : !islandBtn.offsetWidth) {
+    setShift(0)
+    return
+  }
+  // 顶栏自身以页面中线居中，这里只做几何计算，不依赖可能已带偏移的 box.left。
+  const centeredRight = (vw + box.width) / 2
+  const shift = (gap + width) / 2
+  const left = centeredRight + gap - shift
+  if (left + width <= vw - edge) {
+    setShift(shift)
+    replayStyle.value = { left: Math.round(left) + 'px', top: Math.round(box.top) + 'px', height: height + 'px' }
+    return
+  }
+  setShift(0)
+  replayStyle.value = {
+    left: Math.round(Math.max(edge, Math.min(vw - width - edge, centeredRight - width))) + 'px',
+    top: Math.round(box.bottom + gap) + 'px',
+    height: height + 'px'
+  }
+}
+
+// 顶栏带文字说明的按钮（页签、模式）在空间不足时统一下沉为纯图标，
+// aria-label / title 仍保留含义。
 function fitTopbar() {
   if (typeof window === 'undefined') return
   syncTopbarHeight()
   cancelAnimationFrame(fitFrame)
   compact.value = false
+  placeReplayIsland()
   fitFrame = requestAnimationFrame(() => {
     const el = barEl.value
     if (!el) return
     syncTopbarHeight()
     const overflow = el.scrollWidth > el.clientWidth + 1
     if (overflow) compact.value = true
+    nextTick(placeReplayIsland)
   })
 }
 
-function openZhihuSearch() {
-  const q = searchQuery.value.trim()
-  if (!q) {
-    searchInputEl.value?.focus?.()
-    return
-  }
-  const url = 'https://www.zhihu.com/search?type=content&q=' + encodeURIComponent(q)
-  try {
-    window.open(url, '_blank', 'noopener,noreferrer')
-  } catch {}
-  searchQuery.value = ''
-  searchOpen.value = false
-}
-
-function expandMobileSearch() {
-  searchOpen.value = true
-  nextTick(() => searchInputEl.value?.focus?.())
-}
-
-function collapseMobileSearch() {
-  searchOpen.value = false
-}
-
-watch(isParent, parent => {
-  if (!parent) searchOpen.value = false
-})
 watch(
   [isParent, active, mapFound, hasQuest, () => state.journal.length],
   () => nextTick(fitTopbar)
@@ -104,10 +120,12 @@ watch(
 
 onMounted(() => {
   fitTopbar()
+  nextTick(placeReplayIsland)
   window.addEventListener('resize', fitTopbar)
   if (typeof ResizeObserver === 'function' && barEl.value) {
     barObserver = new ResizeObserver(() => fitTopbar())
     barObserver.observe(barEl.value)
+    if (replayEl.value) barObserver.observe(replayEl.value)
   }
   if (typeof document !== 'undefined' && document.fonts?.ready?.then) {
     document.fonts.ready.then(() => fitTopbar()).catch(() => {})
@@ -121,10 +139,13 @@ onBeforeUnmount(() => {
   barObserver = null
 })
 
-// 儿童态右上角只留「新手教程」和模式开关：齿轮是家长入口，儿童态由样式收掉。
-// 每次主动打开都从儿童版第一步开始。
+// 两种模式都能打开教程，只有家长能看到设置。
+// 按当前所在页面打开对应教程；默认沿用已保存的步骤续看。
 function replayTutorial() {
-  requestTutorial('child')
+  if (state.page === 'journal') requestTutorial('child-journal')
+  else if (state.page === 'map') requestTutorial('child-map')
+  else if (isParent.value) requestTutorial('parent')
+  else requestTutorial('child')
 }
 </script>
 
@@ -166,71 +187,10 @@ function replayTutorial() {
       </button>
     </div>
 
-    <!-- 家长专属：知乎搜索框。儿童态不出现，窄屏先收成搜索图标，点开再展开。 -->
-    <form
-      v-if="isParent"
-      class="topbar-search"
-      role="search"
-      :data-open="searchOpen ? 'true' : 'false'"
-      @submit.prevent="openZhihuSearch"
-    >
-      <button type="submit" class="topbar-search-submit" aria-label="搜索知乎" title="搜索知乎">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="11" cy="11" r="6.4"/>
-          <path d="m16 16 4.2 4.2"/>
-        </svg>
-      </button>
-      <input
-        ref="searchInputEl"
-        v-model="searchQuery"
-        type="search"
-        name="zhihu_search"
-        aria-label="搜索知乎内容"
-        placeholder="搜一搜知乎 · 家长可用"
-        autocomplete="off"
-        enterkeyhint="search"
-      />
-      <button
-        type="button"
-        class="topbar-search-close"
-        aria-label="收起搜索"
-        title="收起搜索"
-        @click="collapseMobileSearch"
-      >×</button>
-    </form>
-    <button
-      v-if="isParent"
-      type="button"
-      class="topbar-search-mobile-toggle"
-      aria-label="打开知乎搜索"
-      title="搜索知乎"
-      @click="expandMobileSearch"
-    >
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="11" cy="11" r="6.4"/>
-        <path d="m16 16 4.2 4.2"/>
-      </svg>
-    </button>
-
     <!-- 右侧操作组：模式开关与设置三个页面都在。
          设置是全站唯一入口，打开的是 Vue 的设置弹窗；不再带 data-settings-trigger，
          免得探索页脚本把它当成自己那张设置卡的开关（看山设置卡改从弹窗里的「去调整」进）。 -->
     <div class="topbar-actions">
-      <button
-        type="button"
-        class="topbar-replay"
-        data-child-only
-        aria-label="新手教程"
-        title="新手教程"
-        @click="replayTutorial"
-      >
-        <svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true">
-          <!-- 重看：回转箭头 -->
-          <path class="ico-body" d="M12 4.2a7.8 7.8 0 1 1-7.4 5.3l2.1.7A5.6 5.6 0 1 0 12 6.4c-1.5 0-2.9.6-3.9 1.6L10 9.9H4.2V4.1l2.5 2.5A7.8 7.8 0 0 1 12 4.2z"/>
-        </svg>
-        <!-- 儿童看不懂纯图标：按钮上直接写「新手教程」四个字 -->
-        <span class="replay-label">新手教程</span>
-      </button>
       <button
         type="button"
         class="topbar-mode"
@@ -259,6 +219,21 @@ function replayTutorial() {
       </button>
     </div>
   </header>
+
+  <!-- 教程：顶栏旁边独立的一枚小岛（不占顶栏胶囊），位置由 placeReplayIsland 跟顶栏实测矩形摆放 -->
+  <button
+    ref="replayEl"
+    type="button"
+    class="topbar-replay topbar-replay-island"
+    :style="replayStyle"
+    aria-label="教程"
+    title="教程"
+    @click="replayTutorial"
+  >
+    <TutorialIcon />
+    <!-- 儿童看不懂纯图标：按钮上直接写「教程」两个字 -->
+    <span class="replay-label">教程</span>
+  </button>
 
   <!-- 项目名放在底部，顶栏只留入口 -->
   <span class="brand-bottom">指间万象</span>

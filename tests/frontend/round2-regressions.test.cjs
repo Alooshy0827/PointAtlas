@@ -62,9 +62,9 @@ test("教程从顶栏主动打开，且无摄像头行动步指向可点击示�
   assert.match(steps, /selectors: \['\.ps-photo', '#surface', '#try-coffee', '#empty'\]/);
 });
 
-test("首次教程细化到图标按钮、刷新键、观点切换和家长搜索", () => {
+test("首次教程介绍相机、观点切换和家长教程入口，不再引导使用已撤下的搜索框", () => {
   const steps = read("pointatlas-home/src/data/onboarding.js");
-  for (const id of ["child-tabs", "child-mode", "child-replay", "child-tools", "child-voice", "child-more", "parent-search", "parent-explore"]) {
+  for (const id of ["child-tabs", "child-mode", "child-replay", "child-tools", "child-voice", "child-more", "parent-replay", "parent-explore"]) {
     assert.match(steps, new RegExp(`id:\\s*'${id}'`), `缺少教程步骤 ${id}`);
   }
   assert.match(steps, /相片图标是「从相册选图」/);
@@ -72,6 +72,8 @@ test("首次教程细化到图标按钮、刷新键、观点切换和家长搜�
   assert.match(steps, /回转箭头/);
   assert.match(steps, /左右圆钮可以切换不同答主/);
   assert.match(steps, /空间不够时.*纯图标/);
+  assert.doesNotMatch(steps, /parent-search|topbar-search|家长搜索|知乎搜索框/);
+  assert.match(steps, /id: 'parent-replay',[\s\S]*?selectors: \['\.topbar-replay'\]/);
 });
 
 test("静态图片模式下 Esc 仍先关闭设置并让看山起身", () => {

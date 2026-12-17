@@ -1,0 +1,211 @@
+/* 蓝白图鉴。共用弹层在三个入口保持同一组层级、主次按钮和交互状态。 */
+.home[data-page] {
+  --dialog-mask: rgb(16 46 82 / 46%);
+  --dialog-lift: 0 18px 56px #12365e38;
+  --dialog-line: 1px solid var(--atlas-rule);
+
+  & > :is(.gate, .rest-mask, .mode-switch), & > .overlay:not(:has(.tsheet)), & .page[data-page="journal"] .overlay {
+    background: var(--dialog-mask);
+  }
+  & > .rest-mask, & > .gate {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    align-items: safe center;
+  }
+  & > .rest-mask .rest-card { flex: none; width: min(100%, 460px); }
+  & > .gate .gate-x { top: 10px; right: 10px; }
+  & .gate-note, & .rest-copy { text-wrap: balance; }
+  & .gate-note { font-size: max(15px, .95rem); }
+  & .onb .onb-skip, & .rest-mask .rest-tag { font: 600 14px/1.4 var(--body); }
+  & .onb-hole { border-color: white; box-shadow: 0 0 0 9999px var(--dialog-mask); }
+  & .onb-mask { background: var(--dialog-mask); }
+
+  /* 手记周报与话题复用 paper-sheet。地图分享有独立的布局。 */
+  & :is(.gate-card, .rest-card, .ms-card, .onb-bubble, .card-sheet, .settings-sheet,
+      .paper-sheet:not(.tmap-journal-sheet), .page[data-page="journal"] .paper-sheet) {
+    background: white;
+    color: var(--atlas-ink);
+    border: var(--dialog-line);
+    border-radius: 20px;
+    box-shadow: var(--dialog-lift);
+    &::before { content: none; }
+  }
+  & :is(.gate-title, .rest-title, .ms-head h2, .onb-copy strong, .card-sheet h2, .settings-sheet h2,
+      .paper-sheet:not(.tmap-journal-sheet) h2, .page[data-page="journal"] .paper-sheet h2) {
+    color: var(--atlas-ink);
+    font-family: var(--hand);
+    letter-spacing: normal;
+    text-shadow: none;
+  }
+  & :is(.gate-note, .rest-copy, .rest-note, .onb-copy p, .ms-note, .ms-head p) { color: var(--atlas-body); }
+  & .gate .gate-hold { border: 0; background: var(--atlas-wash); box-shadow: none; }
+  & .gate-ring-track { stroke: #c5dcf8; }
+  & .gate-ring-fill { stroke: var(--atlas-blue); }
+  & :is(.rest-tag, .link-confirm-url, .ms-step[aria-current="step"]) {
+    background: var(--atlas-wash);
+    border: 0;
+    border-radius: 10px;
+    color: var(--atlas-ink);
+    box-shadow: none;
+  }
+  & .ms-step[aria-current="step"] .ms-index { background: var(--atlas-blue); }
+
+  /* 设置的选中、禁用、危险操作继续由组件控制。 */
+  & .settings-sheet { --choice: var(--atlas-blue); --muted-ink: var(--atlas-body); }
+  & .settings-sheet .panel-label::before { background: var(--atlas-blue); }
+  & .settings-sheet :is(.h-chip, .h-pill) { border-radius: 12px; }
+  & .settings-sheet .h-sheet-head, & .settings-sheet .h-sheet-foot {
+    border-color: var(--atlas-rule);
+    background: white;
+  }
+
+  & :is(.card-sheet, .paper-sheet:not(.tmap-journal-sheet), .page[data-page="journal"] .paper-sheet) {
+    & .h-sheet-head, & .h-sheet-foot { background: transparent; border: 0; }
+    & .h-sheet-head { border-bottom: var(--dialog-line); }
+    & .h-sheet-foot { border-top: var(--dialog-line); }
+    & .deck .card, & .h-sheet-body .panel {
+      background: var(--atlas-wash);
+      border: var(--dialog-line);
+      border-radius: 14px;
+      box-shadow: none;
+      transform: none;
+    }
+    & .deck .card:hover { background: #e0eeff; border-color: #9ac5ff; }
+    & .deck .card .title { color: var(--atlas-ink); }
+    & .deck .card :is(.thumb, .stamp-art), & .panel :is(.source, .tmap-textarea) {
+      border: var(--dialog-line);
+      border-radius: 10px;
+      background-color: white;
+      box-shadow: none;
+    }
+    & .deck .card .tag, & .h-sheet-head .tag, & .panel .panel-label {
+      border: 0;
+      border-radius: 7px;
+      color: #125ebf;
+      background: white;
+      box-shadow: none;
+    }
+    & .h-sheet-head .tag { background: var(--atlas-wash); }
+    @media (max-width: 899px) { border-radius: 20px 20px 0 0; }
+  }
+
+  & :is(.gate, .onb, .rest-mask, .mode-switch) :is(.gate-x, .gate-cancel, .onb-ok, .rest-btn, .ms-skip),
+  & :is(.card-sheet, .jnl-detail-sheet, .paper-sheet:not(.tmap-journal-sheet), .page[data-page="journal"] .paper-sheet)
+    :is(.h-sheet-head, .h-sheet-foot, .h-sheet-body) :is(.x, .h-pill, .cta),
+  & .gate .gate-option:not([data-wrong="true"]) {
+    min-height: 44px;
+    border: var(--dialog-line);
+    border-radius: 12px;
+    background: var(--atlas-wash);
+    color: #125ebf;
+    box-shadow: none;
+    &:hover:enabled { background: #dcecff; border-color: #b7d6ff; }
+  }
+  & .gate .gate-option { min-height: 50px; }
+  & .rest-mask .rest-btn { min-height: 48px; }
+  & :is(.gate, .card-sheet, .settings-sheet, .jnl-detail-sheet, .paper-sheet:not(.tmap-journal-sheet),
+      .page[data-page="journal"] .paper-sheet) :is(.gate-x, .h-sheet-head .x) {
+    width: 44px;
+    border-radius: 50%;
+    color: var(--atlas-ink);
+    background: var(--atlas-wash);
+    font: 500 22px/1 var(--body);
+  }
+  & :is(.gate, .onb, .rest-mask) :is(.onb-ok, .rest-btn.is-primary),
+  & :is(.card-sheet, .jnl-detail-sheet, .paper-sheet:not(.tmap-journal-sheet), .page[data-page="journal"] .paper-sheet)
+    .h-sheet-foot :is(.h-pill.solid, .cta) {
+    background: var(--atlas-blue);
+    border-color: var(--atlas-blue);
+    color: white;
+    &:hover { background: #0059d7; border-color: #0059d7; }
+  }
+}
+
+/* 手记详情的左右页和底部翻页栏共用一个白色面板。 */
+.home[data-page] .jnl-detail-sheet {
+  background: white;
+  border-radius: 18px;
+  box-shadow: var(--dialog-lift);
+  & .h-sheet-body { border-radius: 18px 18px 0 0; }
+  & .h-sheet-foot {
+    border-top: var(--dialog-line);
+    padding: 10px 12px max(12px, env(safe-area-inset-bottom));
+    gap: 8px;
+  }
+  & .jnl-book-spread {
+    background: white; border: 0; border-radius: 0; box-shadow: none;
+  }
+  & :is(.jnl-book-spread, .jnl-book-cover, .jnl-book-photo)::before,
+  & .jnl-book-spread::after { content: none; }
+  & .jnl-book-cover { background: var(--atlas-grid), var(--atlas-page); }
+  & .jnl-book-page { background: white; }
+  & :is(.jnl-book-photo, .jnl-detail-more .panel, .journal-detail-thumb, .jnl-mood-btn, .jnl-share-tab) {
+    border: var(--dialog-line); border-radius: 12px;
+    background: white; box-shadow: var(--atlas-lift); color: var(--atlas-ink);
+  }
+  & .jnl-book-photo img { border-radius: 7px; }
+  & :is(.jnl-book-cover-copy h3, .jnl-book-page-head strong, .jnl-book-source strong, .jnl-book-memo span) {
+    color: var(--atlas-ink); text-shadow: none;
+  }
+  & :is(.jnl-book-kicker, .jnl-book-page-head span, .jnl-book-source a, .jnl-book-questions h4, .panel-label) {
+    color: #125ebf; border-color: var(--atlas-rule); text-decoration-color: var(--atlas-rule);
+  }
+  & :is(.jnl-book-summary, .jnl-book-source small, .jnl-book-memo p, .muted, .stage-line, .jnl-book-questions li,
+        .journal-detail-thumb-label, .jnl-book-photo-caption) { color: var(--atlas-body); }
+  & :is(.jnl-book-cover-copy .tag, .jnl-scene-badge, .jnl-book-memo, .jnl-book-note, .jnl-book-source, .jnl-detail-more-toggle,
+        .jnl-detail-more, .journal-detail-mobile-nav button, .tmap-input, .tmap-textarea) {
+    color: var(--atlas-ink); background: var(--atlas-wash);
+    border: var(--dialog-line); border-radius: 12px;
+    box-shadow: none; transform: none;
+  }
+  & :is(.jnl-book-memo, .jnl-book-cover-copy .tag, .journal-detail-mobile-nav button) { background: white; }
+  & .journal-detail-mobile-nav span { border: 0; color: #125ebf; background: var(--atlas-wash); }
+  & .jnl-book-page::after, & .jnl-book-cover::after, & .jnl-book-questions li::before {
+    background: var(--atlas-wash); color: var(--atlas-blue); border-color: var(--atlas-rule); box-shadow: none;
+  }
+  & :is(.journal-detail-thumb.is-active, .jnl-mood-btn[aria-pressed=true], .jnl-share-tab[aria-selected=true]) {
+    border-color: var(--atlas-blue); box-shadow: 0 0 0 2px #a5ccff; background: var(--atlas-wash);
+  }
+  & .jnl-detail-more :is(.duo-3d-btn, .h-chip).is-blue {
+    background: var(--atlas-blue); color: white; border: 0; box-shadow: none; border-radius: 12px;
+  }
+  & .jnl-detail-more-toggle:hover { border-color: var(--atlas-blue); }
+}
+.home[data-page] .journal-detail-nav { border: var(--dialog-line); background: white; color: var(--atlas-blue); box-shadow: var(--atlas-lift); border-radius: 12px; }
+.home[data-page] .journal-detail-nav:hover { background: var(--atlas-wash); }
+.home[data-page] .page[data-page="journal"] .paper-sheet {
+  & :is(.weekly-template-tab, .tmap-poster-box) {
+    background: var(--atlas-wash); color: var(--atlas-ink); border: var(--dialog-line);
+    border-radius: 12px; box-shadow: none;
+  }
+  & .weekly-template-tab[aria-selected=true] { border-color: var(--atlas-blue); color: var(--atlas-blue); background: white; }
+}
+
+/* 星图和邮册通过 Teleport 挂在 body 下。保留导图的主题色和邮票原画。 */
+body > :is(.jnlam-root, .jnlsa-stage) {
+  background: var(--atlas-page);
+  color: var(--atlas-ink);
+  & :is(.jnlam-overview, .jnlam-branch, .jnlsa-viewport) { background: var(--atlas-grid), var(--atlas-page); }
+  & :is(.jnlam-topbar, .jnlam-foot, .jnlam-branch-bar) { background: white; border-color: var(--atlas-rule); }
+  & :is(.jnlam-title em, .jnlsa-title-count) { color: var(--atlas-blue); }
+  & .jnlam-title em::before, & .jnlsa-bar::before { content: none; }
+  & .jnlsa-close-hole { display: none; }
+  & :is(.jnlsa-bar, .jnlsa-viewport, .jnlam-empty-card, .jnlam-branch .jnlam-detail-panel, .jnlsa-toast) {
+    border: 1px solid var(--atlas-rule); box-shadow: var(--atlas-lift); border-radius: 18px;
+  }
+  & :is(.jnlsa-bar, .jnlam-empty-card, .jnlam-branch .jnlam-detail-panel, .jnlsa-toast, .jnlsa-stamp-name, .overview .leaf) {
+    background: white; color: var(--atlas-ink);
+  }
+  & :is(.jnlsa-reset, .jnlsa-close, .jnlsa-filter, .jnlam-close, .jnlam-return, .jnlam-chip, .jnlam-branch .jnlam-back,
+      .jnlam-branch .jnlam-dp-close) {
+    background: var(--atlas-wash); color: #125ebf; border: 1px solid var(--atlas-rule);
+    border-radius: 12px; box-shadow: none; transform: none;
+    &:hover { background: #dcecff; border-color: #9ac5ff; }
+  }
+  & :is(.jnlsa-filter, .jnlam-chip, .jnlsa-reset).is-active, & .jnlam-branch .jnlam-dp-open, & .jnlam-empty-card .jnlam-empty-btn {
+    background: var(--atlas-blue); color: white; border-color: var(--atlas-blue); box-shadow: none;
+  }
+  & .jnlam-branch .jnlam-b-node :is(.jnlam-b-author, .jnlam-b-leaf):not(.is-focused, .is-panel-leaf) {
+    background: white; box-shadow: var(--atlas-lift);
+  }
+}

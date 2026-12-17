@@ -101,7 +101,7 @@ function openMedia(id) {
           <h1>好奇哪儿？<br><em>指给我看！</em></h1>
           <StartupNotice v-if="state.userMode === 'parent' && issue" on-photo :issue="(cameraIssue || '') + issue" :can-play="canPlay"
             :checking="checking" @show="emit('example')" @check="emit('check')" />
-          <p v-else-if="state.userMode === 'parent' && cameraIssue" role="status">{{ cameraIssue }}可以点示例图，或从相册选一张。</p>
+          <p v-else-if="cameraIssue" role="status">{{ cameraIssue }}可以看示例，或从相册选一张。</p>
           <p v-else-if="issue">选一处你想了解的细节。</p>
           <p v-else>点一下照片，<span>和刘看山去知乎找答案。</span></p>
         </div>
@@ -132,6 +132,8 @@ function openMedia(id) {
         </figcaption>
       </figure>
       <div class="ps-media">
+        <button v-if="cameraIssue && canPlay && !(state.userMode === 'parent' && issue)" type="button"
+          class="ps-demo" @click="emit('example')">查看示例图</button>
         <button type="button" :title="cameraHint" @click="emit('camera')">
           <svg viewBox="0 0 24 24"><path d="M4 6.5h3L9 4h6l2 2.5h3a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.5a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="3.8"/></svg>拍一张
         </button>
@@ -140,7 +142,6 @@ function openMedia(id) {
         </button>
       </div>
     </div>
-    <small v-if="index === 0" class="ps-credit">示例照片 © Jan Bockaert · CC BY-SA 2.0 · 已裁切调色</small>
     <div v-if="dragging" class="ps-drop">松开手，换上你的照片</div>
   </main>
 </template>

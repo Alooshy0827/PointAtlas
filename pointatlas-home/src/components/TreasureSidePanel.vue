@@ -48,7 +48,7 @@ function toggleDrawer(id, mobile = false) {
 const stats = computed(() => treasureStats())
 const hotTopics = computed(() => (Array.isArray(state.topics) ? state.topics.slice(0, 3) : []))
 
-// 看山记忆与推荐：整块从路径上的气泡里搬到侧栏（路径上只留一句短气泡）
+// 不在进度抽屉里重复当前任务。
 const memoryRec = computed(() => {
   if (state.activeQuest) return null
   const next = recommendTreasure(treasureList(), state.treasureProgress, state.memory, state.atlas)
@@ -155,7 +155,7 @@ async function submitDiscover(scene = '') {
           <button type="button" class="tmd-drawer-toggle" aria-controls="tmd-progress"
             :aria-expanded="drawer === 'progress'" @click="toggleDrawer('progress')">
             <i class="tmd-zh-tag" aria-hidden="true">知</i>
-            <span>知乎藏宝图<small v-if="drawer !== 'progress'">已发现 {{ stats.found }} / {{ stats.total }} · 看山记得你</small></span>
+            <span>知乎藏宝图<small v-if="drawer !== 'progress'">已发现 {{ stats.found }} / {{ stats.total }}</small></span>
           </button>
         </h2>
         <div v-show="drawer === 'progress'" id="tmd-progress" class="tmd-progress-panel">
@@ -176,11 +176,14 @@ async function submitDiscover(scene = '') {
 
           <div class="tmd-progress-actions">
             <button type="button" class="tmd-link-btn" :disabled="state.treasureBusy" @click="loadTreasureMap(true)">
-              {{ state.treasureBusy ? '拉取中…' : '换一批线索' }}
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 4v6h-6M4 20v-6h6M4 9a8.5 8.5 0 0 1 16 1M20 15a8.5 8.5 0 0 1-16-1" />
+              </svg>
+              {{ state.treasureBusy ? '更新中…' : '换一批线索' }}
             </button>
             <button v-if="stats.found" type="button" class="tmd-btn is-gold" @click="openAllJournal">生成路线手账</button>
           </div>
-          <p class="tmd-card-sub">拍照或选图，点中目标就能点亮关卡。灵感卡不计入进度。</p>
+          <p class="tmd-card-sub">点中照片里的目标即可点亮关卡，灵感卡不计入进度。</p>
 
           <section v-if="state.activeQuest && state.activeQuest.id !== focusId" class="tmd-card is-quest">
             <p class="tmd-card-title"><span class="tmd-live-dot"></span>正在寻找</p>
@@ -199,40 +202,41 @@ async function submitDiscover(scene = '') {
             </div>
           </section>
 
-          <div class="tmd-memory-block">
-            <p class="tmd-card-title">看山记得你</p>
-            <span class="tmd-persona">{{ personaSummary.title }} · 已互动 {{ personaSummary.totalTurns }} 轮</span>
-            <div class="tmd-meter" aria-label="看山科普与故事性格倾向">
-              <span>科普 {{ personaSummary.scienceRatio }}%</span>
-              <div class="tmd-meter-track"><i :style="{ width: personaSummary.scienceRatio + '%' }"></i></div>
-              <span>故事</span>
-            </div>
+          <details v-if="personaSummary.hasMemory || memoryRec" class="tmd-memory">
+            <summary>看山记得你</summary>
+            <div class="tmd-memory-block">
+              <span v-if="personaSummary.hasMemory" class="tmd-persona">{{ personaSummary.title }} · 已互动 {{ personaSummary.totalTurns }} 轮</span>
+              <div v-if="personaSummary.hasMemory" class="tmd-meter" aria-label="看山科普与故事性格倾向">
+                <span>科普 {{ personaSummary.scienceRatio }}%</span>
+                <div class="tmd-meter-track"><i :style="{ width: personaSummary.scienceRatio + '%' }"></i></div>
+                <span>故事</span>
+              </div>
 
-            <div v-if="personaSummary.topInterest" class="tmd-interest-row">
-              <span class="tmd-interest-pill">最近最爱：{{ personaSummary.topInterest }}</span>
-            </div>
+              <div v-if="personaSummary.topInterest" class="tmd-interest-row">
+                <span class="tmd-interest-pill">最近最爱：{{ personaSummary.topInterest }}</span>
+              </div>
 
-            <div v-if="memoryRec" class="tmd-rec">
-              <div class="tmd-rec-top">
-                <span class="tmd-rec-art">
-                  <TreasureStamp :item="memoryRec.item" />
-                </span>
-                <div class="tmd-rec-copy">
-                  <strong>{{ memoryRec.item.target }}</strong>
-                  <small v-if="memoryRec.item.zhihu_ready && memoryRec.item.zhihu_author">
-                    知乎答主 @{{ memoryRec.item.zhihu_author }}
-                  </small>
-                  <small v-else>{{ memoryRec.item.where_to_find }}</small>
+              <div v-if="memoryRec" class="tmd-rec">
+                <div class="tmd-rec-top">
+                  <span class="tmd-rec-art">
+                    <TreasureStamp :item="memoryRec.item" />
+                  </span>
+                  <div class="tmd-rec-copy">
+                    <strong>{{ memoryRec.item.target }}</strong>
+                    <small v-if="memoryRec.item.zhihu_ready && memoryRec.item.zhihu_author">
+                      知乎答主 @{{ memoryRec.item.zhihu_author }}
+                    </small>
+                    <small v-else>{{ memoryRec.item.where_to_find }}</small>
+                  </div>
+                </div>
+                <p class="tmd-rec-reason">{{ memoryRec.reason }}</p>
+                <div class="tmd-rec-actions">
+                  <button type="button" class="tmd-btn is-white" @click="openTreasure(memoryRec.item)">看线索</button>
+                  <button type="button" class="tmd-btn is-gold" @click="startQuest(memoryRec.item)">领任务出发</button>
                 </div>
               </div>
-              <p class="tmd-rec-reason">{{ memoryRec.reason }}</p>
-              <div class="tmd-rec-actions">
-                <button type="button" class="tmd-btn is-white" @click="openTreasure(memoryRec.item)">看线索</button>
-                <button type="button" class="tmd-btn is-gold" @click="startQuest(memoryRec.item)">领任务出发</button>
-              </div>
             </div>
-            <p v-if="!personaSummary.hasMemory" class="tmd-mem-empty">多拍几张照片，多问几个问题，看山会根据你的好奇推荐下一站。</p>
-          </div>
+          </details>
         </div>
       </section>
 
@@ -241,7 +245,7 @@ async function submitDiscover(scene = '') {
           <button type="button" class="tmd-drawer-toggle" aria-controls="tmd-create"
             :aria-expanded="drawer === 'create'" @click="toggleDrawer('create')">
             <i class="tmd-zh-tag" aria-hidden="true">＋</i>
-            <span>添加目标<small>从知乎链接、好奇问题或场景出发</small></span>
+            <span>添加目标</span>
           </button>
         </h2>
         <div v-show="drawer === 'create'" id="tmd-create" class="tmd-bury" data-parent-only>

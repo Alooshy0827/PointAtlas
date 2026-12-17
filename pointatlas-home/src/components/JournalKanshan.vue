@@ -89,12 +89,12 @@ function nextTopic() {
 }
 .friend-line {
   position: relative; flex: 1; max-width: 315px; min-width: 0; overflow-wrap: anywhere;
-  padding: 10px 14px; border: 1.5px solid #81aed7; border-radius: 18px 18px 6px 18px;
-  background: #fffef9; box-shadow: 0 3px 0 #b6d1e5;
+  padding: 10px 14px; border: var(--line); border-radius: var(--radius-sm);
+  background: #fffef9; box-shadow: var(--shadow);
 }
 .friend-line::after {
   content: ''; position: absolute; right: -6px; top: 57%; width: 10px; height: 10px;
-  transform: rotate(45deg); background: #fffef9; border: solid #81aed7; border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg); background: #fffef9; border: solid rgba(30, 42, 56, .10); border-width: 1px 1px 0 0;
 }
 .friend-label, .friend-label span { display: flex; align-items: center; gap: 4px; }
 .friend-label { justify-content: space-between; color: #095ab8; margin-bottom: 4px; font-size: .8rem; }

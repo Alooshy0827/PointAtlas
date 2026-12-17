@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from backend.explore_asr import MAX_ASR_BYTES, remote_asr_enabled
-from backend.explore_health import SearchHealth, vision_health
+from backend.explore_health import ModerationHealth, SearchHealth, vision_health
 from backend.explore_http import PublicCompression, RequestBudget, response_policy
 from backend.agents.point_vision import local_model
 from backend.explore_routes import MAX_FILE_BYTES, Sessions, remote_speech_enabled, router
@@ -35,7 +35,7 @@ from backend.zhihu_oauth import (
 LOG = logging.getLogger("uvicorn.error.pointatlas.http")
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 ASSETS = frozenset({
-    "explore.css", "explore.js",
+    "explore.css", "explore.js", "explore-health.mjs", "solo-gate.mjs",
     "sample-ticket.png", "sample-cat.png", "sample-coffee.png", "sample-astronaut.png", "sample-eaves.jpg",
     "eaves-name.png", "eaves-use.png",
     "kanshan-front.png", "kanshan-side.png", "kanshan-profile.png",
@@ -170,6 +170,7 @@ def create_app(*, model_lifespan=nullcontext):
     budget = RequestBudget()
     started = time.monotonic()
     search_health = SearchHealth()
+    moderation_health = ModerationHealth()
     app.include_router(router)
     # 抠图描边跑马灯 demo 的运行时与模型（前端 assets/vendor/marquee、assets/models）。
     # 缺少可选文件时不启动 Worker，保留按识别区域圈选的能力。
@@ -187,7 +188,8 @@ def create_app(*, model_lifespan=nullcontext):
 
     @app.get("/api/explore/health")
     async def health():
-        return {"app": "ok", **vision_health(), **await search_health.check(),
+        search, moderation = await asyncio.gather(search_health.check(), moderation_health.check())
+        return {"app": "ok", **vision_health(), **search, **moderation,
                 "uptime": int(time.monotonic() - started)}
 
     @app.get("/api/version")

@@ -9,9 +9,9 @@ import io
 import sys
 import unittest
 
-from app._console import harden_stdio
+from tools._console import harden_stdio
 
-# 运行时真的会被打印的字符（calib_auto/main/run_web 的告警与干跑汇总）。
+# 运行时真的会被打印的字符（工具的告警与自检汇总）。
 EMOJI = "⚠️✅❌"
 RARE = "𠮷龘㵘"  # GBK 无法编码的生僻字，模拟 LLM/OCR 回传内容
 

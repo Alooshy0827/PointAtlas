@@ -21,6 +21,7 @@ import { STAMP_LIBRARY, stampEntry } from '../data/stamp-library.js'
 import { FLOWER_LIBRARY } from '../data/flower-library.js'
 import { FALLBACK_ROUTES, FALLBACK_TREASURES, matchTreasure } from '../data/treasure-fallback.js'
 import { readJournal, upsertJournalEntry, updateJournalNote, clearJournal, journalAuthors } from '../lib/journal.js'
+import { clearThreads, removeThread } from '../lib/zhihu-thread.js'
 import {
   recommendTreasure,
   personaGrowthMeta,
@@ -94,11 +95,16 @@ export const state = reactive({
   linkConfirm: '',
   // 儿童模式点到外部链接时的提醒：不跳转，也不直接打开家长门禁
   linkReminder: false,
+  // 内容审查模型（安全复核 LLM）状态：checking | ready | offline；离线时儿童不能使用探索页
+  moderation: 'checking',
+  moderationReason: '',
+  recheckingAccess: false,
+  // 安全复核不可用时，只有明确选择的留存示例可以进入探索舞台。
+  exampleOnly: false,
 })
 
 let messageSeq = 0
 let explainController = null
-
 // 提示也走消息栈：后进来的压在栈顶，超出上限的旧消息从底部掉出去
 export function toast(message, ms = 4200) {
   const id = ++messageSeq
@@ -167,13 +173,12 @@ export function startModeSwitch(target) {
   state.modeSwitch = { target: next }
 }
 
-// 动画播完（或被跳过）时调用：真正落模式并给提示
+// 动画播完（或被跳过）时调用：真正落模式
 export function finishModeSwitch() {
   const target = state.modeSwitch?.target
   state.modeSwitch = null
   if (!target) return
   setUserMode(target)
-  toast(target === 'parent' ? '已切到家长模式。' : '已切回儿童模式。')
 }
 
 // 朗读偏好只做「关」这一侧的对齐：开声音会立刻朗读，交给用户自己点
@@ -482,8 +487,7 @@ export function planetList() {
 }
 
 // 星球定义与分类都走后端；任何一步失败都退回本地，不阻塞主页。
-let deferredPlanets = false
-async function resolvePlanets(defer = false) {
+async function resolvePlanets() {
   const cached = readJSON(KEYS.planets, {}) || {}
   const labels = state.atlas.map(i => i.label)
   // 内容库里的印章归属是确定的，不必再问后端
@@ -496,10 +500,7 @@ async function resolvePlanets(defer = false) {
     } catch {
       /* 保留本地定义 */
     }
-    // A restored answer can contain a newly discovered stamp. Use the local
-    // classification until a page that needs the full atlas is opened.
-    if (missing.length && defer && state.page === 'explore') deferredPlanets = true
-    else if (missing.length) {
+    if (missing.length) {
       try {
         const data = await api.classifyLabels(missing)
         const got = data?.planets || {}
@@ -851,6 +852,7 @@ export async function refreshSingleBounty(item) {
 
 export function removeCustomTreasure(id) {
   if (!state.treasureCustom.some(point => point.id === id)) return
+  removeThread('treasure:' + id)
   state.treasureCustom = state.treasureCustom.filter(point => point.id !== id)
   writeJSON(KEYS.treasureCustom, state.treasureCustom)
   delete state.treasureProgress[id]
@@ -1040,7 +1042,7 @@ export async function boot() {
     state.online = false
     state.lastError = err?.message || '探索服务暂时连不上。'
   }
-  await resolvePlanets(!!api.dialogue?.read())
+  await resolvePlanets()
   refreshJournal()
   rebuild()
   appendEvent(KEYS.events, { type: 'boot', mode: state.mode, online: state.online })
@@ -1074,6 +1076,7 @@ function cancelTopic() {
 }
 
 export async function openTopic(card) {
+  if (state.userMode === 'child' && (state.moderation !== 'ready' || state.recheckingAccess)) return
   const topic = card?.topic
   if (!topic) return
   cancelTopic()
@@ -1120,10 +1123,6 @@ export function openPage(page = 'explore') {
   cancelTopic()
   if (state.homeStage === 'cards') state.homeStage = 'ar'
   state.page = page
-  if (deferredPlanets && page !== 'explore') {
-    deferredPlanets = false
-    resolvePlanets().then(() => { refreshJournal(); rebuild() })
-  }
   state.activePlanet = ''
   state.overlay = ''
   state.overlayShown = ''
@@ -1210,7 +1209,7 @@ export async function loadRelatedZhihu(entry = state.activeJournal) {
 }
 
 export async function sendJournalToBounty(entry = state.activeJournal) {
-  if (!entry?.label || entry.example === 'eaves') return
+  if (!entry?.label || entry.example === 'eaves' || isChildMode()) return
   closeOverlay()
   openPage('map')
   const res = await discoverCustomQuest(entry.label, entry.scene || '')
@@ -1305,6 +1304,7 @@ export function snap() {
 export function clearAll() {
   clearMemory()
   clearJournal()
+  clearThreads()
   state.journalAuthorFilter = ''
   discoveryRequest = null
   state.treasureDiscoverBusy = false
@@ -1312,7 +1312,7 @@ export function clearAll() {
   state.treasureCustom = []
   cancelQuest({ silentSync: true })
   dismissCelebration()
-  if (state.overlay === 'treasure') closeOverlay()
+  if (state.overlay === 'treasure' || state.overlay === 'journal') closeOverlay()
   state.activeTreasure = null
   removeKey(KEYS.treasureProgress)
   removeKey(KEYS.treasureCustom)

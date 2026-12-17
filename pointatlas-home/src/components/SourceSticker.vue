@@ -2,6 +2,7 @@
 // 出处贴纸：知乎答主 + 原文标题 + 摘录 + 证据边界，统一一处。
 // 儿童模式只显示本地化的作者与摘要（外链那一条标了 data-parent-only，会被收掉）。
 import { computed } from 'vue'
+import { zhihuPostUrl } from '../lib/api.js'
 
 const props = defineProps({
   title: { type: String, default: '' },
@@ -13,6 +14,7 @@ const props = defineProps({
 })
 
 const authorLine = computed(() => (props.author ? `知乎答主 @${props.author}` : '知乎社区'))
+const postUrl = computed(() => zhihuPostUrl(props.url))
 </script>
 
 <template>
@@ -28,13 +30,14 @@ const authorLine = computed(() => (props.author ? `知乎答主 @${props.author}
       </div>
     </div>
     <a
-      v-if="url"
+      v-if="postUrl"
       class="source-sticker-link"
       data-parent-only
-      :href="url"
+      :href="postUrl"
       target="_blank"
       rel="noopener noreferrer"
     >查看原文 ↗</a>
+    <small v-else>原文链接未核实</small>
     <p class="source-sticker-note">内容来自知乎社区，观点属于答主本人；看山只做转述，不替答主下结论。</p>
   </section>
 </template>

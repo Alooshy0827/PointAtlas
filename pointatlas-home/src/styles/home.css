@@ -1099,6 +1099,7 @@
   font-size: 0.875rem; line-height: 1; color: var(--ink-soft);
 }
 .msg-whisper {
+  pointer-events: none;
   margin: 0; padding: 6px 10px;
   background: var(--surface);
   border-radius: var(--radius-sm);
@@ -2395,20 +2396,16 @@
     max-height: min(320px, 42dvh);
   }
 }
-/* 4) 主页统一浅纸/浅蓝基调：系统开启深色模式时，固定 .explore-root 浅色令牌避免出现黑底卡片突兀感 */
-@media (prefers-color-scheme: dark) {
-  .home .explore-root {
-    --paper: #f6f2e7;
-    --ink: #22201c;
-    --ink-soft: #4e4940;
-    --muted: #787266;
-    --faint: #8f887b;
-    --sheet: #fffdf7;
-    --sheet-soft: #f5f0e3;
-    --source: #faf6eb;
-    --ink-rgb: 34, 32, 28;
-    --sheet-rgb: 255, 253, 247;
-  }
+/* 主页与独立探索页共用组件。系统明暗模式下均沿用图鉴的纸面色。 */
+.home .explore-root {
+  --paper: var(--atlas-page);
+  --sheet: #fff;
+  --sheet-soft: var(--atlas-wash);
+  --source: var(--atlas-wash);
+  --ink: var(--atlas-ink);
+  --ink-soft: var(--atlas-body);
+  --ink-rgb: 18, 54, 94;
+  --sheet-rgb: 255, 255, 255;
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -3101,9 +3098,7 @@
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   2026-12-14 · 主页顶栏：B 站式白色通栏 + 居中搜知乎
-   桌面：图标+短文字页面入口 / 搜索框 / 今日+设置。
-   手机：三页面图标 + 搜索图标 + 设置；Today 隐藏，搜索点击后原位展开。 */
+   主页顶栏共用导航、模式与设置，教程胶囊紧贴右侧。 */
 .home .topbar {
   gap: 14px;
   padding: calc(6px + env(safe-area-inset-top, 0px)) 16px 6px;
@@ -3135,40 +3130,6 @@
   top: 1px; right: 1px;
   box-shadow: 0 0 0 2px #fff;
 }
-.home .topbar .topbar-search {
-  flex: 1 1 420px; min-width: 180px; max-width: 500px;
-  height: 40px; margin: 0 auto; padding: 0 10px 0 5px;
-  display: flex; align-items: center; gap: 5px;
-  border: 1.5px solid #e4eaf2; border-radius: 12px;
-  background: #f1f4f8;
-  transition: background-color .16s ease, border-color .16s ease, box-shadow .16s ease;
-}
-.home .topbar .topbar-search:focus-within {
-  background: #fff; border-color: #6993cf;
-  box-shadow: 0 0 0 3px rgba(15, 95, 214, .12);
-}
-.home .topbar .topbar-search-submit,
-.home .topbar .topbar-search-close {
-  flex: none; width: 32px; height: 32px; padding: 0;
-  display: inline-grid; place-items: center;
-  border: 0; border-radius: 50%; background: transparent;
-  color: #6d7b8e; cursor: pointer;
-}
-.home .topbar .topbar-search-submit:hover { background: #e8f0fa; color: var(--zhihu-blue-deep); }
-.home .topbar .topbar-search-submit svg,
-.home .topbar .topbar-search-mobile-toggle svg {
-  width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9;
-  stroke-linecap: round; stroke-linejoin: round;
-}
-.home .topbar .topbar-search input {
-  flex: 1 1 auto; min-width: 0; height: 100%; padding: 0 4px;
-  border: 0; outline: 0; background: transparent;
-  color: #2d3d51; font: 600 .84rem/1.2 var(--body);
-}
-.home .topbar .topbar-search input::placeholder { color: #8290a2; opacity: 1; font-weight: 500; }
-.home .topbar .topbar-search input::-webkit-search-cancel-button { display: none; }
-.home .topbar .topbar-search-close { display: none; font-size: 1.2rem; line-height: 1; }
-.home .topbar .topbar-search-mobile-toggle { display: none; }
 .home .topbar .topbar-actions { flex: none; gap: 5px; }
 .home .topbar .topbar-today {
   height: 34px; padding: 0 13px; border: 0;
@@ -3199,25 +3160,7 @@
   .home .topbar .topbar-today { display: none !important; }
   .home .topbar .topbar-actions { margin-left: 0; }
   .home .topbar .topbar-settings { width: 38px; height: 38px; border-radius: 10px; }
-  .home .topbar .topbar-search { display: none; }
-  .home .topbar .topbar-search-mobile-toggle {
-    flex: none; width: 38px; height: 38px; margin-left: auto; padding: 0;
-    display: inline-grid; place-items: center;
-    border: 0; border-radius: 10px; background: transparent; color: #536985;
-    cursor: pointer;
-  }
-  .home .topbar .topbar-search-mobile-toggle:hover { background: #f2f6fb; color: var(--zhihu-blue-deep); }
-  .home .topbar .topbar-search[data-open="true"] {
-    flex: 1 1 100%; min-width: 0; max-width: none;
-    height: 40px; margin: 0; padding: 0 4px 0 3px;
-    display: flex; background: #f3f6fa;
-  }
-  .home .topbar .topbar-search[data-open="true"] .topbar-search-close {
-    display: inline-grid; font-size: 1.2rem;
-  }
-  .home .topbar:has(.topbar-search[data-open="true"]) .switcher,
-  .home .topbar:has(.topbar-search[data-open="true"]) .topbar-search-mobile-toggle,
-  .home .topbar:has(.topbar-search[data-open="true"]) .topbar-actions { display: none; }
+
 }
 
 /* 探索周报：三套模板切换 */
@@ -3566,20 +3509,6 @@
   min-width: 48px;
 }
 
-/* 家长搜索框：在中等宽度先缩窄，把空间留给最右侧模式和设置。 */
-@media (min-width: 601px) and (max-width: 980px) {
-  .home .topbar .topbar-search {
-    min-width: 118px;
-    flex-basis: 220px;
-    padding-right: 4px;
-  }
-  .home .topbar .topbar-search input {
-    font-size: .78rem;
-  }
-  .home .topbar .topbar-search input::placeholder {
-    color: transparent;
-  }
-}
 .jnl-cover {
   position: relative;
   padding: 15px 20px;
@@ -3680,7 +3609,6 @@
   content: "";
   position: absolute; inset: 0; z-index: 7; pointer-events: none;
   background:
-    linear-gradient(90deg, transparent 0 64.8%, rgba(85, 57, 31, .15) 65%, rgba(255, 249, 229, .7) 65.45%, rgba(85, 57, 31, .12) 65.7%, transparent 66.2%),
     linear-gradient(180deg, rgba(255, 255, 255, .18), transparent 18%, transparent 78%, rgba(102, 69, 35, .11));
 }
 .jnl-calendar-book::after {
@@ -3945,11 +3873,12 @@
 }
 .jnl-detail-sheet .h-sheet-head .tsheet-title-row { display: none; }
 .jnl-detail-sheet .h-sheet-head .x {
-  width: 32px; height: 32px; margin: 0;
+  width: 44px; height: 44px; margin: 0;
   border: 1px solid #897052; border-radius: 50%;
   background: #f8edda; color: #5b4431;
   box-shadow: 2px 2px 0 rgba(67, 43, 24, .24);
 }
+.jnl-detail-sheet .h-sheet-head .x::after { content: none; }
 .jnl-detail-sheet .h-sheet-body {
   padding: 0; overflow-y: auto; overflow-x: visible;
   border-radius: 12px;
@@ -4178,6 +4107,7 @@
   .jnl-side { order: 2; }
   .jnl-calendar-book { grid-template-columns: minmax(0, 1fr); }
   .jnl-calendar-book::before { display: none; }
+  .jnl-calendar-book > .jnl-scrap-page::before { display: none; }
   .jnl-scrap-page {
     min-height: 280px;
     border-top: 1px solid rgba(109, 76, 44, .22);
@@ -4263,19 +4193,16 @@
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   2026-12-15 · 方向 A 公共顶栏：奶油纸带 + 蓝边索引贴 */
+   公共顶栏基础样式 */
 .topbar {
-  background-color: #fff8e5;
-  background-image:
-    repeating-linear-gradient(90deg, rgba(255,255,255,.34) 0 18px, transparent 18px 36px),
-    radial-gradient(circle at 12% 30%, rgba(239, 146, 121, .08), transparent 24%);
-  border-bottom: 3px solid #72a2d6;
-  box-shadow: 0 4px 0 #bdd4df;
+  background: var(--paper-card);
+  border-bottom: 1px solid var(--atlas-rule);
+  box-shadow: var(--atlas-lift);
 }
 .topbar .switcher {
   gap: 4px; padding: 2px;
   border: 1.5px solid #7ba6cf; border-radius: 11px 13px 10px 12px;
-  background: #dcefd9;
+  background: var(--atlas-wash);
   box-shadow: 0 2px 0 #b7cedc;
 }
 .topbar .switcher-tab,
@@ -4324,18 +4251,9 @@
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   2026-12-15 · 方向 A「蓝边活页探索册」手记页整装
-   保留摊开月历、拍立得与双页详情布局，把封皮、纸页和标签统一到
-   浅薄荷、天空蓝、奶油纸、鹅黄、珊瑚红的手绘拼贴体系。 */
+   手记页底色与首次加载时的背景一致。 */
 .page[data-page="journal"] {
-  background-color: #dcefd8;
-  background-image:
-    radial-gradient(circle at 9% 18%, rgba(239, 146, 121, .13) 0 3px, transparent 3.5px),
-    radial-gradient(circle at 91% 11%, rgba(114, 162, 214, .14) 0 3px, transparent 3.5px),
-    repeating-linear-gradient(0deg, transparent 0 38px, rgba(72, 121, 163, .045) 38px 39px),
-    repeating-linear-gradient(90deg, transparent 0 38px, rgba(72, 121, 163, .045) 38px 39px),
-    linear-gradient(145deg, #d8ecd7 0%, #e7f2de 50%, #d6e8d2 100%);
-  background-size: auto, auto, auto, auto, auto;
+  background: var(--atlas-grid), var(--atlas-page);
 }
 .page[data-page="journal"] .page-art {
   opacity: .6;
@@ -4350,9 +4268,9 @@
   background-image:
     repeating-linear-gradient(0deg, transparent 0 28px, rgba(71, 122, 162, .065) 28px 29px),
     radial-gradient(circle at 94% 15%, rgba(239, 146, 121, .13), transparent 25%);
-  border: 3px solid #72a2d6;
-  border-radius: 19px 23px 16px 21px;
-  box-shadow: 6px 7px 0 #b7d0e2, 0 13px 25px rgba(50, 78, 93, .12);
+  border: 2px solid var(--blue, #1772f6);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lift, 0 10px 24px rgba(30,42,56,.16));
   transform: rotate(-.25deg);
 }
 .jnl-cover::before {
@@ -4384,9 +4302,9 @@
   background-image:
     radial-gradient(circle at 88% 12%, rgba(239, 146, 121, .12), transparent 26%),
     repeating-linear-gradient(0deg, transparent 0 29px, rgba(69, 121, 160, .055) 29px 30px);
-  border: 2px solid #72a2d6;
-  border-radius: 17px 21px 15px 19px;
-  box-shadow: 4px 5px 0 #b8d0e0, 0 10px 20px rgba(48, 72, 84, .10);
+  border: var(--line);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow);
   transform: rotate(-.35deg);
 }
 .jnl-stampbook::before {
@@ -4427,9 +4345,9 @@
   position: relative;
   background-color: #fff7e1;
   background-image: repeating-linear-gradient(0deg, transparent 0 28px, rgba(69, 121, 159, .06) 28px 29px);
-  border: 2px solid #72a2d6;
-  border-radius: 17px 21px 15px 19px;
-  box-shadow: 4px 5px 0 #b9d0df, 0 9px 18px rgba(48, 72, 84, .09);
+  border: var(--line);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow);
   transform: rotate(.25deg);
 }
 .jnl-authors-bar::before {
@@ -4440,32 +4358,32 @@
 }
 .jnl-authors-head span { color: #355f8b; font-family: var(--hand); }
 .jnl-author-chip {
-  border: 1.5px solid #78a2c8; border-radius: 8px 11px 7px 10px;
+  border: var(--line); border-radius: var(--radius-xs);
   background: #fff0b7; color: #405b71;
-  box-shadow: 0 2px 0 #b9cedb; font-family: var(--hand); font-weight: 800;
+  box-shadow: var(--shadow-sm); font-family: var(--hand); font-weight: 800;
 }
 .jnl-author-chip:nth-child(3n) { background: #dcefd9; transform: rotate(-1deg); }
 .jnl-author-chip:nth-child(3n + 1) { background: #ffd5bf; transform: rotate(.8deg); }
 .jnl-author-chip em { background: rgba(255, 255, 255, .62); color: #426b8c; }
 .jnl-author-chip[aria-pressed="true"] {
   background: var(--zhihu-blue-deep); border-color: var(--zhihu-blue-press); color: #fff8e5;
-  box-shadow: 0 3px 0 var(--zhihu-blue-press); transform: translateY(-1px);
+  box-shadow: var(--shadow-sm); transform: translateY(-1px);
 }
 .jnl-author-chip[aria-pressed="true"] em { background: rgba(255,255,255,.20); color: #fff8e5; }
 
 /* 顶部筛选签 */
 .jnl-main .jnl-filters .filter {
-  border: 1.5px solid #75a0c9; border-bottom-color: #4d79a6;
-  border-radius: 8px 11px 3px 3px;
+  border: var(--line);
+  border-radius: var(--radius-xs);
   background: #dcefd9; color: #405e75;
-  box-shadow: 2px 0 0 rgba(68, 102, 125, .10);
+  box-shadow: var(--shadow-sm);
 }
 .jnl-main .jnl-filters .filter:nth-child(3n) { background: #fff0b7; }
 .jnl-main .jnl-filters .filter:nth-child(3n + 1) { background: #ffd6bf; }
 .jnl-main .jnl-filters .filter span { color: #b7624f; }
 .jnl-main .jnl-filters .filter[aria-pressed="true"] {
   border-color: var(--zhihu-blue-press); background: var(--zhihu-blue-deep); color: #fff8e5;
-  box-shadow: 0 -3px 0 #f1c65d, 2px 0 0 rgba(68, 102, 125, .10);
+  box-shadow: var(--shadow-sm);
 }
 .jnl-main .jnl-filters .filter[aria-pressed="true"] span { color: #ffe075; }
 
@@ -4476,12 +4394,9 @@
     repeating-linear-gradient(90deg, rgba(255,255,255,.10) 0 12px, transparent 12px 24px),
     linear-gradient(140deg, #6e9fd3 0%, #8db7df 48%, #6898cc 100%);
   background-size: 29px 31px, auto, auto;
-  border: 2px solid #3e6e9f;
-  border-radius: 18px 22px 17px 20px;
-  box-shadow:
-    inset 0 0 0 2px rgba(255,255,255,.28),
-    0 7px 0 #3f6d99,
-    0 18px 34px rgba(47, 75, 96, .24);
+  border: 2px solid var(--blue, #1772f6);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lift, 0 10px 24px rgba(30,42,56,.16));
 }
 .jnl-calendar-shell::before {
   inset: 11px -6px -7px 18px;
@@ -4508,14 +4423,22 @@
     repeating-linear-gradient(0deg, transparent 0 3px, rgba(75, 119, 151, .025) 3px 4px),
     linear-gradient(100deg, #fff3d7 0%, #fff9e9 49%, #f4ead0 100%);
   background-size: 20px 24px, 28px 32px, auto, auto;
-  border: 1px solid rgba(57, 99, 132, .35);
-  border-radius: 8px 11px 10px 8px;
-  box-shadow: inset 8px 0 16px rgba(74, 111, 135, .08), inset -10px 0 18px rgba(74, 111, 135, .07);
+  border: var(--line);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow);
 }
 .jnl-calendar-book::before {
   background:
-    linear-gradient(90deg, transparent 0 64.8%, rgba(58, 98, 129, .15) 65%, rgba(255, 252, 235, .78) 65.45%, rgba(58, 98, 129, .12) 65.7%, transparent 66.2%),
     linear-gradient(180deg, rgba(255,255,255,.22), transparent 18%, transparent 78%, rgba(66, 104, 131, .10));
+}
+/* 中缝折痕贴在右页真实左缘（分栏边界随容器宽度变化，写死 65% 会压到日历和「回到今天」按钮上）。 */
+.jnl-calendar-book > .jnl-scrap-page::before {
+  content: "";
+  position: absolute; left: 0; top: 0; bottom: 0;
+  width: 16px; transform: translateX(-50%);
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 0, rgba(58, 98, 129, .15) 15%,
+    rgba(255, 252, 235, .78) 48%, rgba(58, 98, 129, .12) 66%, transparent 100%);
 }
 .jnl-calendar-book::after {
   inset: 9px;
@@ -4537,19 +4460,19 @@
   box-shadow: 1px 1px 0 rgba(255,255,255,.65) inset;
 }
 .jnl-calendar-views {
-  border: 1.5px solid #5f8fbe; border-radius: 7px 10px 6px 9px;
-  background: #d9ebd7; box-shadow: 0 2px 0 #b6cddb;
+  border: var(--line); border-radius: var(--radius-xs);
+  background: #d9ebd7; box-shadow: var(--shadow-sm);
 }
-.jnl-calendar-view { color: #426787; }
+.jnl-calendar-view { border-radius: var(--radius-xs); color: #426787; }
 .jnl-calendar-view[aria-selected="true"] {
-  background: var(--zhihu-blue-deep); color: #fff8e5; box-shadow: 0 0 0 1px var(--zhihu-blue-press) inset;
+  background: var(--zhihu-blue-deep); color: #fff8e5; box-shadow: var(--shadow-sm);
 }
 .jnl-calendar-period strong { color: #2f5d8b; text-shadow: 1px 1px 0 #fff8e5; }
 .jnl-calendar-period em { color: #bd6a54; }
 .jnl-calendar-period button { color: #426f9b; }
 .jnl-calendar-today {
-  border: 1.5px solid #5a8ab8; border-radius: 7px 10px 6px 9px;
-  background: #ffe075; color: #405d77; box-shadow: 0 2px 0 #b5ccd9;
+  border: var(--line); border-radius: var(--radius-xs);
+  background: #ffe075; color: #405d77; box-shadow: var(--shadow-sm);
 }
 .jnl-calendar-weekdays {
   border-top-color: rgba(62, 103, 135, .25); border-bottom-color: rgba(62, 103, 135, .25);
@@ -4910,12 +4833,12 @@
   display: grid; grid-template-columns: 184px minmax(0, 1fr); align-items: center;
   gap: 28px; min-height: 236px; padding: 30px 34px 29px 40px;
   overflow: visible; text-align: left;
-  border: 3px solid #72a2d6; border-radius: 19px 23px 16px 21px;
+  border: 2px solid var(--blue, #1772f6); border-radius: var(--radius);
   background-color: #fff7e1;
   background-image:
     repeating-linear-gradient(0deg, transparent 0 29px, rgba(69, 121, 160, .075) 29px 30px),
     radial-gradient(circle at 91% 14%, rgba(239, 146, 121, .13), transparent 27%);
-  box-shadow: 6px 7px 0 #b7d0e2, 0 13px 25px rgba(50, 78, 93, .11);
+  box-shadow: var(--shadow-lift, 0 10px 24px rgba(30,42,56,.16));
   transform: rotate(-.2deg);
 }
 .jnl-empty::before {
@@ -4985,13 +4908,13 @@
 }
 .jnl-empty .duo-3d-btn {
   height: 38px; margin-top: 6px; padding: 0 15px;
-  border: 2px solid var(--zhihu-blue-press); border-radius: 9px 12px 8px 11px;
-  background: var(--zhihu-blue-deep); color: #fff8e5; box-shadow: 0 4px 0 var(--zhihu-blue-press);
+  border: 2px solid var(--blue, #1772f6); border-radius: var(--radius-xs);
+  background: var(--zhihu-blue-deep); color: #fff8e5; box-shadow: var(--shadow-sm);
   font: 800 .78rem/1 var(--hand); transform: rotate(-.8deg);
 }
 .jnl-empty .duo-3d-btn:hover { transform: translateY(-1px) rotate(-.3deg); }
 .jnl-empty .duo-3d-btn:active:not(:disabled) {
-  transform: translateY(3px) rotate(0); box-shadow: 0 1px 0 var(--zhihu-blue-press);
+  transform: translateY(3px) rotate(0); box-shadow: var(--shadow-xs);
 }
 .jnl-empty-filter {
   grid-template-columns: minmax(0, 1fr); justify-items: center;
@@ -5002,10 +4925,10 @@
 .jnl-empty-filter .jnl-empty-title { margin-top: 1px; font-size: 1.2rem; }
 .jnl-empty-filter .duo-3d-btn {
   border-color: var(--zhihu-blue); background: #ffe075; color: #38536a;
-  box-shadow: 0 4px 0 #b4cad9;
+  box-shadow: var(--shadow-sm);
 }
 .jnl-empty-filter .duo-3d-btn:active:not(:disabled) {
-  transform: translateY(3px) rotate(0); box-shadow: 0 1px 0 #b4cad9;
+  transform: translateY(3px) rotate(0); box-shadow: var(--shadow-xs);
 }
 
 @media (max-width: 720px) {
@@ -5017,7 +4940,7 @@
     grid-template-columns: minmax(0, 1fr); justify-items: center;
     gap: 14px; min-height: 0; padding: 28px 18px 24px;
     border-width: 2px; text-align: center; transform: none;
-    box-shadow: 4px 5px 0 #b7d0e2, 0 9px 18px rgba(50, 78, 93, .09);
+    box-shadow: var(--shadow-lift, 0 10px 24px rgba(30,42,56,.16));
   }
   .jnl-empty::after { display: none; }
   .jnl-empty-art { justify-self: center; width: 150px; margin-top: 2px; }
@@ -5043,10 +4966,10 @@
 
 /* ═══════════════════════════════════════════════════════════════
    2026-12-15 · 探索页首屏防闪
-   与探索册一致的薄荷纸底托住加载过程；探索 DOM/CSS 未就绪前不绘制，
+   与探索册一致的雾蓝底托住加载过程；探索 DOM/CSS 未就绪前不绘制，
    避免装饰 SVG、看山图片先以浏览器默认样式露出。 */
 .home[data-page="explore"] {
-  background-color: #dcefd8;
+  background-color: var(--atlas-page);
 }
 .home .explore-root { --topbar-h: inherit; }
 .explore-root[data-status="failed"],
@@ -5166,12 +5089,14 @@
   background-size: 180px 180px, auto, auto, 25px 25px;
 }
 
-/* 主地图：一张奶油纸大卡，蓝边手绘描边 + 硬边纸影 + 两枚鹅黄胶带 */
+/* 主地图：一张暖黄纸大卡（比页底淡黄略浓），蓝边手绘描边 + 硬边纸影 + 两枚鹅黄胶带 */
 .page[data-page="map"] .duo-path-stage {
-  background: #fffdf6;
+  background: #f8e6b0;
   border: 2px solid #9db9dd;
   box-shadow: 0 6px 0 #c9dbef, 0 18px 32px rgba(45, 74, 112, .12);
 }
+/* 暖黄纸上把未点亮路径底带调深一档，虚线仍保持清晰 */
+.page[data-page="map"] .tmd-road:not(.is-lit) .tmd-road-bed { stroke: #e9cd8f; }
 .page[data-page="map"] .duo-path-stage::before,
 .page[data-page="map"] .duo-path-stage::after {
   content: ""; position: absolute; top: -11px; width: 76px; height: 22px;
@@ -5614,9 +5539,13 @@
    1920：可用宽 1452 → 右栏 510..1842，左右各留 60px；
    2032：可用宽 1564 → 右栏 566..1898，左右各留 116px。 */
 @media (min-width: 1801px) {
-  .jnl-shell { max-width: none !important; }
+  /* 2026-12-17：左栏与右栏作为同一组内容整体居中。
+     外壳封顶 1800px（左栏 420 + 间距 22 + 右栏 1332 + 内边距 26），
+     不再「左栏钉在窗口左边、右栏单独限宽居中」——超宽屏下两大模块不会再被中间的大空白拉开。
+     网格列 minmax(360px, 420px) + 1fr 不变，右栏自然拿到 1332px。 */
+  .jnl-shell { max-width: 1800px !important; margin-inline: auto !important; }
   .jnl-shell > .jnl-cover,
-  .jnl-main { width: min(100%, 1332px); margin-inline: auto; }
+  .jnl-main { width: auto; margin-inline: 0; }
 }
 
 /* ── B. 详情弹窗翻页钮贴着书边 ────────────────────────────────
@@ -5735,4 +5664,14 @@
 }
 @media (min-width: 960px) and (max-width: 1280px) {
   .home .jnl-shell { grid-template-columns: minmax(296px, 30%) minmax(0, 1fr); gap: 15px 18px; }
+}
+
+/* 2026-12-17：宽屏下筛选页签接在笔记本上沿，不再悬空成独立一行。
+   .jnl-main 行间距 14px，用负 margin 抵消并向下叠 2–4px，页签底边压在账本蓝色封皮顶边上，
+   像贴在本子上的分类页签；padding-bottom 留 4px，让 translateY(2px) 的页签不被 overflow 裁掉。 */
+@media (min-width: 960px) {
+  .home .jnl-main .jnl-filters {
+    margin: 0 0 -20px;
+    padding: 3px 12px 4px;
+  }
 }

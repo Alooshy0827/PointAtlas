@@ -23,7 +23,7 @@ test("底栏单行保留语音/输入与发送，相册、翻转镜头和实时�
   assert.ok(!controls.includes('id="btn-flip"'), "翻转镜头已迁至画面区左下角 #stage-tools");
   assert.ok(stageTools.includes('id="btn-album"') && stageTools.includes('id="btn-flip"'), "#stage-tools 应并排承载相册和翻转镜头");
   assert.ok(stageTools.includes('id="resume-live"'), "#stage-tools 应承载实时返回按钮");
-  assert.ok(!controls.includes('id="typing-toggle"'), "键盘独立按钮已移除，改为轻点语音胶囊");
+  assert.ok(controls.includes('id="typing-toggle"'), "结果态保留键盘按钮用于打字提问");
   assert.match(html, /placeholder="有什么想问看山吗～"/);
 });
 
@@ -47,4 +47,9 @@ test("语音采用按住触发，松开发送，轻点切到文字输入", () =>
   assert.match(js, /addEventListener\("pointerdown", beginMicPress\)/);
   assert.match(js, /addEventListener\("pointerup", event => endMicPress\(event, false\)\)/);
   assert.match(js, /if \(!press\.held\) \{\s*enterTextFromMicTap\(\);/);
+});
+
+test("语音态保留独立的 44px 键盘触控区，文字态按 hidden 隐藏", () => {
+  assert.match(css, /\.controls > \.kbd-toggle\s*\{[^}]*width: 44px; height: 44px;/);
+  assert.match(css, /#controls > #typing-toggle:not\(\[hidden\]\)\s*\{[^}]*display: inline-grid;[^}]*flex: 0 0 44px;/);
 });

@@ -1,7 +1,7 @@
 """出错防吓到小孩：所有面向孩子的兜底/提示文案必须温和、无技术词、无机器标记。"""
 import unittest
 
-from app import config as C
+from tools import voice_prompts as C
 from backend.agents import content_safety as cs
 
 # 孩子不该听到的技术/惊吓词（家长专用文案不在此列）

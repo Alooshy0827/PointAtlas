@@ -1,18 +1,27 @@
-/* 设计令牌：暖绒感 + 蓝色底（参考「绒岛」概念图）。
-   蓝底上用暖白卡片与暖黄主操作形成对比；软阴影、大圆角，去掉实黑描边与硬边偏移。
-   暖黄仍然只给一个主操作使用。 */
+/* 蓝白图鉴。三页共用雾蓝底、白卡与蓝色操作，黄色保留给标记和奖励。 */
 
 :root {
   color-scheme: light;
+  --atlas-blue: #0066f5;
+  --atlas-ink: #12365e;
+  --atlas-body: #475f7b;
+  --atlas-rule: #d6e5f7;
+  --atlas-wash: #ecf5ff;
+  --atlas-lift: 0 4px 16px #235b9a08, 0 1px 2px #235b9a06;
+  --atlas-page: #eaf4ff;
+  --atlas-grid: radial-gradient(circle, #2460a61c .9px, transparent 1.1px) 0 0 / 23px 23px;
+  --atlas-text-size: 16px;
+  --atlas-meta-size: 14px;
+  --atlas-title-size: 22px;
 
   /* 底与面：面是白色毛玻璃，印章与邮票另用不透明的纸卡 */
-  --bg: #b9cfea;
-  --bg-hi: #d4e2f4;
-  --surface: rgba(255, 253, 248, 0.82);
-  --surface-soft: rgba(255, 253, 248, 0.68);
-  --surface-sunk: rgba(255, 253, 248, 0.56);
-  --surface-strong: rgba(255, 253, 248, 0.92);
-  --paper-card: #fffdf8;
+  --bg: var(--atlas-page);
+  --bg-hi: #f6faff;
+  --surface: rgba(255, 255, 255, 0.82);
+  --surface-soft: rgba(255, 255, 255, 0.68);
+  --surface-sunk: rgba(255, 255, 255, 0.56);
+  --surface-strong: rgba(255, 255, 255, 0.92);
+  --paper-card: #fff;
 
   /* 液态玻璃材质：模糊 + 饱和度 + 朝光亮边 + 边缘厚度 */
   --glass-blur: 28px;
@@ -54,7 +63,7 @@
   --fruit-mint: #5fbf9a;
 
   /* 描边与投影：投影带一点蓝，和底色融在一起 */
-  --line: 1px solid rgba(30, 42, 56, 0.08);
+  --line: 1px solid rgba(30, 42, 56, 0.10);
   --line-strong: 1px solid rgba(30, 42, 56, 0.16);
   /* 每档都是两层：贴地的接触影（小偏移、小模糊、略深）+ 远处的漫射影（大偏移、大模糊、更淡）。
      单层大模糊在蓝底上会糊成一团看不出归属的脏影，所以不这么写。 */
@@ -66,6 +75,7 @@
   /* 形状 */
   --radius: 24px;
   --radius-sm: 16px;
+  --radius-xs: 10px;
   --pill: 999px;
 
   /* 纸张颗粒：叠在底色与卡片上，保住纸的手感 */
@@ -92,7 +102,7 @@
 /* 可读性兜底：系统开了「减少透明度」或「增强对比度」时，玻璃退回不透明纸卡 */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   :root {
-    --surface: #fffdf8;
+    --surface: #fff;
     --surface-soft: #f3f7fd;
     --surface-sunk: #e3ebf7;
     --glass-blur: 0px;
@@ -101,7 +111,17 @@
   }
 }
 
-html { font-size: clamp(16px, 100%, 22px); }
+/* 正文使用统一基准，辅助文字和标题独立分档。 */
+@media (min-width: 1200px) {
+  :root { --atlas-text-size: 17px; --atlas-title-size: 24px; }
+}
+@media (min-width: 1680px) {
+  :root { --atlas-text-size: 19px; --atlas-meta-size: 16px; --atlas-title-size: 28px; }
+}
+@media (min-width: 2240px) {
+  :root { --atlas-text-size: 22px; --atlas-meta-size: 18px; --atlas-title-size: 32px; }
+}
+html { font-size: var(--atlas-text-size); }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }

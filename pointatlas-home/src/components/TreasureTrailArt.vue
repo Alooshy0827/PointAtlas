@@ -1,5 +1,5 @@
 <script setup>
-defineProps({ kind: { type: String, required: true } })
+defineProps({ kind: { type: String, required: true }, sky: { type: Boolean, default: true } })
 </script>
 
 <template>
@@ -25,7 +25,7 @@ defineProps({ kind: { type: String, required: true } })
     </g>
     <g v-else>
       <ellipse cx="88" cy="93" rx="78" ry="9" stroke="none" :fill="['bridge','pond'].includes(kind) ? '#a4dbeb' : '#d1e4b8'" />
-      <g v-if="!['lantern','grove'].includes(kind)">
+      <g v-if="sky && !['lantern','grove'].includes(kind)">
         <circle cx="136" cy="27" r="16" fill="#ffda77" stroke="none" />
         <path d="M95 34q2-9 12-7 8-17 22-4 9-2 10 9Z" fill="#fffdf7" stroke="#99c4d6" stroke-width="2" />
         <path d="M26 31q5-1 8 4 2-7 9-7m15-14q4 0 6 4 3-5 8-5" stroke-width="2" />

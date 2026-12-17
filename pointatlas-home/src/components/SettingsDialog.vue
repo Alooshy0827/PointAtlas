@@ -1,12 +1,13 @@
 <script setup>
-// 设置：全站唯一入口（顶栏齿轮，三个页面都在）。分组：家长与模式 / 新手教程 / 声音与讲解 / 隐私与数据 / 关于。
+// 设置：全站唯一入口（顶栏齿轮，三个页面都在）。分组：家长与模式 / 教程 / 声音与讲解 / 隐私与数据 / 素材与署名 / 关于。
 // 看山自己那张设置卡（讲解风格、提问频次、镜头方向、图鉴）仍由探索页脚本管，这里给一个入口过去。
 import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { state, clearAll, toggleUserMode, openPage, restPrefs, updateRestPrefs, usageToday } from '../store/home.js'
-import { requestTutorial } from '../lib/onboarding.js'
+import { requestTutorial, resetTutorial } from '../lib/onboarding.js'
 import { writeJSON } from '../lib/storage.js'
 import { useEscape } from '../lib/useEscape.js'
 import { KEYS } from '../config.js'
+import MaterialCredits from './MaterialCredits.vue'
 
 const build = __HOME_BUILD__
 const dialog = ref(null)
@@ -15,7 +16,7 @@ const background = []
 
 // 开关项会动态增减或禁用。每次按 Tab 只在当前可用的控件中循环。
 function loopTab(event) {
-  const buttons = [...dialog.value.querySelectorAll('button:not(:disabled)')]
+  const buttons = [...dialog.value.querySelectorAll('button:not(:disabled),a[href]')]
     .filter(button => button.getClientRects().length)
   const first = buttons[0]
   const last = buttons.at(-1)
@@ -93,6 +94,7 @@ async function showHome(view) {
 
 function watch(variant) {
   state.settings = false
+  resetTutorial(variant)
   requestTutorial(variant)
 }
 
@@ -135,7 +137,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   for (const sibling of background) sibling.inert = false
-  const trigger = opener?.matches?.('.topbar-settings') ? opener : document.querySelector('.topbar-settings')
+  const trigger = opener?.isConnected && opener.matches?.('.topbar-settings, .cs-nav [aria-label="设置"]')
+    ? opener : document.querySelector('.topbar-settings')
   trigger?.focus({ preventScroll: true })
 })
 
@@ -225,9 +228,9 @@ useEscape(() => {
           <p id="settings-usage" class="note-fallback">今天已用约 {{ usedMin }} 分钟。</p>
         </section>
 
-        <!-- 2 新手教程（家长专属） -->
+        <!-- 2 教程（家长专属） -->
         <section class="panel" data-parent-only>
-          <p class="panel-label">新手教程</p>
+          <p class="panel-label">教程</p>
           <div class="row">
             <span>随时重看</span>
             <span>
@@ -276,7 +279,8 @@ useEscape(() => {
           </p>
         </section>
 
-        <!-- 5 关于 -->
+        <MaterialCredits :allow-links="state.userMode === 'parent'" />
+        <!-- 关于 -->
         <section class="panel">
           <p class="panel-label">关于</p>
           <p class="note-fallback">首页构建 {{ build.commit }}{{ build.dirty ? '（有本地改动）' : '' }} · {{ new Date(build.build_time).toLocaleString('zh-CN') }}</p>

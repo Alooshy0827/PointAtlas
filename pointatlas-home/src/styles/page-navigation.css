@@ -1,12 +1,10 @@
-/* 探索、手记和藏宝图共用一条导航，只根据背景切换配色。 */
+/* 探索、手记和藏宝图共用一条导航，在雾蓝背景上保持白色胶囊。 */
 .home[data-page][data-user-mode] > .topbar {
-  --nav-ink: #254560;
+  --nav-ink: var(--atlas-ink);
   --nav-active: #0963cb;
-  --nav-paper: rgb(255 254 250 / 82%);
-  --nav-field: #eff4fa;
-  --nav-line: #c8d9e6;
+  --nav-paper: #fff;
+  --nav-line: var(--atlas-rule);
   --nav-hover: #e9f2ff;
-  --nav-hint: #526a84;
   right: auto;
   bottom: auto;
   display: flex;
@@ -15,7 +13,7 @@
   position: fixed;
   top: calc(8px + env(safe-area-inset-top));
   left: 50%;
-  transform: translateX(-50%);
+  transform: translateX(calc(-50% - var(--nav-shift, 0px)));
   width: max-content;
   max-width: calc(100% - var(--nav-inset) - max(14px, env(safe-area-inset-right)));
   min-height: 54px;
@@ -26,7 +24,7 @@
   background: var(--nav-paper);
   border: 1px solid var(--nav-line);
   border-radius: 999px;
-  box-shadow: 0 2px 10px rgb(0 0 0 / 10%);
+  box-shadow: var(--atlas-lift);
   backdrop-filter: blur(12px);
 
   & .switcher, & .topbar-actions {
@@ -38,7 +36,7 @@
     border: 0;
     box-shadow: none;
   }
-  & :is(.switcher-tab, .topbar-replay, .topbar-mode, .topbar-settings, .topbar-search-mobile-toggle) {
+  & :is(.switcher-tab, .topbar-replay, .topbar-mode, .topbar-settings) {
     flex: none;
     gap: 6px;
     width: auto;
@@ -63,33 +61,21 @@
     border: 0;
     box-shadow: 0 0 0 1px var(--nav-paper);
   }
-  & .switcher-tab[aria-selected="true"] { color: var(--nav-active); }
+  & .switcher-tab[aria-selected="true"] { color: var(--nav-active); background: var(--atlas-wash); }
   & .topbar-mode, & button:hover { background: var(--nav-hover); }
   & .topbar-mode { gap: 4px; padding-inline: 8px; }
+  & .topbar-mode .mode-label { white-space: nowrap; }
   & .mode-avatar { width: 30px; height: 30px; background: white; border: 0; }
   & .topbar-mode .mode-dot { background: #79baff; box-shadow: none; }
   & button:focus-visible { outline: 2px solid var(--nav-active); outline-offset: -2px; }
-  & .topbar-search {
-    flex: 0 1 auto;
-    width: clamp(190px, 21vw, 265px);
-    margin: 0 6px;
-    border-radius: 22px;
-    background: var(--nav-field);
-    border: 1px solid var(--nav-line);
-  }
-  & .topbar-search:focus-within { border-color: #99caff; background: var(--nav-hover); }
-  & .topbar-search :is(input, button) { color: var(--nav-ink); }
-  & .topbar-search input::placeholder { color: var(--nav-hint); }
-
   @media (max-width: 800px) {
     & :is(.switcher-tab, .topbar-replay, .topbar-mode) { font-size: 15px; padding-inline: 6px; }
-    & .topbar-search { margin: 0 2px; min-width: 0; }
   }
   @media (max-width: 600px) {
-    /* 与相机一致，手机居中、图标下保留文字。搜索展开仍由原有 data-open 控制。 */
+    /* 与相机一致，手机居中、图标下保留文字。 */
     top: calc(4px + env(safe-area-inset-top));
     left: 50%;
-    transform: translateX(-50%);
+    transform: translateX(calc(-50% - var(--nav-shift, 0px)));
     max-width: 98vw;
     gap: 0;
     & .switcher, & .topbar-actions { gap: 0; }
@@ -105,20 +91,15 @@
     & .switcher-tab .count { top: -1px; right: -1px; }
     & .topbar-mode { font-size: 13px; padding-inline: 6px; }
     & .mode-avatar { width: 26px; height: 26px; }
-    &:has(.topbar-search[data-open="true"]) { width: min(94vw, 440px); }
-    & .topbar-search[data-open="true"] { flex: 1; margin: 0; }
-    & .topbar-search input { font-size: 16px; }
   }
 
-  & .topbar-mode, & .switcher-tab, & .topbar-search, & .topbar-settings {
+  & .topbar-mode, & .switcher-tab, & .topbar-settings {
     border-radius: 999px;
   }
   & .topbar-mode .mode-dot { background: var(--nav-active); }
-  & .topbar-search input { font-family: var(--body); }
-  & .topbar-search input::placeholder { opacity: 1; }
   & .switcher-tab[aria-selected="true"] .ico-cut { stroke: var(--nav-paper); }
   @media (max-width: 410px) {
-    & .topbar-settings, & .topbar-search-mobile-toggle { padding: 0; }
+    & .topbar-settings { padding: 0; }
     & .topbar-mode { gap: 3px; }
   }
   @media (max-width: 350px) {
@@ -127,21 +108,9 @@
   }
 }
 
-.home[data-page="explore"][data-user-mode]:not(:has(.point-start)) > .explore-root:has(#photo[data-show="still"] > #subject[src]:not([src=""])) ~ .topbar {
-  --nav-ink: white;
-  --nav-active: #ffda66;
-  --nav-paper: #102035de;
-  --nav-field: #ffffff18;
-  --nav-line: #ffffff38;
-  --nav-hover: #ffffff24;
-  --nav-hint: #d7e4f5;
-  & .topbar-mode .mode-dot { background: #79baff; }
-  & .switcher-tab[aria-selected="true"] .ico-cut { stroke: #183659; }
-}
-
 .home:has(.point-start) .topbar .start-brand {
   position: absolute;
-  left: calc(50% - 50vw + max(24px, env(safe-area-inset-left)));
+  left: calc(50% - 50vw + var(--nav-shift, 0px) + max(24px, env(safe-area-inset-left)));
   top: 50%;
   transform: translateY(-50%);
   opacity: .8;

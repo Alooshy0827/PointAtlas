@@ -24,7 +24,7 @@ import pymupdf
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from app import frame_fusion                      # noqa: E402
+from tools import frame_fusion                      # noqa: E402
 from backend.agents import ocr_enhance, ocr_text  # noqa: E402
 
 BOOK_DIR = ROOT / "data" / "official_books"

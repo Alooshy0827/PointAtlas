@@ -16,33 +16,28 @@ x/y 为页面归一化坐标（左上 0,0，右下 1,1）。
 模拟指尖定位误差，重复 --trials 轮，报告每个 σ 下的 hit@1 均值。
 用于离线回答"定位噪声多大时命中开始塌"，指导命中半径与滤波参数。
 
-判定口径（B1 根治，2026-11-16）：
-  本脚本已改为调用 app.touch_pick.pick_object_near —— 与真机
-  app/main.py::_object_near 同一个函数、同一套几何规则（0.12 页兜底 +
-  到 bbox 矩形最短距离 + 同距取小框 + 有名字优先）。不再走
-  backend.retrieval.recognize_touch 的 0.08 口径。输出报告带
-  judge_algorithm / judge_max_d 字段，历史 0.08 数字不可与本脚本结果混算。
-  注：真机局部 VLM 开关状态会影响单锚点兜底，本脚本跟随 app.config，
-  报告时请一并记录 POINTATLAS_TOUCH_LOCAL_VLM。
+采用 0.12 页的矩形距离阈值，按 POINTATLAS_TOUCH_LOCAL_VLM 切换单锚点兜底。
 """
 import argparse
 import json
 import random
+import sys
 from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-from app import config as C  # noqa: E402
-from app.touch_pick import pick_object_near, usable_object_name  # noqa: E402
+sys.path.insert(0, str(ROOT))
+from tools.touch_pick import DEFAULT_TOUCH_MAX_D, pick_object_near, usable_object_name  # noqa: E402
 from backend.agents.retrieval import ContentCache  # noqa: E402
 
 # B1 根治：判定口径写入输出报告，避免与历史 0.08 数字混算。
-JUDGE_ALGORITHM = "app.touch_pick.pick_object_near"
-JUDGE_MAX_D = 0.12
+JUDGE_ALGORITHM = "tools.touch_pick.pick_object_near"
+JUDGE_MAX_D = DEFAULT_TOUCH_MAX_D
+BOOK_W_MM, BOOK_H_MM = 420.0, 300.0
 
 
 def judge(page, x: float, y: float) -> str:
-    """用真机同款判定返回对象名；未命中返回空串。"""
+    """用矩形距离判定返回对象名；未命中返回空串。"""
     picked, _ = pick_object_near(page.objects, x, y, max_d=JUDGE_MAX_D)
     return usable_object_name(picked) or (picked.get("name", "") if picked else "")
 
@@ -55,8 +50,8 @@ def jitter_items(labels_items, cache, sigma_mm: float, trials: int,
     在两轴的归一化幅度不同）。
     """
     rng = random.Random(seed)
-    su = sigma_mm / (C.BOOK_W * 1000.0)
-    sv = sigma_mm / (C.BOOK_H * 1000.0)
+    su = sigma_mm / BOOK_W_MM
+    sv = sigma_mm / BOOK_H_MM
     pages = {p["page_id"]: cache.get(p["page_id"]) for p in labels_items}
     hits = 0
     total = 0
@@ -126,7 +121,7 @@ def main() -> int:
         out.write_text(json.dumps({
             "judge_algorithm": JUDGE_ALGORITHM,
             "judge_max_d": JUDGE_MAX_D,
-            "judge_note": "真机同款判定；历史 0.08 recognize_touch 数字不可混算",
+            "judge_note": "矩形距离判定；历史 0.08 recognize_touch 数字不可混算",
             "jitter": curve,
         }, ensure_ascii=False, indent=2), encoding="utf-8")
         for row in curve:
@@ -146,7 +141,7 @@ def main() -> int:
     summary = {
         "judge_algorithm": JUDGE_ALGORITHM,
         "judge_max_d": JUDGE_MAX_D,
-        "judge_note": "真机同款判定；历史 0.08 recognize_touch 数字不可混算",
+        "judge_note": "矩形距离判定；历史 0.08 recognize_touch 数字不可混算",
         **summarize(items),
     }
     out = Path(args.out) if args.out else (

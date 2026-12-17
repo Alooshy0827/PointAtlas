@@ -1,0 +1,65 @@
+/* 标题、正文、注释在三个页面共用字号。首屏招呼语和印章里的字保留插画比例。 */
+.home[data-page] {
+  & .point-start :is(.ps-greeting p, .ps-media button, .ps-print figcaption button),
+  & .startup-notice .startup-copy strong,
+  & .settings-sheet .h-sheet-body .row > span:first-child,
+  & .h-sheet .h-sheet-body :is(.jnl-book-summary, .jnl-book-memo p, .jnl-book-source strong) {
+    font-size: var(--atlas-text-size);
+  }
+  & .point-start .ps-credit,
+  & .startup-notice :is(.startup-copy span, .startup-actions button, .startup-actions a),
+  & .settings-sheet :is(.h-chip, .h-sheet-body .muted, .note-fallback) {
+    font-size: var(--atlas-meta-size);
+  }
+  & .h-sheet .h-sheet-head h2 { font-size: var(--atlas-title-size); }
+}
+
+@media (min-width: 900px) {
+  .home[data-page] .topbar .switcher-tab .tab-label,
+  .home[data-page] .topbar .topbar-mode .mode-label,
+  .home[data-page] .topbar-replay-island .replay-label { font-size: var(--atlas-text-size); }
+}
+
+.home[data-page="explore"] .explore-root #call #island {
+  & #guide #sheet #reply, & #guide #guide-nudge, & .chat-thread .chat-text,
+  & #dock #controls #question-form #question, & #guide .qa-thread p, & #quiz-card :is(.quiz-q, .quiz-opt, .quiz-result) {
+    font-size: var(--atlas-text-size);
+  }
+  & #guide #guide-nudge-card .nudge-kicker, & #guide #guide-head-bar #peek-more,
+  & #guide #source-receipt, & #guide #source-receipt :is(a, p, button, span),
+  & #guide .qa-thread small, & #guide #example-journal, & #guide .chain-sum {
+    font-size: var(--atlas-meta-size);
+  }
+  & #guide #guide-head-bar #peek-title {
+    font-size: var(--atlas-title-size);
+    letter-spacing: 0;
+  }
+}
+
+.home[data-page="journal"] .page[data-page="journal"] .jnl-shell {
+  & :is(#journal-page-title, .jnl-empty-title, #jnl-stampbook-title) { font-size: var(--atlas-title-size); }
+  & :is(.jnl-sub, .jnl-empty .muted, .jnl-authors-tip, .friend-line, .jnl-scrap-memo p, .jnl-book-summary,
+         .jnl-first-actions button, .jnl-authors-stage-btn) {
+    font-size: var(--atlas-text-size);
+  }
+  & :is(.jnl-kicker, .jnl-stampbook-kicker, .jnl-stamp-stack-hint, .jnl-photo-credit,
+         .jnl-empty-kicker, .jnl-empty-polaroid-caption, .friend-label, .friend-label span) {
+    font-size: var(--atlas-meta-size);
+  }
+}
+
+.home[data-page="map"] .page[data-page="map"] .tmd-shell {
+  & .tmd-banner-title { font-size: var(--atlas-title-size); }
+  @container (max-width: 415px) {
+    & .tmd-banner-title { font-size: max(16px, 5cqw); }
+  }
+  & :is(.tmd-card-sub, .tmd-hot-q, .tmd-rec-reason,
+         .tmd-node-caption strong, .tmd-stats strong, .tmd-quest-copy p, .tmd-input) {
+    font-size: var(--atlas-text-size);
+  }
+  & :is(.tmd-banner-kicker, .tmd-chest-label, .tmd-kpi span, .tmd-persona, .tmd-rec-copy small, .tmd-link-btn,
+         .tmd-meter, .tmd-drawer-toggle small, .tmd-mini-btn,
+         .tmd-btn, .tmd-hot-go, .tmd-scene-chip, .tmd-stop-number) {
+    font-size: var(--atlas-meta-size);
+  }
+}

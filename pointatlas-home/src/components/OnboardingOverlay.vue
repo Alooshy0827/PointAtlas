@@ -1,11 +1,11 @@
 <script setup>
-// 新手教程：遮罩、挖孔、卡片、看山全程常驻，步骤之间只做补间，不销毁重建。
-// 两套教程都由用户主动打开。每次打开从第一步开始，临时让路给其他弹窗时保留当前步。
+// 教程：遮罩、挖孔、卡片、看山全程常驻，步骤之间只做补间，不销毁重建。
+// 两套教程都由用户主动打开。默认接着上次保存的步骤继续，临时让路给其他弹窗时保留当前步。
 import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { state, openPage } from '../store/home.js'
 import { EXPLORE_ASSET_BASE } from '../config.js'
 import { TUTORIALS } from '../data/onboarding.js'
-import { saveProgress, markDone } from '../lib/onboarding.js'
+import { readProgress, saveProgress, markDone } from '../lib/onboarding.js'
 import mascotImg from '../assets/kanshan-line-front.png'
 
 const GAP = 10
@@ -22,6 +22,7 @@ const canvasEl = ref(null)
 const cardEl = ref(null)
 
 const steps = computed(() => TUTORIALS[variant.value] || [])
+const isChildTour = computed(() => String(variant.value).startsWith('child'))
 const step = computed(() => steps.value[index.value] || null)
 const isLast = computed(() => index.value >= steps.value.length - 1)
 const progressText = computed(() => `${index.value + 1} / ${steps.value.length}`)
@@ -121,15 +122,22 @@ function measure() {
       top2 = Math.max(12, Math.round((vh - bh) / 2))
     }
   }
-  // 横屏上下空间不够时，把气泡移到侧面，避免盖住操作目标和答案。
+  // 上下放不下时贴着高亮区域放左右侧：只要避开高亮的 UI 就行，可以盖住压暗的其余界面，别推到屏幕最边上。
   if (!big && place === 'center') {
-    const left = r.left - 30
-    const right = vw - (r.left + r.width) - 30
-    const width = Math.min(bw, Math.max(left, right))
-    if (width >= (step.value?.kind === 'action' ? 200 : 300)) {
+    const sideGap = 16
+    const spaceRight = vw - (r.left + r.width) - 12
+    const spaceLeft = r.left - 12
+    const need = step.value?.kind === 'action' ? 200 : 240
+    if (Math.max(spaceLeft, spaceRight) >= need) {
+      const useRight = spaceRight >= bw ? true : (spaceLeft >= bw ? false : spaceRight >= spaceLeft)
+      const available = useRight ? spaceRight : spaceLeft
+      const width = Math.max(need, Math.min(bw, available))
+      const left = useRight ? r.left + r.width + sideGap : r.left - sideGap - width
+      const centerY = r.top + r.height / 2
+      const top = Math.max(12, Math.min(vh - bh - 12, Math.round(centerY - bh / 2)))
       cardPos.value = {
-        left: Math.round(left > right ? 12 : vw - width - 12),
-        top: top2, width, place: 'side'
+        left: Math.round(Math.max(12, Math.min(vw - width - 12, left))),
+        top, width, place: 'side'
       }
       return
     }
@@ -244,8 +252,8 @@ function stopMascot(event) {
 
 async function start(nextVariant) {
   if (open.value) return
-  variant.value = nextVariant === 'parent' ? 'parent' : 'child'
-  index.value = 0
+  variant.value = TUTORIALS[nextVariant] ? nextVariant : 'child'
+  index.value = Math.min(readProgress(variant.value).step || 0, Math.max(0, steps.value.length - 1))
   open.value = true
   if (!pollTimer) pollTimer = setInterval(tick, 300)
   suspended.value = blocked()
@@ -278,13 +286,13 @@ function next() {
 
 function finish() {
   markDone(variant.value)
-  if (variant.value === 'child') window.dispatchEvent(new CustomEvent('pointatlas:tutorial-finish'))
+  if (String(variant.value).startsWith('child')) window.dispatchEvent(new CustomEvent('pointatlas:tutorial-finish'))
   close()
 }
 
 function pause() {
   if (isLast.value) return finish()
-  saveProgress(variant.value, 0)
+  saveProgress(variant.value, index.value)
   close()
 }
 
@@ -347,7 +355,8 @@ function tick() {
 }
 
 function onRequest(event) {
-  const v = event?.detail?.variant === 'parent' ? 'parent' : 'child'
+  const requested = event?.detail?.variant
+  const v = TUTORIALS[requested] ? requested : 'child'
   start(v)
 }
 
@@ -374,12 +383,12 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="onb"
-    :class="{ 'is-open': open && !suspended, 'is-child': variant === 'child' }"
+    :class="{ 'is-open': open && !suspended, 'is-child': isChildTour }"
     :data-dim="fullDim ? 'full' : 'hole'"
     role="dialog"
     aria-modal="true"
     :aria-hidden="!(open && !suspended)"
-    :aria-label="step?.title || '新手教程'"
+    :aria-label="step?.title || '教程'"
   >
     <div class="onb-mask"></div>
     <div

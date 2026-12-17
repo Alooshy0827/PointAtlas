@@ -2,6 +2,7 @@
 @import './point-result.css';
 @import './point-upload.css';
 @import './page-navigation.css';
+@import './page-dialogs.css';
 
 /* 首页只在还没拍摄、选图或开始寻宝时出现。保留原探索画面的尺寸，便于第一下点选定位。 */
 .start-brand,
@@ -23,7 +24,7 @@
   display: flex;
   flex-direction: column;
   overflow-y: auto;
-  background: #fffdf7 radial-gradient(#dddcd483 1px, transparent 1.2px) 50% 0 / 22px 22px;
+  background: var(--atlas-grid), var(--atlas-page);
   color: #183659;
   --start-nav-height: calc(var(--topbar-h, 62px) + env(safe-area-inset-top, 0px));
   padding: calc(var(--start-nav-height) + 32px) 5vw calc(16px + env(safe-area-inset-bottom, 0px));
@@ -71,16 +72,7 @@
   padding: clamp(8px, 1vw, 16px) clamp(8px, 1vw, 16px) 3px;
   border-radius: 24px;
   background: white;
-  box-shadow: 0 2px 4px #20375411, 0 14px 32px #54453015, 0 0 0 1px #dfdfd6;
-}
-.ps-print::before {
-  content: "";
-  position: absolute;
-  z-index: 1;
-  left: 40%; top: -13px; width: 20%; height: clamp(22px, 2.5vw, 36px);
-  background: repeating-linear-gradient(90deg,#ffe192a6 0 8px,#ffd466a6 8px 14px), #ffe5959c;
-  transform: rotate(-4deg);
-  pointer-events: none;
+  box-shadow: 0 0 0 1px var(--atlas-rule), 0 10px 28px #1738610d;
 }
 .ps-mount { display: grid; place-items: center; aspect-ratio: 16 / 9; container-type: inline-size; }
 .point-start button { color: inherit; cursor: pointer; }
@@ -117,7 +109,7 @@
   filter: drop-shadow(1px 3px 2px #142c4c40);
 }
 .ps-media, .ps-print figcaption { display: flex; gap: 12px; }
-.ps-media { align-items: start; }
+.ps-media { align-items: start; flex-wrap: wrap; }
 .ps-print figcaption { align-items: center; justify-content: space-between; padding: 3px 4px 0; }
 .ps-media button, .ps-print figcaption button, .ps-missing {
   display: inline-flex; align-items: center; justify-content: center; gap: .38em;
@@ -125,7 +117,8 @@
   font: 400 clamp(16px, 1.4vw, 21px)/1.2 var(--hand);
   padding: 0 .85em; min-height: 50px; white-space: nowrap;
 }
-.ps-media button { background: #fff; border: 1.5px solid #abbfd5; box-shadow: 0 3px 0 #d1dfeb; }
+.ps-media button { background: #fff; border: 1px solid #bbd4ef; box-shadow: var(--atlas-lift); }
+.ps-media .ps-demo { background: var(--atlas-blue); color: white; border-color: transparent; }
 .ps-print figcaption button { padding: 0 .5em; min-height: 44px; font-size: 16px; color: #425f80; }
 .ps-media svg, .ps-print figcaption svg {
   width: 1.23em; height: 1.23em; fill: none; stroke: currentColor; stroke-width: 1.85;
@@ -160,4 +153,10 @@
   .ps-print figcaption { padding: 2px 0 0; }
   .ps-print figcaption button { font-size: 15px; }
 
+}
+@media (min-width: 1700px) {
+  .ps-greeting h1 { font-size: min(10.8dvh, 104px); }
+  .ps-greeting p { font-size: clamp(20px, 1.5vw, 28px); }
+  .ps-media button, .ps-print figcaption button, .ps-missing { font-size: 24px; }
+  .ps-bear .start-kanshan { --fox-size: clamp(120px, 18dvh, 200px); }
 }

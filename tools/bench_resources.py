@@ -1,13 +1,7 @@
-"""实测稳态资源占用：模型常驻内存 + 每帧耗时 + 线程数影响。
-
-只测"还没生成视频"时的链路：页检测 / 手检测 / OCR / 注音 / TTS / ASR。
-"""
+"""测量 OCR、注音、TTS 和 ASR 的常驻内存与耗时。"""
 import sys
 import time
 from pathlib import Path
-
-import cv2
-import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -24,44 +18,10 @@ def bench(fn, n=3):
     return wall, cpu, (cpu / wall if wall else 0)
 
 
-def make_frame():
-    from app import config as C
-    f = np.full((C.CAM_H, C.CAM_W, 3), 60, np.uint8)
-    w = int(C.BOOK_W * C.CAM_PX_PER_M); h = int(C.BOOK_H * C.CAM_PX_PER_M)
-    x0, y0 = (C.CAM_W - w) // 2, (C.CAM_H - h) // 2
-    cv2.rectangle(f, (x0, y0), (x0 + w, y0 + h), (245, 245, 245), -1)
-    for i in range(12):
-        y = y0 + int(h * (0.1 + i * 0.07))
-        cv2.line(f, (x0 + 80, y), (x0 + w - 80, y), (25, 25, 25), 4)
-    return f
-
-
 def main():
     import psutil
     proc = psutil.Process()
     print(f"[基线] 空进程 RSS {proc.memory_info().rss/1048576:.0f} MB")
-    print(f"[线程] OpenCV 默认 {cv2.getNumThreads()} 线程\n")
-
-    from app import page
-    from app.hand import HandTracker
-
-    frame = make_frame()
-    tr = page.PageTracker()
-    ht = HandTracker()
-    skin = frame.copy()
-    cv2.ellipse(skin, (960, 960), (200, 130), 0, 0, 360, (150, 180, 220), -1)
-
-    print("== 每帧算法（1920×1080）==")
-    for n in (32, 8, 4, 1):
-        cv2.setNumThreads(n)
-        wall, cpu, k = bench(lambda: tr.update(frame, 0.0), 20)
-        print(f"  PageTracker.update  线程={n:2}  墙钟 {wall:6.1f} ms  "
-              f"CPU {cpu:7.1f} ms  ({k:.1f} 核)")
-    cv2.setNumThreads(32)
-    wall, cpu, k = bench(lambda: ht.detect(skin), 20)
-    print(f"  HandTracker.detect  线程=32  墙钟 {wall:6.1f} ms  "
-          f"CPU {cpu:7.1f} ms  ({k:.1f} 核)")
-
     print("\n== 模型加载与常驻内存 ==")
     base = proc.memory_info().rss
     from backend.agents import pinyin_label, ocr_text
@@ -73,8 +33,7 @@ def main():
     print(f"  RapidOCR 加载 {time.perf_counter()-t0:.2f}s  "
           f"+{(proc.memory_info().rss-base)/1048576:6.0f} MB")
 
-    from tools.export_sim_pages import build_spread
-    from tools.sim_books import open_pdfs
+    from tools.sim_books import build_spread, open_pdfs
     import pypdfium2 as pdfium
     name, path = open_pdfs()[0]
     spread = build_spread(pdfium.PdfDocument(path), 2, 3)

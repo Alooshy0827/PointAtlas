@@ -2,6 +2,8 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { cameraPoint } from '../lib/sample-point.js'
 import { openPage, state, toast, toggleUserMode } from '../store/home.js'
+import { requestTutorial } from '../lib/onboarding.js'
+import TutorialIcon from './TutorialIcon.vue'
 import { EXPLORE_ASSET_BASE } from '../config.js'
 import StartKanshan from './StartKanshan.vue'
 import StartupNotice from './StartupNotice.vue'
@@ -36,9 +38,21 @@ async function point(event) {
 function album() {
   document.getElementById('btn-album')?.click()
 }
+// 全屏相机盖着常规顶栏，沿用同一套分模式教程。
+function openTutorial() {
+  requestTutorial(state.userMode === 'parent' ? 'parent' : 'child')
+}
+// 相机页导航也保留「探索」这一项（当前正在选的页面），和顶栏三个页面保持一致。
+function openExplore() {
+  if (state.page === 'explore') {
+    window.location.reload()
+    return
+  }
+  openPage('explore')
+}
 function escape(event) {
   if (event.key === 'Escape' && !event.defaultPrevented && !state.settings && !state.parentGate
-    && !state.restReminder && !state.modeSwitch) emit('samples')
+    && !state.restReminder && !state.modeSwitch && state.userMode === 'parent') emit('samples')
 }
 onMounted(() => window.addEventListener('keydown', escape))
 onBeforeUnmount(() => window.removeEventListener('keydown', escape))
@@ -52,7 +66,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', escape))
         aria-hidden="true" @error="emit('video-error')"></video>
     </button>
     <nav class="cs-nav" aria-label="相机快捷导航">
-      <button type="button" @click="emit('samples')" title="看示例图" aria-label="看示例图">
+      <button type="button" aria-current="page" @click="openExplore" title="探索" aria-label="探索">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.6c4.3 0 7.8 2.9 7.8 6.4s-3.5 6.4-7.8 6.4c-.8 0-1.5-.1-2.2-.3l-3.6 1.9.7-3.2C5.2 14.9 4.2 13.1 4.2 11c0-3.5 3.5-6.4 7.8-6.4z"/></svg>
+        <span>探索</span>
+      </button>
+      <button v-if="state.userMode === 'parent'" type="button" @click="emit('samples')" title="看示例图" aria-label="看示例图">
         <img class="cs-thumb" :src="EXPLORE_ASSET_BASE + 'sample-eaves.jpg'" alt="" />
         <span>示例图</span>
       </button>
@@ -63,6 +81,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', escape))
       <button type="button" @click="openPage('map')" title="藏宝图" aria-label="藏宝图">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/><path d="m16.8 7.2-3 6.6-6.6 3 3-6.6Z"/></svg>
         <span>藏宝图</span>
+      </button>
+      <button type="button" class="cs-tutorial" aria-label="教程" title="教程" @click="openTutorial">
+        <TutorialIcon />
+        <span>教程</span>
       </button>
       <button type="button" class="cs-mode" @click="toggleUserMode"
         :aria-label="state.userMode === 'child' ? '儿童模式，切换家长模式' : '家长模式，切换儿童模式'">
@@ -84,11 +106,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', escape))
         </div>
       </div>
       <small>请和大人一起决定。点画面才会拍下并上传这一张照片，<wbr>不会开启麦克风。</small>
-      <StartupNotice v-if="state.userMode === 'parent' && issue" :issue="issue" :checking="checking" :can-play="canPlay"
+      <StartupNotice v-if="state.userMode === 'parent' && issue" :show-action="false" :issue="issue" :checking="checking" :can-play="canPlay"
         @show="emit(canPlay ? 'example' : 'samples')" @check="emit('check')" />
       <div class="cs-options">
         <button v-if="safety" class="cs-skip cs-ready" type="button" @click="emit('confirm')">我站稳了，打开相机</button>
-        <button v-if="!issue" class="cs-skip" type="button" @click="emit('samples')">先看示例图</button>
+        <button class="cs-skip" type="button" @click="emit(issue && canPlay ? 'example' : 'samples')">先看示例图</button>
+        <button class="cs-skip" type="button" @click="emit('samples'); album()">选照片</button>
       </div>
     </div>
     <StartupNotice v-else-if="state.userMode === 'parent' && issue && !dismissed" live :issue="issue" :checking="checking" :can-play="canPlay"
@@ -128,12 +151,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', escape))
   position: absolute; z-index: 1; top: calc(16px + env(safe-area-inset-top)); left: max(14px, env(safe-area-inset-left));
   padding: 4px; border: 1px solid #ffffff3b; gap: 2px; font-size: 16px;
 }
-.cs-permission .cs-nav { background: white; border-color: #d9e2ed; box-shadow: 0 3px 10px #1b385110; }
+.cs-permission .cs-nav { background: white; border-color: var(--atlas-rule); box-shadow: var(--atlas-lift); }
 .cs-nav button {
   display: inline-flex; align-items: center; justify-content: center;
   gap: 6px; padding: 0 12px; border-radius: 24px; min-height: 44px; min-width: 44px;
 }
-.cs-nav button:first-child { padding-left: 5px; }
+.cs-nav button:has(.cs-thumb) { padding-left: 5px; }
+.cs-nav button[aria-current="page"] { color: #0963cb; }
+.camera-start:not(.cs-permission) .cs-nav button[aria-current="page"] { color: #ffda66; }
+.camera-start:not(.cs-permission) .cs-tutorial { --tutorial-accent: #ffda66; }
 .cs-nav button:hover, .cs-nav .cs-mode { background: #ffffff24; }
 .cs-permission .cs-nav button:hover, .cs-permission .cs-nav .cs-mode { background: #e9f2ff; color: #1364ce; }
 .cs-nav .cs-mode { padding: 0 8px; gap: 4px; }
@@ -156,7 +182,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', escape))
   border-radius: 22px; pointer-events: none;
 }
 .cs-permission {
-  background: #fffdf7 radial-gradient(#dddcd483 1px, transparent 1.2px) 50% 0 / 22px 22px;
+  background: var(--atlas-grid), var(--atlas-page);
   color: #183659;
   overflow-y: auto;
 }
@@ -177,11 +203,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', escape))
 .cs-wait small { font: 400 15px/1.65 system-ui, sans-serif; color: #53677a; text-align: center; text-wrap: balance; }
 .cs-wait .cs-skip {
   background: white; color: #234c74; font: 400 18px/1.3 var(--hand);
-  border: 1.5px solid #abc4da; border-radius: 18px; box-shadow: 0 3px 0 #d9e4eb; min-height: 50px; padding: 0 24px;
+  border: 1px solid #bed5f1; border-radius: 18px; box-shadow: var(--atlas-lift); min-height: 50px; padding: 0 24px;
 }
 .cs-wait .cs-skip:hover { background: #ebf5ff; }
-.cs-wait .cs-ready { background: #ffda66; color: #183659; border-color: #deb54d; box-shadow: 0 3px 0 #dfbc58; }
-.cs-wait .cs-ready:hover { background: #ffe590; }
+.cs-wait .cs-ready { background: var(--atlas-blue); color: #fff; border-color: transparent; box-shadow: 0 4px 12px #0066f522; }
+.cs-wait .cs-ready:hover { background: #0b55bf; }
 .cs-permission:has(.cs-ready) .cs-wait { padding-top: calc(90px + env(safe-area-inset-top)); }
 @media (max-width: 800px) {
   .cs-nav { font-size: 15px; }
@@ -202,8 +228,21 @@ onBeforeUnmount(() => window.removeEventListener('keydown', escape))
   .cs-wait small { max-width: 22em; font-size: 14px; }
   .cs-options { flex-direction: column; }
 }
+@media (max-width: 435px) {
+  .cs-nav button { min-width: clamp(43px, 13vw, 53px); padding-inline: 3px; white-space: nowrap; }
+  .cs-nav .cs-mode { flex-direction: column; padding-inline: 3px; }
+  .cs-nav .cs-mode svg { display: none; }
+  .cs-nav .cs-mode img { width: 23px; height: 23px; }
+}
 @media (max-height: 480px) {
   .cs-guide .start-kanshan { --fox-size: 80px; }
   .cs-wait { padding-top: 12px; gap: 10px; }
+}
+@media (min-width: 1700px) {
+  .cs-guide strong { font-size: clamp(36px, 3.6vw, 64px); }
+  .cs-guide p { font-size: clamp(22px, 2vw, 32px); }
+  .cs-wait small { font-size: 18px; }
+  .cs-wait .cs-skip { font-size: 24px; min-height: 64px; padding: 0 32px; }
+  .cs-guide .start-kanshan { --fox-size: clamp(140px, 23dvh, 240px); }
 }
 </style>

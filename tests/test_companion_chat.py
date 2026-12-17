@@ -1,49 +1,12 @@
-"""陪伴闲聊回归：意图路由 + 后端安全口径 + 优雅降级。
-
-覆盖：
-  - social.chat 规则命中（情绪/社交），且不误伤既有指令/问答
-  - CHAT 全状态可用（应用层处理，不进状态机）
-  - scheduler.companion_chat：输入拦截 / 输出审查 / LLM 失败不吓孩子
-"""
+"""陪伴闲聊的输入审查、输出审查、降级与历史。"""
 import asyncio
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from app import intent as intent_mod
-from app.state import State
 from backend import scheduler as sched_mod
 from backend.agents import content_safety, dialogue
-
-
-class TestChatIntent(unittest.TestCase):
-    def test_emotion_and_social_hit_chat(self):
-        for text in ("我不开心", "我好害怕", "陪我聊天", "好无聊",
-                     "你是谁", "你在干嘛", "我今天真开心"):
-            d = intent_mod.decide(text, State.S4)
-            self.assertIs(d.intent, intent_mod.Intent.CHAT, text)
-
-    def test_existing_routes_unchanged(self):
-        cases = {
-            "下一页": intent_mod.Intent.PAGE_NEXT,
-            "再讲一遍": intent_mod.Intent.REPEAT,
-            "为什么小猪在哭": intent_mod.Intent.ASK,
-            "你好": intent_mod.Intent.GREET,
-            "慢一点": intent_mod.Intent.SLOWER,
-            "讲吧": intent_mod.Intent.CONFIRM,
-        }
-        for text, want in cases.items():
-            d = intent_mod.decide(text, State.S4)
-            self.assertIs(d.intent, want, text)
-
-    def test_chat_allowed_every_state(self):
-        for st in State:
-            self.assertIn(intent_mod.Intent.CHAT, intent_mod.ALLOWED[st], st)
-
-    def test_negation_not_chat(self):
-        d = intent_mod.decide("不要翻页", State.S4)
-        self.assertIsNot(d.intent, intent_mod.Intent.CHAT)
 
 
 class TestCompanionChat(unittest.TestCase):

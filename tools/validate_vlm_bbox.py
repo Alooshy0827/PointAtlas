@@ -132,8 +132,7 @@ def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     REPORT.mkdir(parents=True, exist_ok=True)
 
-    from app import config as C
-    from tools.sim_books import find_content_pages, fit, open_pdfs, render
+    from tools.sim_books import PAGE_W_PX, find_content_pages, fit, open_pdfs, render
     import pypdfium2 as pdfium
 
     rows, tiles = [], []
@@ -141,7 +140,7 @@ def main() -> int:
         doc = pdfium.PdfDocument(path)
         picks = find_content_pages(doc, args.pages)[: args.pages]
         for i in picks:
-            page = fit(render(doc, i, C.BOOK_PX_W_CAM), (672, 960))
+            page = fit(render(doc, i, PAGE_W_PX), (672, 960))
             raw, dt, meta = ask(page, args.num_predict, args.model)
             data = parse_json(raw)
             objs = norm_objects(data) if data else []

@@ -1,18 +1,24 @@
 <script setup>
 // 儿童模式点到知乎原文/外链：只提醒需要先切家长模式，不跳转也不直接弹家长确认框。
+import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { dismissLinkReminder } from '../store/home.js'
 import { useEscape } from '../lib/useEscape.js'
 
+const dialog = ref(null)
+onMounted(() => dialog.value.showModal())
+onBeforeUnmount(() => dialog.value?.close())
 useEscape(dismissLinkReminder)
 </script>
 
 <template>
-  <div
-    class="gate"
+  <dialog
+    ref="dialog"
+    class="gate link-dialog"
     role="alertdialog"
     aria-modal="true"
     aria-labelledby="link-reminder-title"
     aria-describedby="link-reminder-note"
+    @cancel.prevent="dismissLinkReminder"
   >
     <div class="gate-card">
       <strong class="gate-title" id="link-reminder-title">儿童模式提醒</strong>
@@ -21,5 +27,5 @@ useEscape(dismissLinkReminder)
         <button type="button" class="onb-ok" @click="dismissLinkReminder">知道了</button>
       </div>
     </div>
-  </div>
+  </dialog>
 </template>

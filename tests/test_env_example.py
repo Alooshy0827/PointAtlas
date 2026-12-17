@@ -14,18 +14,17 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _runtime_keys() -> set[str]:
     keys: set[str] = set()
-    for group in ("app", "backend"):
-        for path in sorted((ROOT / group).rglob("*.py")):
-            if "__pycache__" in path.parts:
-                continue
-            text = path.read_text(encoding="utf-8-sig", errors="replace")
-            keys |= set(re.findall(
-                r'os\.(?:getenv|environ\.get)\(\s*["\']([A-Z][A-Z0-9_]+)["\']',
-                text))
-            # 封装函数（video_cloud._env / app.config._env_float 等）同样算登记范围
-            keys |= set(re.findall(
-                r'_env(?:_float|_int|_bool)?\(\s*["\']([A-Z][A-Z0-9_]+)["\']',
-                text))
+    for path in sorted((ROOT / "backend").rglob("*.py")):
+        if "__pycache__" in path.parts:
+            continue
+        text = path.read_text(encoding="utf-8-sig", errors="replace")
+        keys |= set(re.findall(
+            r'os\.(?:getenv|environ\.get)\(\s*["\']([A-Z][A-Z0-9_]+)["\']',
+            text))
+        # 封装函数（video_cloud._env 等）同样算登记范围
+        keys |= set(re.findall(
+            r'_env(?:_float|_int|_bool)?\(\s*["\']([A-Z][A-Z0-9_]+)["\']',
+            text))
     return keys
 
 
@@ -38,7 +37,7 @@ class TestEnvExample(unittest.TestCase):
 
     def test_critical_keys_are_active_lines(self):
         text = (ROOT / ".env.example").read_text(encoding="utf-8-sig")
-        for key in ("OLLAMA_VLM_MODEL", "OLLAMA_LLM_MODEL", "POINTATLAS_AUDIO_SR",
+        for key in ("OLLAMA_VLM_MODEL", "OLLAMA_LLM_MODEL",
                     "BOOK_VIDEO_MIN_W", "BOOK_VIDEO_MIN_H", "BOOK_VIDEO_FPS",
                     "BOOK_VIDEO_MAX_S", "POINTATLAS_VIDEO_PREFETCH",
                     "WAN14_TARGET_PX", "WAN14_FRAMES_FAST"):

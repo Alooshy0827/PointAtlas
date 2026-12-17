@@ -43,14 +43,15 @@ async function load(window, inspect, checkStartup = async () => "ok", {mode = "c
   const ref = value => ({value});
   const ui = vm.runInNewContext(script + "\n;({host, status, state, demo, showStart, safety, serviceIssue, inspectServices, openOffline, checking, answerSafety, cameraUnavailable, cameraIssue})", {
     window, history: window.history, location: window.location, document, navigator: {},
-    checkStartup, AbortController,
+    checkStartup, AbortController, watchHealth: () => ({stop: noop, schedule: noop}),
+    moderationReady: data => data?.moderation === "ready", publishHealth: noop,
     URL, URLSearchParams, setTimeout, clearTimeout, ref, shallowRef: ref, watch: noop,
     onMounted: fn => {mount = fn;}, onBeforeUnmount: fn => {unmount = fn;},
-    state: {page: "explore", userMode: mode, parentGate: false, parentGateHelp: ""},
+    state: {page: "explore", userMode: mode, moderation: "ready", parentGate: false, parentGateHelp: ""},
     DOMParser: class {parseFromString() {return {getElementById: () => ({})};}},
     fetch: async () => ({ok: !loadError, text: async () => ""}),
     EXPLORE_HTML_URL: "/", EXPLORE_ASSET_BASE: "/assets/", scopeCss: noop,
-    getInspirations: noop, getSession: noop, invalidateSession: noop, dialogue: null,
+    getInspirations: noop, getSession: noop, invalidateSession: noop,
     applyUserMode: noop, applySpeechPref: noop, toast: assert.fail
   });
   ui.host.value = {appendChild: noop};
@@ -65,18 +66,16 @@ async function load(window, inspect, checkStartup = async () => "ok", {mode = "c
 const report = (win, kind) => win.dispatchEvent(new CustomEvent("pointatlas:service-issue", {detail: {kind}}));
 const dismiss = state => {state.parentGate = false; state.parentGateHelp = "";};
 
-test("儿童自检异常只弹一次家长确认，不代替安全确认，不自动切模式或打开示例", async () => {
+test("仅识图或检索异常不阻塞儿童安全提醒，不自动切模式或打开示例", async () => {
   let checks = 0;
   const win = tab("");
   await load(win, async (ui, actions) => {
     assert.equal(checks, 1);
     assert.equal(ui.serviceIssue.value, "both");
     assert.deepEqual(actions, ["camera"]);
-    assert.equal(ui.state.parentGate, true);
-    assert.match(ui.state.parentGateHelp, /识图.*知乎/);
+    assert.equal(ui.state.parentGate, false);
+    assert.equal(ui.state.parentGateHelp, "");
     assert.equal(ui.state.userMode, "child");
-    ui.answerSafety(true);
-    assert.equal(ui.safety.value, true);
     dismiss(ui.state);
     report(win, "vision");
     report(win, "zhihu");
@@ -99,14 +98,14 @@ test("已打开的探索舞台按故障类型提醒家长，相机拒绝和重�
     report(win, "unknown raw server details");
     assert.equal(state.parentGate, false);
     report(win, "vision");
-    assert.match(state.parentGateHelp, /识图/);
-    assert.equal(state.parentGate, true);
+    assert.equal(state.parentGate, false);
+    assert.equal(state.parentGateHelp, "");
     dismiss(state);
     report(win, "vision");
     assert.equal(state.parentGate, false);
     ui.cameraUnavailable("NotAllowedError");
     assert.equal(state.parentGate, true);
-    assert.match(state.parentGateHelp, /相机/);
+    assert.match(state.parentGateHelp, /摄像头/);
     dismiss(state);
     ui.cameraUnavailable("NotReadableError");
     assert.equal(state.parentGate, false);
@@ -145,8 +144,13 @@ test("故障示例图和服务说明只在家长模式显示，正常相机导�
     assert.match(notice[0], /state\.userMode === 'parent'/);
   }
   assert.match(vue, /v-if="\(status === 'failed' \|\| slow\) && state\.userMode === 'parent'"/);
-  assert.match(point, /state\.userMode === 'parent' && cameraIssue/);
-  assert.match(camera, /class="cs-nav"[\s\S]{0,160}aria-label="看示例图"/);
+  assert.match(point, /v-else-if="cameraIssue" role="status"/);
+  assert.match(point, /v-if="cameraIssue && canPlay .*class="ps-demo"/s);
+  assert.match(camera, /@click="emit\(issue && canPlay \? 'example' : 'samples'\)">先看示例图/);
+  assert.doesNotMatch(camera, /v-if="[^"]*!issue"[^>]*>先看示例图/);
+  assert.match(camera, /@click="emit\('samples'\); album\(\)">选照片/);
+  assert.match(camera, /class="cs-nav"[\s\S]*?aria-label="探索"/);
+  assert.match(camera, /class="cs-nav"[\s\S]*?v-if="state\.userMode === 'parent'"[\s\S]*?aria-label="看示例图"/);
   assert.match(read("ParentGate"), /请家长来帮忙/);
 });
 

@@ -12,59 +12,80 @@
 /* ── 1. 儿童专属元素：家长态一律隐藏 ─────────────────────────────── */
 .home[data-user-mode="parent"] [data-child-only] { display: none !important; }
 
-/* ── 2. 顶栏儿童态：新手教程 + 看山贴纸模式钮 ─────────────────────── */
-/* 「新手教程」按钮：图标 + 四个字都写在按钮上（纯图标儿童看不懂），
-   浅色胶囊；高度与模式钮同为 48px，字号 16px。 */
-.home[data-user-mode="child"] .topbar .topbar-replay {
-  flex: none;
+/* ── 2. 共用教程入口与儿童模式按钮 ─────────────── */
+/* 「新手教程」是顶栏旁边独立的一枚胶囊小岛（位置由 TopBar.vue 按顶栏实测矩形摆放）。
+   视觉与旁边的顶部导航完全同款：同一组白胶囊、细边、轻阴影、墨色文字与手写字体，
+   尺寸同高 54px；图标和「教程」文字都保留（纯图标儿童看不懂）。 */
+.home .topbar-replay-island {
+  --island-ink: var(--atlas-ink);
+  --island-paper: #fff;
+  --island-line: var(--atlas-rule);
+  --island-hover: #e9f2ff;
+  position: fixed; z-index: 115;
   display: inline-flex; align-items: center; justify-content: center;
   gap: 6px;
-  height: 48px; min-height: 48px; min-width: 48px;
-  padding: 0 16px 0 11px;
-  border: 2px solid #557fae; border-radius: 999px;
-  background: #fff9eb; color: #2c5378;
-  box-shadow: 0 3px 0 #b4cbd9;
-  font: 800 max(16px, 1rem)/1 var(--hand);
-  letter-spacing: .02em;
+  height: 54px; min-height: 54px; min-width: 48px;
+  padding: 0 18px 0 14px;
+  border: 1px solid var(--island-line); border-radius: 999px;
+  background: var(--island-paper); color: var(--island-ink);
+  cursor: pointer;
+  box-shadow: var(--atlas-lift);
+  backdrop-filter: blur(12px);
+  font: 400 16px/1.2 var(--hand);
+  letter-spacing: 0;
   white-space: nowrap;
-  transition: background-color .14s ease, transform .14s ease, box-shadow .14s ease;
+  transition: background-color .14s ease, color .14s ease, transform .12s ease;
 }
-.home[data-user-mode="child"] .topbar .topbar-replay:hover { background: #eaf3ff; }
-.home[data-user-mode="child"] .topbar .topbar-replay:active { transform: translateY(2px); box-shadow: 0 1px 0 #b4cbd9; }
-.home[data-user-mode="child"] .topbar .topbar-replay .tab-ico { width: 22px; height: 22px; flex: none; }
-.home[data-user-mode="child"] .topbar .topbar-replay .replay-label { display: inline-block; }
+.home .topbar-replay-island:hover { background: var(--island-hover); }
+.home .topbar-replay-island:active { transform: translateY(1px); }
+.home .topbar-replay-island .tab-ico { width: 22px; height: 22px; flex: none; }
+.home .topbar-replay-island .replay-label { display: inline-block; }
+/* 相机起始全屏页盖住顶栏时，这枚小岛也跟着藏起来。 */
+.home:has(.camera-start) .topbar-replay-island { visibility: hidden; pointer-events: none; }
 
 .home[data-user-mode="child"] .topbar .topbar-mode {
   height: 48px; min-height: 48px;
   padding: 0 13px 0 6px;
   gap: 7px;
-  border: 2px solid #557fae; border-radius: 999px;
-  background: #dcefd9; color: #2f5e8f;
-  box-shadow: 0 3px 0 #b4cbd9;
+  border: 1px solid var(--atlas-rule); border-radius: 999px;
+  background: var(--atlas-wash); color: var(--atlas-ink);
+  box-shadow: none;
   font: 800 max(14px, .88rem)/1 var(--hand);
 }
-.home[data-user-mode="child"] .topbar .topbar-mode:hover { background: #cfe8cb; border-color: var(--zhihu-blue-deep); }
+.home[data-user-mode="child"] .topbar .topbar-mode:hover { background: #dfedff; border-color: var(--zhihu-blue-deep); }
 .home[data-user-mode="child"] .topbar .topbar-mode:active { transform: translateY(2px); box-shadow: 0 1px 0 #b4cbd9; }
 .home[data-user-mode="child"] .topbar .topbar-mode .mode-dot { display: none; }
 .home[data-user-mode="child"] .topbar .topbar-mode .mode-avatar {
   width: 34px; height: 34px; border-radius: 50%;
-  object-fit: cover; background: #fff8e5;
+  object-fit: cover; background: white;
   border: 1.5px solid #78a2c8;
 }
 /* 窄屏：模式钮只留看山头像 + 文字，贴纸不撑破顶栏；新手教程文字必须保留，只收紧内边距与字号 */
 @media (max-width: 600px) {
   .home[data-user-mode="child"] .topbar .topbar-mode { height: 48px; padding: 0 10px 0 5px; font-size: max(13px, .8rem); }
   .home[data-user-mode="child"] .topbar .topbar-mode .mode-avatar { width: 30px; height: 30px; }
-  .home[data-user-mode="child"] .topbar .topbar-replay { padding: 0 14px 0 10px; gap: 5px; }
-  .home[data-user-mode="child"] .topbar .topbar-replay .tab-ico { width: 21px; height: 21px; }
+  .home .topbar-replay-island { padding: 0 14px 0 10px; gap: 5px; }
+  .home .topbar-replay-island .tab-ico { width: 21px; height: 21px; }
 }
 @media (max-width: 430px) {
-  .home[data-user-mode="child"] .topbar .topbar-replay { padding: 0 11px 0 8px; gap: 4px; font-size: max(15px, .94rem); }
+  .home .topbar-replay-island { padding: 0 11px 0 8px; gap: 4px; font-size: max(15px, .94rem); }
   .home[data-user-mode="child"] .topbar .topbar-mode { padding: 0 8px 0 4px; }
 }
 @media (max-width: 380px) {
-  .home[data-user-mode="child"] .topbar .topbar-replay { padding: 0 9px 0 6px; font-size: max(14px, .88rem); }
-  .home[data-user-mode="child"] .topbar .topbar-replay .tab-ico { width: 19px; height: 19px; }
+  .home .topbar-replay-island { padding: 0 9px 0 6px; font-size: max(14px, .88rem); }
+  .home .topbar-replay-island .tab-ico { width: 19px; height: 19px; }
+}
+
+/* 超窄屏把图标放到文字上方，教程仍与其他页签同行。 */
+@media (max-width: 350px) {
+  .home .topbar-replay-island {
+    flex-direction: column;
+    gap: 2px;
+    padding: 0 4px;
+    font-size: 12px;
+    line-height: 1;
+  }
+  .home .topbar-replay-island .tab-ico { width: 22px; height: 22px; }
 }
 
 /* ── 3. 儿童态字号底线（零特异性：只抬没有显式字号的文字，不覆盖任何既有设计值）── */
@@ -85,12 +106,11 @@
 
 /* ── 5. 减少动效：贴纸按下不做位移 ───────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
-  .home[data-user-mode="child"] .topbar .topbar-replay:active,
+  .home .topbar-replay-island:active,
   .home[data-user-mode="child"] .topbar .topbar-mode:active { transform: none; }
 }
 
-/* 顶栏空间不足时，儿童态的「新手教程 / 儿童」也收成纯图标；教程里会解释图标含义。 */
-.home[data-user-mode="child"] .topbar[data-compact="true"] .topbar-replay,
+/* 顶栏空间不足时，儿童态的模式钮收成纯图标；新手教程独立成岛不占顶栏，保留文字。 */
 .home[data-user-mode="child"] .topbar[data-compact="true"] .topbar-mode {
   width: 48px;
   min-width: 48px;
@@ -98,7 +118,6 @@
   gap: 0;
   justify-content: center;
 }
-.home[data-user-mode="child"] .topbar[data-compact="true"] .replay-label,
 .home[data-user-mode="child"] .topbar[data-compact="true"] .mode-label {
   display: none;
 }

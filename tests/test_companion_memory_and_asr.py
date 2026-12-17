@@ -588,6 +588,7 @@ class QwenAsrAndMemoryWebTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_qwen_cloud_vision_provider_point_name_scene_profile_and_notice(self):
         from backend.agents import point_vision
+        from pathlib import Path
         import tempfile
         requests = []
 
@@ -615,11 +616,12 @@ class QwenAsrAndMemoryWebTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("阿里云百炼 Qwen 识图", page.text)
             self.assertNotIn("test-qwen-key", page.text)
 
-            with tempfile.NamedTemporaryFile(suffix=".png") as f:
-                f.write(make_png("blue"))
-                f.flush()
-                label = await point_vision.point_name(f.name, 0.5, 0.5, provider="qwen")
-                profile = await point_vision.scene_profile(f.name, provider="qwen")
+            # Close the fixture before Pillow reopens it on its worker thread (Windows).
+            with tempfile.TemporaryDirectory() as directory:
+                image = Path(directory) / "scene.png"
+                image.write_bytes(make_png("blue"))
+                label = await point_vision.point_name(image, 0.5, 0.5, provider="qwen")
+                profile = await point_vision.scene_profile(image, provider="qwen")
             self.assertEqual(label, "勺子")
             self.assertEqual(profile, {"subject": "咖啡杯", "context": ["咖啡", "勺子"]})
             self.assertEqual(requests[0].url.host, "llm-test.cn-beijing.maas.aliyuncs.com")

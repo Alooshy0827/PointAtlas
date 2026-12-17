@@ -1,18 +1,10 @@
-"""B1 根治回归：真机 _object_near 与离线 eval_touch 判定一致性。
-
-背景：真机用 0.12 页 + 到 bbox 矩形最短距离，离线 eval_touch 曾走
-backend.retrieval.recognize_touch 的 0.08 + 中心点距离，同一触点两套答案。
-修复后两者共用 app.touch_pick.pick_object_near，本文件锁住这条约束。
-
-运行：python -m unittest tests.test_touch_pick_parity -v
-"""
+"""离线触点命中几何规则与评测工具的一致性。"""
 import types
 import unittest
 from unittest import mock
 
-from app import config as C
-from app.main import App
-from app.touch_pick import DEFAULT_TOUCH_MAX_D, pick_object_near
+from tools import touch_pick
+from tools.touch_pick import DEFAULT_TOUCH_MAX_D, pick_object_near
 from backend.agents.retrieval import recognize_touch
 
 
@@ -26,31 +18,9 @@ def _objects():
     ]
 
 
-def _fake_app(objects):
-    """_object_near 只依赖 objects / _last_pick_d / C.TOUCH_LOCAL_VLM。"""
-    return types.SimpleNamespace(objects=objects, _last_pick_d=None)
-
-
 class TestParity(unittest.TestCase):
     def test_default_max_d_is_real_device_012(self):
         self.assertEqual(DEFAULT_TOUCH_MAX_D, 0.12)
-        self.assertEqual(App._object_near.__defaults__[-1], 0.12)
-
-    def test_app_wrapper_matches_pure_function(self):
-        """同一输入下 App._object_near 与共享函数必须给同一对象与同一距离。"""
-        objects = _objects()
-        points = [(0.25, 0.25), (0.32, 0.25), (0.42, 0.25),
-                  (0.50, 0.50), (0.95, 0.95)]
-        for vlm in (True, False):
-            with mock.patch.object(C, "TOUCH_LOCAL_VLM", vlm):
-                for u, v in points:
-                    fake = _fake_app(objects)
-                    got_app = App._object_near(fake, u, v)
-                    got_pure, dist = pick_object_near(
-                        objects, u, v, touch_local_vlm=vlm)
-                    self.assertIs(got_app, got_pure,
-                                  f"parity broken at ({u},{v}) vlm={vlm}")
-                    self.assertEqual(fake._last_pick_d, dist)
 
     def test_012_boundary_is_inclusive(self):
         """距 bbox 右边界 0.12 命中，0.13 不命中（非单锚点页）。"""
@@ -103,7 +73,7 @@ class TestEvalTouchUsesRealJudge(unittest.TestCase):
         import tools.eval_touch as et
 
         page = types.SimpleNamespace(objects=_objects())
-        with mock.patch.object(C, "TOUCH_LOCAL_VLM", True):
+        with mock.patch.object(touch_pick, "TOUCH_LOCAL_VLM", True):
             for u, v in [(0.25, 0.25), (0.42, 0.25), (0.95, 0.95)]:
                 picked, _ = pick_object_near(page.objects, u, v)
                 expected = picked["name"] if picked else ""
@@ -117,7 +87,7 @@ class TestEvalTouchUsesRealJudge(unittest.TestCase):
         page = types.SimpleNamespace(scene="", objects=[
             {"name": "小和尚", "desc": "", "bbox": [0.2, 0.2, 0.1, 0.1]},
         ])
-        with mock.patch.object(C, "TOUCH_LOCAL_VLM", True):
+        with mock.patch.object(touch_pick, "TOUCH_LOCAL_VLM", True):
             legacy = recognize_touch(page, 0.25, 0.35)
             got = et.judge(page, 0.25, 0.35)
         self.assertFalse(legacy["matched"])   # 中心距 0.10 > 0.08
@@ -127,7 +97,7 @@ class TestEvalTouchUsesRealJudge(unittest.TestCase):
         """输出报告必须自证口径，防止历史 0.08 数字被混进基线。"""
         import tools.eval_touch as et
 
-        self.assertEqual(et.JUDGE_ALGORITHM, "app.touch_pick.pick_object_near")
+        self.assertEqual(et.JUDGE_ALGORITHM, "tools.touch_pick.pick_object_near")
         self.assertEqual(et.JUDGE_MAX_D, 0.12)
 
 

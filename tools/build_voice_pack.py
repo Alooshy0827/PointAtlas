@@ -46,8 +46,6 @@ DEFAULT_VOICE = "xiao_ya"
 DEFAULT_VOICES = "xiao_ya,chaowen"
 DEFAULT_SPEEDS = "0.8,1.0,1.2"
 # 构建期额外补的固定句：不属于 PROMPT_POOLS，但同样不该实时合成。
-# 这些散落在 app/main.py 的 _voice_hint(...) 里，都是固定文案；
-# 改文案后必须重跑本工具，否则 preflight 的 voicepack 步骤会报缺。
 EXTRA_TEXTS = (
     "我看看哦。",
     "这一页我们先看看画面，好吗？",
@@ -69,8 +67,6 @@ EXTRA_TEXTS = (
     "家长：开始重新标定，请把手移出光路",
     "家长确认，正在退出",
 )
-# 这些常量是“匹配词/前缀”，不是要对孩子说的话，不能进语音包。
-EXCLUDE_NAMES = {"VOICE_PARENT_PREFIXES", "VOICE_WAKE_WORDS"}
 
 
 def canonical_voice(voice: str) -> str:
@@ -84,13 +80,13 @@ def pack_key(text: str, voice: str = "", speed: float = 1.0) -> str:
 
 def collect_texts() -> list[str]:
     """收集所有可预知的固定句：PROMPT_POOLS + VOICE_* 常量 + 显式补充。"""
-    from app import config as C
+    from tools import voice_prompts as C
 
     texts: list[str] = []
     for pool in getattr(C, "PROMPT_POOLS", {}).values():
         texts.extend(str(x or "").strip() for x in pool)
     for name in dir(C):
-        if not name.startswith("VOICE_") or name in EXCLUDE_NAMES:
+        if not name.startswith("VOICE_"):
             continue
         val = getattr(C, name)
         if isinstance(val, str):

@@ -84,6 +84,8 @@ test("两套教程末页都只提供再看一遍和退出教程，正常步骤�
   for (const variant of ["child", "parent"]) {
     const events = [];
     const state = { page: "explore" };
+    const progress = { child: 0, parent: 0 };
+    const saved = [];
     const setup = overlay.split("<script setup>")[1].split("</script>")[0].replace(/^import .*$/gm, "");
     const ui = vm.runInNewContext(setup + "\n;({open,index,okLabel,step,next,onRequest,onCaptureClick,restart,pause,onKey})", {
       ref: value => ({value}), computed: get => ({get value() {return get();}}),
@@ -91,7 +93,9 @@ test("两套教程末页都只提供再看一遍和退出教程，正常步骤�
       nextTick: () => Promise.resolve(), onMounted() {}, onBeforeUnmount() {},
       requestAnimationFrame: fn => fn(), cancelAnimationFrame() {}, clearTimeout() {},
       setInterval: () => 1, clearInterval() {}, openPage: page => {state.page = page;},
-      saveProgress() {}, markDone: name => events.push(name),
+      readProgress: name => ({done: false, step: progress[name] || 0}),
+      saveProgress: (name, step) => { progress[name] = step; saved.push([name, step]); },
+      markDone: name => { events.push(name); progress[name] = 0; },
       document: { getElementById() {}, querySelector() {} },
       window: {innerWidth: 320, innerHeight: 480, dispatchEvent: event => events.push(event.type)}
     });
@@ -115,6 +119,7 @@ test("两套教程末页都只提供再看一遍和退出教程，正常步骤�
     start();
     assert.equal(ui.index.value, 0);
     ui.next();
+    assert.equal(ui.index.value, 1);
     let stopped = false;
     ui.onCaptureClick({
       target: {closest: selector => selector === ".topbar-replay"},
@@ -122,14 +127,18 @@ test("两套教程末页都只提供再看一遍和退出教程，正常步骤�
     });
     assert.equal(stopped, true, "同一击不能重新启动教程");
     assert.equal(ui.open.value, false);
+    assert.deepEqual(saved.at(-1), [variant, 1], "退出教程时保存当前步骤");
     start();
-    assert.equal(ui.index.value, 0);
+    assert.equal(ui.index.value, 1, "默认再次打开从暂停的步骤继续");
     advance();
     ui.onKey({key: "Escape"});
     assert.equal(ui.open.value, false);
     start();
     assert.equal(ui.index.value, 0);
     ui.pause();
+    progress[variant] = 999;
+    start();
+    assert.equal(ui.index.value, TUTORIALS[variant].length - 1, "保存步骤越界时停在末页");
   }
 });
 
@@ -141,12 +150,17 @@ test("教程进度单独存储，首次进入与回访都只响应主动打开",
   assert.match(lib, /export function requestTutorial/);
   assert.doesNotMatch(overlay, /state\.booted|start\('child'|stopBootWatch/);
   assert.match(overlay, /onRequest\(event\)[\s\S]*?start\(v\)/);
-  assert.doesNotMatch(overlay, /readProgress\(|resumed\.value/);
+  assert.match(overlay, /import \{ readProgress, saveProgress, markDone \} from '\.\.\/lib\/onboarding\.js'/);
+  assert.match(overlay, /index\.value = Math\.min\(readProgress\(variant\.value\)\.step \|\| 0, Math\.max\(0, steps\.value\.length - 1\)\)/);
+  assert.match(overlay, /function pause\(\) \{[\s\S]*?saveProgress\(variant\.value, index\.value\)/);
+  assert.match(lib, /export function requestTutorial\(variant, \{ restart = false \} = \{\}\)/);
+  assert.match(lib, /if \(restart\) resetTutorial\(variant\)/);
   assert.match(overlay, /closest\?\.\('\.topbar'\)[\s\S]*?pause\(\)[\s\S]*?return/);
 });
 
-test("家长版教程只从设置进入，设置里两套都能重看", () => {
-  assert.match(settings, /requestTutorial\(variant\)/);
+test("家长版教程只从设置进入，设置里两套都能重看且从第一步开始", () => {
+  assert.match(settings, /import \{ requestTutorial, resetTutorial \} from '\.\.\/lib\/onboarding\.js'/);
+  assert.match(settings, /function watch\(variant\) \{\s*state\.settings = false\s*resetTutorial\(variant\)\s*requestTutorial\(variant\)\s*\}/);
   assert.match(settings, /watch\('child'\)/);
   assert.match(settings, /watch\('parent'\)/);
   assert.match(overlay, /pointatlas:tutorial-start/);
@@ -157,7 +171,7 @@ test("减少动效时只留透明度过渡", () => {
   assert.match(homeCss, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.onb-hole, \.onb-bubble \{ transition: opacity 200ms ease; \}/);
 });
 
-test("顶栏与设置都重置旧版末页进度，两套进度互不覆盖", async t => {
+test("默认打开保留进度续看，显式重看或看完才回到第一步，两套进度互不覆盖", async t => {
   const tutorial = await import("../../pointatlas-home/src/lib/onboarding.js");
   const store = new Map();
   const events = [];
@@ -169,15 +183,22 @@ test("顶栏与设置都重置旧版末页进度，两套进度互不覆盖", as
   };
   tutorial.saveProgress("child", 10);
   tutorial.saveProgress("parent", 3);
-  tutorial.requestTutorial("child", { resume: true });
-  assert.deepEqual(tutorial.readProgress("child"), { done: false, step: 0 });
+  tutorial.requestTutorial("child");
+  assert.deepEqual(tutorial.readProgress("child"), { done: false, step: 10 });
+  assert.deepEqual(tutorial.readProgress("parent"), { done: false, step: 3 });
   tutorial.saveProgress("child", 4);
   tutorial.requestTutorial("child");
+  assert.deepEqual(tutorial.readProgress("child"), { done: false, step: 4 });
+  tutorial.requestTutorial("child", { restart: true });
   assert.deepEqual(tutorial.readProgress("child"), { done: false, step: 0 });
   assert.deepEqual(tutorial.readProgress("parent"), { done: false, step: 3 });
   tutorial.markDone("parent");
   assert.deepEqual(tutorial.readProgress("parent"), { done: true, step: 0 });
-  assert.deepEqual(events, [["pointatlas:tutorial-start", "child"], ["pointatlas:tutorial-start", "child"]]);
+  assert.deepEqual(events, [
+    ["pointatlas:tutorial-start", "child"],
+    ["pointatlas:tutorial-start", "child"],
+    ["pointatlas:tutorial-start", "child"]
+  ]);
 });
 
 test("地图空提交的消息可脱离探索页锚点，悄悄话仍只在看山旁边显示", () => {

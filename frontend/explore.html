@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#fff8e5">
+  <meta name="theme-color" content="#fffdf7">
   <title>指间万象 · 知乎探索</title>
   <meta name="description" content="拍张照片，点一点好奇的地方，和刘看山一起找答案。还能追问、玩猜猜看，把发现记进手记。">
   <meta property="og:type" content="website">
@@ -17,6 +17,8 @@
   <link rel="stylesheet" href="/assets/object-highlight.css">
 </head>
 <body>
+<!-- 独立页加载前先锁住整个操作区。主页只取 #call，不会带入这层门禁。 -->
+<div id="solo-surface" inert>
 <!-- 顶栏：整条白 bar（通栏、白底、下缘一条细线），左边三个页面入口，右边设置。
      放在 #call 外面——主页 /home/ 只把 #call 注入自己那份，那边的顶栏由 TopBar.vue 渲染，
      这里这一条不会在主页里出现第二遍。
@@ -44,7 +46,7 @@
   </div>
   <div class="solo-actions">
     <!-- 独立探索页的模式切换入口（主页 /home/ 用 TopBar.vue 自己那颗，不注入本顶栏）。
-         儿童态点击走家长门禁（长按 3 秒 + 加法），家长态点击直接切回儿童；
+         儿童态点击走家长门禁（长按 3 秒 + 方程），家长态点击直接切回儿童；
          样式与主页顶栏 .topbar-mode 儿童态一致：48px 胶囊、2px #557fae 蓝边、薄荷底、硬边纸影。 -->
     <button type="button" class="solo-mode" id="solo-mode" data-mode="child"
             aria-label="儿童模式：点这里由家长解锁" title="儿童模式：点这里由家长解锁">
@@ -61,7 +63,7 @@
     </button>
   </div>
 </nav>
-<div class="call" id="call" data-mode="still" data-frozen="false" data-explored="false">
+<div class="call" id="call" data-mode="still" data-frozen="false" data-explored="false" data-solo-check>
   <!-- 蓝边活页探索册的纸张层：只做页面边缘的索引签、胶带和蜡笔小涂鸦，不参与交互。 -->
   <div class="scrapbook-decor" aria-hidden="true">
     <span class="scrapbook-tab is-coral"></span>
@@ -115,10 +117,12 @@
       <button type="button" class="icon-btn" id="btn-flip" aria-label="打开相机" title="打开相机">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 8.2h3.3l1.5-2.1h7.4l1.5 2.1h3.3v10.3h-17z"/><path d="M9.4 12.6a2.7 2.7 0 0 1 4.9-1.5"/><path d="M14.6 13.4a2.7 2.7 0 0 1-4.9 1.5"/><path d="M14.5 9.3v2.1h-2.1"/><path d="M9.5 16.7v-2.1h2.1"/></svg>
       </button>
-      <!-- 回到实时 / 重新取景：放在相机画面下端，不再挤在左栏输入条里。 -->
-      <button type="button" class="icon-btn live stage-resume" id="resume-live" hidden aria-label="回到实时" title="回到实时画面继续拍">
+      <!-- 回到实时 / 重新取景：放在相机画面下端，不再挤在左栏输入条里。手机端把「再拍一次」写出来，别只剩图标。 -->
+      <button type="button" class="icon-btn live stage-resume" id="resume-live" hidden aria-label="再拍一次" title="回到实时画面，再拍一次">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M19.5 4.5v4.2h-4.2"/></svg>
+        <span class="resume-label">再拍一次</span>
       </button>
+      <button type="button" class="full-view" id="full-view" hidden>看整张图</button>
     </div>
     <p class="drag-indicator" id="drag-indicator" hidden>松开手，换成这张图</p>
   </main>
@@ -308,7 +312,6 @@
             <div class="pu-ready" id="example-ready" hidden>
               <strong>点一点屋檐上的小兽</strong>
               <p>用留存的知乎资料，跟看山一起找答案。</p>
-              <small>© Jan Bockaert · CC BY-SA 2.0 · 已裁切调色</small>
             </div>
             <strong class="pu-pending">照片准备中…</strong>
           </div>
@@ -377,6 +380,7 @@
               </p>
               <h2 class="reply-heading" id="reply-heading">你发现了什么？</h2>
               <p class="reply" id="reply"></p>
+              <div id="confirm-targets" role="group" aria-label="选择你指的物品" hidden></div>
               <canvas id="point-detail" hidden width="672" height="304" role="img" aria-label="你刚才指到的照片细节"></canvas>
               <button type="button" class="pill small" id="speech-retry" hidden>再听一次</button>
               <section id="source-receipt" hidden aria-label="讲述来源">
@@ -386,6 +390,7 @@
                   <button type="button" id="receipt-toggle" aria-controls="source-pop" aria-expanded="false">看依据</button>
                 </div>
                 <a id="receipt-title" target="_blank" rel="noopener noreferrer"></a>
+                <small id="receipt-provenance" hidden>留存截图 · 原文链接未核实</small>
                 <div class="source-pop" id="source-pop">
                   <p class="source-heading" id="source-heading"></p>
                   <div class="sources" id="sources"></div>
@@ -399,7 +404,7 @@
                   <span class="zhihu-ask-title"><i>知</i> 带去知乎社区问问大家</span>
                   <button type="button" class="pill small" id="zhihu-ask-close">收起</button>
                 </div>
-                <p class="zhihu-ask-note">由家长确认后发布到知乎，不自动公开发帖，守护孩子隐私。</p>
+                <p class="zhihu-ask-note">请家长检查文字和照片，复制后到知乎手动发布。可在手记或藏宝图里关联问题链接。</p>
                 <textarea class="zhihu-ask-draft" id="zhihu-ask-draft" rows="3" maxlength="240" aria-label="知乎提问文案预览"></textarea>
                 <div class="zhihu-ask-actions">
                   <button type="button" class="pill small" id="zhihu-copy-btn">复制文案</button>
@@ -414,6 +419,8 @@
               <button type="button" class="pill small" id="example-journal" hidden>查看示例手记</button>
               <button type="button" class="pill small" id="zoom-detail" hidden>放大这里再指</button>
               <button type="button" class="pill small solid" id="retry" hidden>再试一次</button>
+              <a class="pill small zhihu-open-link" id="demo-video" data-parent-only target="_blank" rel="noopener noreferrer"
+                 aria-label="在新标签页看演示视频" hidden>看演示视频</a>
               <span id="offline-hint" hidden>换张示例照片，用留存的知乎资料试试追问、看依据和手记。</span>
             </div>
 
@@ -592,6 +599,9 @@
           </span>
         </button>
       </div>
+      <button type="button" class="kbd-toggle" id="typing-toggle" aria-label="打字提问" aria-pressed="false" title="打字提问">
+        <svg class="kbd-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 13.5h10"/></svg>
+      </button>
       <form class="question-form" id="question-form" data-editing-name="false" data-collapsed="true">
         <label class="sr-only" for="question" id="question-label">关于这个细节，你还想问什么？</label>
         <input type="text" id="question" name="question" maxlength="200" autocomplete="off" enterkeyhint="send"
@@ -609,6 +619,7 @@
 
   <!-- 脱离可移动的操作岛，错误提示始终贴在顶栏下方。 -->
   <p class="toast" id="upload-error" role="alert" hidden></p>
+  <p class="toast" id="net-banner" role="status" hidden></p>
 
   <!-- 放大画面时的临时入口 + 整图好奇雷达 + 可选知乎登录入口 -->
   <button type="button" class="zhihu-login-pill" id="zhihu-login-pill" data-parent-only hidden aria-label="知乎登录" title="可选连接知乎账号，记录知乎社区互动">
@@ -616,7 +627,6 @@
     <i class="zhihu-pill-badge" id="zhihu-pill-badge" aria-hidden="true">知</i>
     <span id="zhihu-pill-label">知乎登录</span>
   </button>
-  <button type="button" class="full-view" id="full-view" hidden>看整张图</button>
   <button type="button" class="radar-quick-btn" id="radar-quick-btn" hidden aria-label="找宝藏点" title="让刘看山扫描整张照片找出多个好奇宝藏点">
     <svg class="radar-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5"/></svg>
     <span class="radar-label" id="radar-quick-label">找宝藏点</span>
@@ -653,6 +663,16 @@
   <input type="file" id="upload" accept="image/jpeg,image/png,image/webp" hidden>
   <input type="file" id="camera" accept="image/jpeg,image/png,image/webp" capture="environment" hidden>
 </div>
+</div>
+<div id="solo-checking" role="status" hidden>正在准备探索画面…</div>
+<dialog id="solo-moderation" role="alertdialog" aria-modal="true" aria-labelledby="solo-review-title" aria-describedby="solo-review-note">
+  <span class="solo-review-badge" aria-hidden="true">知</span>
+  <p class="solo-review-kicker">内容安全提醒</p>
+  <h2 id="solo-review-title">请家长来帮忙</h2>
+  <p id="solo-review-note">暂时连不上内容安全服务。你可以先听屋脊兽的故事。要拍照或提问，请家长先确认。</p>
+  <a href="/home/?view=offline">体验屋脊兽示例</a>
+  <button type="button" id="solo-review-parent">请家长切换到家长模式</button>
+</dialog>
 <noscript><p class="noscript">指间万象需要启用 JavaScript 才能使用。</p></noscript>
 <script src="/assets/explore.js"></script>
 </body>

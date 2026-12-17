@@ -10,9 +10,21 @@ const css = read("pointatlas-home/src/styles/treasure-duo.css");
 const vue = read("pointatlas-home/src/components/TreasureMapPage.vue");
 const side = read("pointatlas-home/src/components/TreasureSidePanel.vue");
 
-test("藏宝图换成多邻国式干净近白底，纹理极淡", () => {
-  assert.match(css, /\.home \.page\[data-page="map"\] \{[\s\S]{0,160}background:\s*#fffdf8/);
-  assert.match(css, /\.home \.page\[data-page="map"\] \.page-art \{[\s\S]{0,200}radial-gradient/);
+test("三页蓝白图鉴共用雾蓝底、白卡片与浅色点阵，藏宝路线保留高亮任务", () => {
+  const tokens = read("pointatlas-home/src/styles/tokens.css");
+  const main = read("pointatlas-home/src/main.js");
+  const map = read("pointatlas-home/src/styles/atlas-map.css");
+  const journal = read("pointatlas-home/src/styles/atlas-journal.css");
+  const result = read("pointatlas-home/src/styles/point-result.css");
+  assert.match(tokens, /--atlas-page:\s*#eaf4ff/i);
+  assert.match(tokens, /--atlas-grid:\s*radial-gradient/);
+  assert.match(main, /import ['"]\.\/styles\/atlas-map\.css/);
+  assert.match(main, /import ['"]\.\/styles\/atlas-journal\.css/);
+  assert.match(map, /\.page\[data-page="map"\]\s*\{\s*background:\s*var\(--atlas-grid\), var\(--atlas-page\)/);
+  assert.match(map, /\.tmd-road:not\(\.is-lit\) \.tmd-road-bed/);
+  assert.match(journal, /\.jnl-cover[\s\S]{0,250}background:\s*(?:#fff|white)/);
+  assert.match(result, /--result-page:\s*var\(--atlas-page\)/);
+  assert.match(result, /--result-paper:\s*#fff;/);
 });
 
 test("新样式只用 tmd- 前缀，不再引用旧的 duo- 规则", () => {

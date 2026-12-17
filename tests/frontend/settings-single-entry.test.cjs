@@ -23,8 +23,8 @@ test("设置只有一个入口：顶栏齿轮三页常驻，打开的是同一�
   assert.match(dialog, /<div class="overlay" @click\.self="state\.settings = false">/);
 });
 
-test("设置分五组：家长与模式 / 新手教程 / 声音与讲解 / 隐私与数据 / 关于", () => {
-  for (const label of ["家长与模式", "新手教程", "声音与讲解", "隐私与数据", "关于"]) {
+test("设置分五组：家长与模式 / 教程 / 声音与讲解 / 隐私与数据 / 关于", () => {
+  for (const label of ["家长与模式", "教程", "声音与讲解", "隐私与数据", "关于"]) {
     assert.match(dialog, new RegExp(`<p class="panel-label">${label}</p>`), `缺少分组 ${label}`);
   }
 });
@@ -39,7 +39,7 @@ test("设置弹窗聚焦关闭按钮，Tab 循环，关闭时解除背景禁用�
 test("模式切换与教程重看都在设置里，且儿童态不显示教程入口", () => {
   assert.match(dialog, /@click="switchMode"/);
   assert.match(dialog, /toggleUserMode\(\)/);
-  assert.match(dialog, /<section class="panel" data-parent-only>[\s\S]{0,200}新手教程/);
+  assert.match(dialog, /<section class="panel" data-parent-only>[\s\S]{0,200}教程/);
 });
 
 test("设置分隔线放在下一组控件前，说明与各自控件关联，窄屏保留间距", () => {

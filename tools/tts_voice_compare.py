@@ -10,7 +10,7 @@ import json
 import time
 from pathlib import Path
 
-from app._console import harden_stdio
+from tools._console import harden_stdio
 
 
 def main() -> int:

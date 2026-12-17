@@ -1,4 +1,4 @@
-// 36 枚印章的「图片来源」署名数据，供 StampDetail.vue 的图片来源面板使用。
+// 36 枚印章的「图片来源」署名数据，供设置中的「素材与署名」使用。
 //
 // 数据逐条录自 docs/stamp-art-pack/reports/ 下的实际报告（2026-12-14 核对），不得凭记忆改写：
 //   1) 18 枚写实照片印章：reports/写实照片印章-来源与许可.json（同名 .md）。
@@ -13,10 +13,6 @@
 // 当前 36 枚口径：18 写实照片 + 2 NASA 照片 + 12 AI 生成 + 4 程序化绘制。
 // 18 枚照片许可分布：CC BY-SA 10、CC BY 4.0 3、CC BY 2.0 1、CC0 2、Public domain 2。
 //
-// 花时记内容库（flower-library.js 的 stampCredit）继续可用：
-// stampCreditFor 只命中 36 枚印章 id；花信 / 中药花等条目返回 null，
-// 由 StampDetail.vue 回退到 stampCredit，两边不冲突。
-
 import { stampEntry } from './stamp-library.js'
 
 export const STAMP_CREDITS = {

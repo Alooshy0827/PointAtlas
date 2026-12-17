@@ -1,7 +1,7 @@
 <script setup>
 // 单篇探索手记详情：支持手写发现感言与心情贴纸、知乎延伸阅读顺藤摸瓜、3 模式反哺知乎分享卡、
 // 拍立得单页手记 PNG 导出、与藏宝图迷雾悬赏联动，以及成长回访。
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, nextTick, onMounted } from 'vue'
 import {
   state,
   closeOverlay,
@@ -15,9 +15,9 @@ import {
 } from '../store/home.js'
 import { STAGES, STAGE_LABEL } from '../config.js'
 import { formatAgo, formatDay, daysUntil } from '../lib/format.js'
+import { zhihuPostUrl } from '../lib/api.js'
 import { useEscape } from '../lib/useEscape.js'
 import { stampFact } from '../data/stamp-library.js'
-import { stampCredit } from '../data/flower-library.js'
 import {
   JOURNAL_MOODS,
   buildIdeaText,
@@ -28,6 +28,7 @@ import {
 import { downloadDataUrl, copyText } from '../lib/treasure-share.js'
 import StampArt from './StampArt.vue'
 import SourceSticker from './SourceSticker.vue'
+import ZhihuQuestion from './ZhihuQuestion.vue'
 
 const myNote = ref('')
 const scene = ref('')
@@ -36,12 +37,12 @@ const shareMode = ref('idea') // idea | homework | ask
 const cardBusy = ref(false)
 const cardPreview = ref('')
 const moreOpen = ref(false)
+const question = ref(null)
 
 const entry = computed(() => state.activeJournal)
 const isExample = computed(() => entry.value?.example === 'eaves')
 const planet = computed(() => (entry.value ? planetOf(entry.value.label) : null))
 const fact = computed(() => (entry.value ? stampFact(entry.value.label) : ''))
-const credit = computed(() => (entry.value ? stampCredit(entry.value.label) : null))
 const stageIndex = computed(() => (entry.value ? STAGES.indexOf(entry.value.stage) : 0))
 const nextReview = computed(() => {
   if (!entry.value) return ''
@@ -63,6 +64,20 @@ const detailIndex = computed(() => {
 const canSwitchEntry = computed(() => detailEntries.value.length > 1)
 
 useEscape(closeOverlay)
+
+// 缩略图带（胶片条）：切换手记后把当前项滚到可见范围中间，避免项数多时找不到当前项。
+const thumbsEl = ref(null)
+
+function revealActiveThumb() {
+  const wrap = thumbsEl.value
+  const active = wrap?.querySelector('.journal-detail-thumb.is-active')
+  if (!wrap || !active) return
+  const target = active.offsetLeft - (wrap.clientWidth - active.offsetWidth) / 2
+  wrap.scrollLeft = Math.max(0, target)
+}
+
+watch(() => entry.value?.label, () => nextTick(revealActiveThumb))
+onMounted(revealActiveThumb)
 
 function stepEntry(delta) {
   if (!canSwitchEntry.value || detailIndex.value < 0) return
@@ -88,15 +103,14 @@ const shareDraft = computed(() => {
   return buildIdeaText(liveEntry.value)
 })
 
+const postUrl = computed(() => zhihuPostUrl(entry.value?.url))
 const shareTargetUrl = computed(() => {
-  if (shareMode.value === 'homework' && entry.value?.url?.startsWith('https://')) {
-    return entry.value.url
-  }
+  if (shareMode.value === 'homework' && postUrl.value) return postUrl.value
   return 'https://www.zhihu.com/'
 })
 
 const shareCtaLabel = computed(() => {
-  if (shareMode.value === 'homework') return hasZhihu.value ? '去原帖交作业 ↗' : '去知乎分享 ↗'
+  if (shareMode.value === 'homework') return postUrl.value ? '去原帖交作业 ↗' : '去知乎分享 ↗'
   if (shareMode.value === 'ask') return '去知乎发问 ↗'
   return '去知乎发想法 ↗'
 })
@@ -176,8 +190,7 @@ async function downloadJournalCard() {
             <div class="jnl-book-photo">
               <img v-if="isExample || entry.photo" :src="entry.photo || entry.thumb" :alt="entry.label" />
               <StampArt v-else :label="entry.label" :planet="planet?.id || ''" :thumb="entry.thumb" />
-              <span v-if="isExample" class="jnl-book-photo-caption">Jan Bockaert · CC BY-SA 2.0</span>
-              <span v-else class="jnl-book-photo-caption">探索记录 · {{ formatDay(entry.ts) }}</span>
+              <span v-if="!isExample" class="jnl-book-photo-caption">探索记录 · {{ formatDay(entry.ts) }}</span>
             </div>
             <div class="jnl-book-cover-copy">
               <span v-if="isExample" class="jnl-book-kicker">故宫屋檐 · 看图探索</span>
@@ -202,6 +215,7 @@ async function downloadJournalCard() {
             <div v-if="isExample && entry.excerpt" class="jnl-book-memo">
               <span>知乎摘录 · 团队留存</span>
               <p>{{ entry.excerpt }}</p>
+              <small>留存截图 · 原文链接未核实</small>
             </div>
             <div v-else-if="!isExample" class="jnl-book-memo">
               <span>看山批注 · MUSEUM NOTE</span>
@@ -238,7 +252,10 @@ async function downloadJournalCard() {
                   <strong>{{ entry.title || '知乎原帖科普' }}</strong>
                   <small v-if="entry.author">知乎答主 @{{ entry.author }}</small>
                 </div>
-                <a v-if="!isExample && entry.url" data-parent-only :href="entry.url" target="_blank" rel="noopener noreferrer">读原文 ↗</a>
+                <template v-if="!isExample && entry.url">
+                  <a v-if="postUrl" data-parent-only :href="postUrl" target="_blank" rel="noopener noreferrer">读原文 ↗</a>
+                  <small v-else>原文链接未核实</small>
+                </template>
               </template>
               <template v-else-if="isExample">
                 <div><strong>本地示例</strong><small>未提供原帖链接</small></div>
@@ -249,6 +266,14 @@ async function downloadJournalCard() {
               </template>
             </div>
 
+            <ZhihuQuestion
+              v-if="!isExample && state.userMode === 'parent'"
+              :key="entry.label"
+              ref="question"
+              :record="'journal:' + entry.label"
+              :draft="buildAskMoreText(liveEntry)"
+            />
+
             <svg class="jnl-book-doodle" viewBox="0 0 120 96" aria-hidden="true">
               <circle cx="53" cy="53" r="28"></circle>
               <circle cx="53" cy="53" r="22" stroke-dasharray="2 5"></circle>
@@ -257,7 +282,7 @@ async function downloadJournalCard() {
             </svg>
 
             <button
-              v-if="!isExample"
+              v-if="!isExample && state.userMode === 'parent'"
               type="button"
               class="jnl-detail-more-toggle"
               data-parent-only
@@ -270,6 +295,7 @@ async function downloadJournalCard() {
           </section>
         </div>
 
+        <template v-if="state.userMode === 'parent'">
         <Transition v-if="!isExample" name="sheet">
         <div v-if="moreOpen" class="jnl-detail-more">
         <!-- 板块 1：我的发现小记（可编辑 + 心情贴纸） -->
@@ -347,7 +373,7 @@ async function downloadJournalCard() {
             </button>
             <ul v-if="state.journalRelated.length" class="jnl-related-list">
               <li v-for="rel in state.journalRelated" :key="rel.url">
-                <a :href="rel.url" target="_blank" rel="noopener noreferrer">
+                <a v-if="zhihuPostUrl(rel.url)" :href="zhihuPostUrl(rel.url)" target="_blank" rel="noopener noreferrer">
                   <strong>{{ rel.title }} ↗</strong>
                   <small>@{{ rel.author }} · {{ rel.excerpt }}</small>
                 </a>
@@ -386,28 +412,50 @@ async function downloadJournalCard() {
             <a class="h-chip is-blue" :href="shareTargetUrl" target="_blank" rel="noopener noreferrer">
               {{ shareCtaLabel }}
             </a>
+            <button v-if="shareMode === 'ask'" type="button" class="h-chip" @click="question?.focusLink()">
+              已发布？关联知乎问题
+            </button>
           </div>
         </section>
 
-        <!-- 保留花卉图鉴原有图片许可署名 -->
-        <section v-if="credit" class="panel">
-          <p class="panel-label">图鉴插画来源</p>
-          <div class="source">
-            <span class="byline">
-              {{ credit.species }}
-              <template v-if="credit.author"> · {{ credit.author }}</template>
-            </span>
-            <p class="excerpt">
-              许可：<a :href="credit.licenseUrl" target="_blank" rel="noopener noreferrer">{{ credit.license }}</a>
-              · <a :href="credit.url" target="_blank" rel="noopener noreferrer">查看原图出处</a>
-            </p>
-          </div>
-        </section>
         </div>
         </Transition>
+        </template>
       </div>
 
       <div class="h-sheet-foot">
+        <div
+          v-if="canSwitchEntry"
+          ref="thumbsEl"
+          class="journal-detail-thumbs"
+          role="tablist"
+          aria-label="切换手记"
+        >
+          <button
+            v-for="item in detailEntries"
+            :key="item.label"
+            type="button"
+            role="tab"
+            class="journal-detail-thumb"
+            :class="{ 'is-active': item.label === entry.label }"
+            :aria-selected="item.label === entry.label"
+            :aria-label="`查看手记：${item.label}`"
+            :title="item.label"
+            @click="openJournalEntry(item, detailEntries)"
+          >
+            <span class="journal-detail-thumb-photo">
+              <img
+                v-if="item.photo || item.thumb"
+                :src="item.photo || item.thumb"
+                :alt="item.label"
+                loading="lazy"
+                decoding="async"
+              />
+              <StampArt v-else :label="item.label" :planet="planetOf(item.label)?.id || ''" :thumb="item.thumb" />
+            </span>
+            <span class="journal-detail-thumb-label">{{ item.label }}</span>
+          </button>
+        </div>
         <div v-if="canSwitchEntry" class="journal-detail-mobile-nav">
           <button type="button" @click="stepEntry(-1)">‹ 上一篇</button>
           <span>{{ detailIndex + 1 }} / {{ detailEntries.length }}</span>
@@ -421,3 +469,109 @@ async function downloadJournalCard() {
     </div>
   </div>
 </template>
+
+<style scoped>
+/* 底部胶片条式缩略图：白底细蓝边的小照片，当前项蓝色描边 + 鹅黄纸影，贴合手账奶油纸风格 */
+.journal-detail-thumbs {
+  position: relative;
+  flex: 1 0 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: safe center;
+  gap: 9px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 8px 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(126, 86, 51, .42) transparent;
+}
+
+.journal-detail-thumb {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 64px;
+  padding: 4px 4px 3px;
+  border: 1.5px solid #8fb2d4;
+  border-radius: 3px 4px 3px 5px;
+  background: #fffaf0;
+  box-shadow: 2px 2px 0 rgba(42, 61, 77, .24);
+  transform: rotate(-.8deg);
+  scroll-snap-align: center;
+  transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease, background-color .16s ease;
+}
+
+.journal-detail-thumb:nth-child(even) { transform: rotate(.8deg); }
+
+.journal-detail-thumb:hover {
+  border-color: #4f7dac;
+  background: #fff;
+  box-shadow: 3px 4px 0 #a8c2d5;
+  transform: translateY(-2px) rotate(0);
+}
+
+.journal-detail-thumb.is-active {
+  border-color: var(--zhihu-blue, #1772f6);
+  background: #fff;
+  box-shadow: 0 0 0 2px #ffe075, 3px 5px 0 #a8c2d5;
+  transform: translateY(-3px) rotate(0);
+}
+
+.journal-detail-thumb-photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border: 1px solid rgba(89, 112, 134, .28);
+  border-radius: 2px;
+  background: #f1e7d3;
+}
+
+.journal-detail-thumb.is-active .journal-detail-thumb-photo {
+  border-color: rgba(23, 114, 246, .55);
+}
+
+.journal-detail-thumb-photo img,
+.journal-detail-thumb-photo :deep(.stamp-art) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 0;
+}
+
+.journal-detail-thumb-photo img { filter: saturate(.9) contrast(.96); }
+
+.journal-detail-thumb-label {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #5f4b39;
+  font: 700 max(12px, .58rem)/1.2 var(--hand);
+  text-align: center;
+}
+
+.journal-detail-thumb.is-active .journal-detail-thumb-label { color: #2e5987; }
+
+.journal-detail-thumb:focus-visible {
+  outline: 2px solid var(--zhihu-blue, #1772f6);
+  outline-offset: 2px;
+}
+
+@media (max-width: 720px) {
+  .journal-detail-thumbs {
+    gap: 7px;
+    padding: 8px 4px 6px;
+  }
+
+  .journal-detail-thumb { width: 60px; }
+}
+</style>

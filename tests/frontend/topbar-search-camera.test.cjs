@@ -10,13 +10,13 @@ const homeCss = fs.readFileSync(path.join(root, "pointatlas-home/src/styles/home
 const html = fs.readFileSync(path.join(root, "frontend/explore.html"), "utf8");
 const exploreJs = fs.readFileSync(path.join(root, "frontend/assets/explore.js"), "utf8");
 
-test("顶栏保留图标+短文字页面入口与设置，家长模式显示知乎搜索框", () => {
+test("顶栏保留图标+短文字页面入口与设置，两种模式都能看教程", () => {
   assert.match(topbar, /<span class="tab-label">\{\{ tab\.name \}\}<\/span>/);
   assert.match(topbar, /class="topbar-settings"/);
-  assert.match(topbar, /v-if="isParent"[\s\S]*?class="topbar-search"/, "搜索框只给家长模式");
-  assert.match(topbar, /placeholder="搜一搜知乎 · 家长可用"/);
-  assert.match(topbar, /https:\/\/www\.zhihu\.com\/search\?type=content&q=/);
-  assert.match(topbar, /encodeURIComponent\(q\)/);
+  assert.doesNotMatch(topbar, /topbar-search|搜一搜知乎|zhihu_search|openZhihuSearch/);
+  const tutorial = topbar.match(/<button[^>]*class="topbar-replay [^>]+>/)[0];
+  assert.doesNotMatch(tutorial, /data-child-only|v-if=/);
+  assert.match(tutorial, /@click="replayTutorial"/);
   assert.ok(!topbar.includes("topbar-today"), "今天有什么已从顶栏删除");
 });
 
@@ -43,12 +43,29 @@ test("再次点当前探索页签等同于浏览器刷新，跨页返回与其�
   }
 });
 
-test("手机端保留页面图标和设置，家长搜索先收成放大镜再原位展开", () => {
-  assert.match(homeCss, /\.home \.topbar \.topbar-today\s*\{\s*display:\s*none !important/);
-  assert.match(topbar, /class="topbar-search-mobile-toggle"/);
-  assert.match(topbar, /class="topbar-search-close"/);
-  assert.match(homeCss, /\.home \.topbar \.topbar-search\[data-open="true"\]/);
-  assert.match(homeCss, /\.home \.topbar:has\(\.topbar-search\[data-open="true"\]\) \.switcher/);
+test("桌面与手机统一移除搜索，教程按模式或当前页面打开", () => {
+  const source = topbar.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm, "");
+  const state = {page: "explore", userMode: "parent"};
+  const requests = [];
+  const ctx = vm.createContext({
+    state, EXPLORE_ASSET_BASE: "/assets/",
+    computed: fn => ({get value() { return fn(); }}), ref: value => ({value}),
+    watch() {}, onMounted() {}, onBeforeUnmount() {},
+    requestTutorial(variant) { requests.push(variant); }
+  });
+  vm.runInContext(source, ctx);
+  for (const mode of ["parent", "child"]) {
+    state.userMode = mode;
+    for (const page of ["explore", "journal", "map"]) {
+      state.page = page;
+      vm.runInContext("replayTutorial()", ctx);
+    }
+  }
+  assert.deepEqual(requests, ["parent", "child-journal", "child-map", "child", "child-journal", "child-map"]);
+  assert.doesNotMatch(homeCss, /topbar-search/);
+  const camera = fs.readFileSync(path.join(root, "pointatlas-home/src/components/CameraStart.vue"), "utf8");
+  assert.match(camera, /<nav class="cs-nav"[\s\S]*?class="cs-tutorial"[^>]+@click="openTutorial"[\s\S]*?<\/nav>/);
+  assert.match(camera, /requestTutorial\(state.userMode === 'parent' \? 'parent' : 'child'\)/);
 });
 
 test("顶栏空间不足时图标按钮自动降级为纯图标并保留可访问名称", () => {

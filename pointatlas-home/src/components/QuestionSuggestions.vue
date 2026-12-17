@@ -51,7 +51,8 @@ onMounted(() => {
     const item = document.getElementById(id)
     if (!item) continue
     positions.push([item, item.parentNode, item.nextSibling])
-    choices.value.append(item)
+    if (id === 'ask-zhihu-trigger') document.getElementById('zhihu-ask-card').before(item)
+    else choices.value.append(item)
   }
   const opts = { signal: listeners.signal }
   input.addEventListener('focus', show, opts)
@@ -187,4 +188,42 @@ onBeforeUnmount(() => {
   }
 }
 .home .explore-root #island:not([data-state="sheet"]) #dock .ideas-toggle { display: none; }
+/* 需要确认的候选与发问入口属于当前结果，避免用户在输入框里猜操作。 */
+.home .explore-root #call #guide-text {
+  & #confirm-targets:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  & #confirm-targets button, & #ask-zhihu-trigger {
+    color: #0a57ae;
+    background: white;
+    border: 1px solid #b8d8fb;
+    border-radius: 14px;
+    box-shadow: none;
+    font: 600 16px/1.4 var(--body);
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding: 8px 15px;
+  }
+  & #confirm-targets button:hover, & #ask-zhihu-trigger:hover { background: #edf6ff; }
+  & #ask-zhihu-trigger { align-self: flex-start; margin-top: 10px; font-size: 15px; }
+  & #ask-zhihu-trigger::before { content: none; }
+  & #ask-zhihu-trigger[data-highlight="true"] { background: #eaf4ff; }
+  & #zhihu-ask-card {
+    border: 1px solid var(--atlas-rule);
+    border-radius: 18px;
+    background: white;
+    box-shadow: none;
+    padding: 14px;
+    margin: 10px 0;
+    color: var(--atlas-ink);
+  }
+  & #zhihu-ask-card .zhihu-ask-note { color: var(--atlas-body); font: 400 15px/1.55 var(--body); }
+  & #zhihu-ask-card .zhihu-ask-draft { border: 1px solid var(--atlas-rule); background: var(--atlas-wash); color: var(--atlas-ink); }
+  & #zhihu-ask-card :is(button, a) { min-height: 44px; box-shadow: none; border-radius: 12px; }
+}
 </style>

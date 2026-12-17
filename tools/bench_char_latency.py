@@ -1,10 +1,9 @@
-"""角色活化链路的延迟基准（离线、不需要相机/投影仪）。
+"""分角色配音的离线延迟基准。
 
-测四段，单位 ms：
+测三段，单位 ms：
   1. 音色模型冷加载（首用一次）
   2. 分角色合成（20 字短句，稳态）
   3. 同句缓存命中（scheduler._speak_answer 的第二轮）
-  4. 动画指令生成（char_anim.build_char_commands，每帧成本）
 
 用法：
     python tools/bench_char_latency.py
@@ -24,7 +23,6 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app import char_anim  # noqa: E402
 from backend.agents import tts_cpu  # noqa: E402
 
 
@@ -70,29 +68,17 @@ def bench_cache(text: str) -> dict:
     out = {}
 
     async def run():
-        with tempfile.TemporaryDirectory() as d:
-            first, _ = await sched._speak_answer(text, voice="chaowen")
-            t0 = time.perf_counter()
-            second, _ = await sched._speak_answer(text, voice="chaowen")
-            hit_ms = _ms(t0)
-            same = bool(first and second and Path(first) == Path(second))
-            return hit_ms, same
+        first, _ = await sched._speak_answer(text, voice="chaowen")
+        t0 = time.perf_counter()
+        second, _ = await sched._speak_answer(text, voice="chaowen")
+        hit_ms = _ms(t0)
+        same = bool(first and second and Path(first) == Path(second))
+        return hit_ms, same
 
     hit, same = asyncio.run(run())
     out["cache_hit_ms"] = round(hit, 3)
     out["same_file"] = same
     return out
-
-
-def bench_anim(reps: int = 2000) -> dict:
-    st = char_anim.CharState(name="小鱼", bbox=(0.1, 0.4, 0.2, 0.15),
-                             entered_at=0.0, speaking=True)
-    t0 = time.perf_counter()
-    for i in range(reps):
-        char_anim.build_char_commands(st, i * 0.01)
-    total = _ms(t0)
-    return {"per_call_us": round(total / reps * 1000.0, 2),
-            "per_frame_ms": round(total / reps, 4)}
 
 
 def main() -> int:
@@ -111,10 +97,6 @@ def main() -> int:
         print(f"    {vid}: 中位 {v['median']} / 最快 {v['min']} / 最慢 {v['max']}")
     cache = bench_cache(args.text)
     print("[3] 缓存命中 ms：", cache)
-    anim = bench_anim()
-    print("[4] 动画指令成本：", anim)
-    print("\n结论口径：交互新增成本 ≈ 动画(μs 级) + 合成(仅未命中时)；"
-          "冷加载已由启动预热挪出交互路径。")
     return 0
 
 

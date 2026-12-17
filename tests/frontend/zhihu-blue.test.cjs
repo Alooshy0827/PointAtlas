@@ -13,6 +13,20 @@ const exploreCss = read("frontend/assets/explore.css");
 // 去掉注释再查色值：注释里允许写「原 #6f7fa8」这类说明
 const stripComments = css => css.replace(/\/\*[\s\S]*?\*\//g, "");
 
+test("三页按同一组断点分档，正文、辅助信息和标题均应用实际字号", () => {
+  const reading = read("pointatlas-home/src/styles/atlas-reading.css");
+  for (const page of ["explore", "journal", "map"]) {
+    const pageCss = reading.split(`.home[data-page="${page}"]`)[1].split("\n}")[0];
+    for (const role of ["text", "meta", "title"]) assert.ok(pageCss.includes(`font-size: var(--atlas-${role}-size)`));
+  }
+  for (const [width, text, meta, title] of [[0,16,14,22],[1200,17,14,24],[1680,19,16,28],[2240,22,18,32]]) {
+    const css = width ? tokens.split(`@media (min-width: ${width}px)`)[1].split("}")[0] : tokens.split("@media")[0];
+    assert.ok(css.includes(`--atlas-text-size: ${text}px`));
+    if (width !== 1200) assert.ok(css.includes(`--atlas-meta-size: ${meta}px`));
+    assert.ok(css.includes(`--atlas-title-size: ${title}px`));
+  }
+});
+
 test("知乎蓝体系有语义令牌，--blue 走深蓝（白字与小字过 AA）", () => {
   assert.match(tokens, /--zhihu-blue:\s*#1772f6/i);
   assert.match(tokens, /--zhihu-blue-deep:\s*#0f5fd6/i);

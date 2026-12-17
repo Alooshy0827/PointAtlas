@@ -335,6 +335,25 @@ test("点一下直接讲述，保留追问与原文出处，不调用浏览器�
   assert.equal(points[1].body.rename, undefined);
 });
 
+test("后端返回 clarify 时展示确认卡和候选芯片，点芯片带名称继续探索", async () => {
+  const {get, clickPoint, points} = await openDemo();
+  clickPoint(60, 40);
+  await flush();
+  assert.equal(points[0].body.interaction, "direct");
+  points[0].resolve({
+    status: "clarify", detail: "咖啡杯", mode: "science",
+    text: "你想了解的是咖啡杯吗？", options: ["咖啡杯"], sources: []
+  });
+  await flush();
+  assert.equal(get("reply-label").textContent, "想确认一下");
+  assert.deepEqual(get("options").children.map(b => b.textContent), ["咖啡杯"]);
+  assert.doesNotMatch(get("sheet").textContent, /未能完成/);
+  get("options").children[0].fire("click");
+  await flush();
+  assert.equal(points[1].body.question, "咖啡杯");
+  assert.equal(points[1].body.interaction, "direct");
+});
+
 test("切图时取消追问、清掉标记和语音，迟到的响应不能覆盖新图", async () => {
   const {get, points, uploads, clickPoint, speech} = await openDemo();
   clickPoint(40, 30);
@@ -431,10 +450,11 @@ async function openHomeChat(globals = {}) {
     if (tag === "ol") lists.push(node);
     return node;
   }});
-  const rows = () => lists.find(node => node.id === "chat-list").children.map(li => ({
-    role: li["data-role"], kind: li["data-kind"], round: li["data-round"],
-    text: li.children.at(-1).children.at(-1).textContent
-  }));
+  const rows = ({visibleOnly = false} = {}) => lists.find(node => node.id === "chat-list").children
+    .filter(li => !visibleOnly || !li.hidden).map(li => ({
+      role: li["data-role"], kind: li["data-kind"], round: li["data-round"],
+      text: li.children.at(-1).children.at(-1).textContent
+    }));
   const tap = async () => { demo.clickPoint(80, 40); await flush(); };
   const speakers = () => lists.find(node => node.id === "chat-list").children
     .filter(li => li["data-kind"] === "reply").map(li => li.children.at(-1).children[0].textContent);
@@ -635,7 +655,7 @@ test("本机识图不可用兼容新错误码和旧提示，只引导手动填�
     await flush();
     assert.equal(get("reply-heading").textContent, "告诉我它叫什么");
     assert.equal(get("reply-label").textContent, "识图暂不可用");
-    assert.equal(get("reply").textContent, result.text);
+    assert.equal(get("reply").textContent, "暂时无法识图，输入物品名就能继续。");
     assert.equal(get("zoom-detail").hidden, true);
     assert.equal(get("name-detail").hidden, false);
     assert.equal(get("question-form")["data-editing-name"], "true");
@@ -649,6 +669,44 @@ test("本机识图不可用兼容新错误码和旧提示，只引导手动填�
   assert.equal(get("reply-heading").textContent, "画面有点模糊");
   assert.equal(get("zoom-detail").hidden, false);
   assert.equal(rows().some(row => row.role === "user"), false);
+});
+
+test("连续识图故障只显示当前提示，补名时恢复一条历史，不跨用户输入合并", async () => {
+  const {get, points, rows, tap} = await openHomeChat();
+  const text = "暂时无法识图，输入物品名就能继续。";
+  const failVision = async () => {
+    await tap();
+    points.at(-1).resolve({status: "unclear", vision_unavailable: true, text: "本机识别暂不可用。"});
+    await flush();
+    assert.equal(get("reply").textContent, text);
+  };
+  for (let i = 0; i < 3; i++) {
+    await failVision();
+    assert.deepEqual(rows({visibleOnly: true}), []);
+    assert.equal(rows().length, Math.min(i, 1));
+  }
+  get("question").value = "茶杯";
+  get("question-form").fire("submit");
+  await flush();
+  assert.equal(points.at(-1).body.rename, true);
+  const history = [
+    {role: "kanshan", kind: "guide", round: "1", text},
+    {role: "user", kind: "type", round: "4", text: "茶杯"}
+  ];
+  assert.deepEqual(rows({visibleOnly: true}), history);
+  points.at(-1).resolve({...finding("茶杯"), guide: "看看杯沿。"});
+  await flush();
+  await failVision();
+  await failVision();
+  const visible = rows({visibleOnly: true});
+  assert.deepEqual(visible.slice(0, 2), history);
+  assert.equal(visible.filter(row => row.text === text).length, 1);
+  assert.equal(visible.at(-1).kind, "reply");
+  await tap();
+  points.at(-1).resolve({status: "unclear", text: "画面有点糊。", photo_quality: "blurry"});
+  await flush();
+  assert.equal(get("reply").textContent, "画面有点糊。");
+  assert.deepEqual(rows({visibleOnly: true}).filter(row => row.text === text).map(row => row.round), ["1", "5"]);
 });
 
 test("无名点选失败或断网不补占位，成功后保留物品名、快捷追问和真实键入的“这里。”", async () => {
@@ -691,6 +749,7 @@ test("主页有麦克风时也常驻输入和发送，中文选词回车不误�
     assert.equal(form["data-collapsed"], "false");
     assert.equal(get("mic").hidden, false);
     assert.equal(get("voice-dock").hidden, false);
+    assert.equal(get("typing-toggle").hidden, true);
     assert.equal(ask.hidden, false);
   };
   await tap();
@@ -1015,55 +1074,142 @@ function finding(detail, text = detail + "的讲述", author = "作者甲") {
     sources: [{author, title: "谈" + detail, url: "https://www.zhihu.com/question/1/answer/2"}]};
 }
 
-test("刷新恢复照片和出处不重放，首次主动追问沿用点位与选择序号", async () => {
-  const answer = {...finding("保温杯", "杯壁有夹层。", "阿禾"), dialogue: "a".repeat(32), version: 3, selection: 6};
-  let view = {answer, point: {x: .25, y: .7}, history: [
-    {detail: "保温杯", text: "这是保温杯。", message: "", author: "阿禾"},
-    {detail: "保温杯", text: answer.text, message: "为什么能保温？", author: "阿禾"}
-  ], notes: [], photo: "data:image/jpeg;base64,YQ=="};
+test("刷新忽略旧照片与对话，新图从首个点位开始并继续同图追问", async () => {
+  const legacy = {...finding("保温杯", "杯壁有夹层。", "阿禾"), dialogue: "a".repeat(32), version: 3, selection: 6};
+  let reads = 0, writes = 0;
   const homeClient = {
-    dialogue: {read: () => view, clear() {view = null;}, remember(next) {view = next;}},
+    dialogue: {read() { reads++; return {answer:legacy, photo:"data:image/jpeg;base64,YQ=="}; }, remember() { writes++; }},
     getInspirations: async () => ({items: []}),
-    getSession: async () => ({token: "private-test-session", restored: answer.dialogue})
+    getSession: async () => ({token: "private-test-session", restored: legacy.dialogue})
   };
-  const {get, points, requests, uploads, speech, browser} = await openDemo({
-    homeClient, upload: false, globals: {File, atob, Uint8Array}
-  });
-  assert.equal(get("question").disabled, false);
-  assert.equal(get("reply").textContent, answer.text);
-  assert.equal(get("source-credit").textContent.includes("阿禾"), true);
-  assert.equal(speech.current, null);
-  assert.equal(requests.length, 0);
-  get("question").value = "那它还有什么用？";
+  const {get, points, requests, uploads, choose, clickPoint} = await openDemo({homeClient, upload:false});
+  assert.equal(reads, 0);
+  assert.equal(get("reply").textContent, "");
+  assert.equal(get("source-credit").textContent, "");
+  assert.equal(get("surface").disabled, true);
+  assert.deepEqual(requests, []);
+  choose("新照片.png");
+  await flush();
+  clickPoint(60, 40);
+  await flush();
+  assert.equal(points[0].body.version, 1);
+  assert.equal(points[0].body.selection, 1);
+  points[0].resolve({...finding("茶杯"), dialogue:"b".repeat(32)});
+  await flush();
+  get("question").value = "它有什么用？";
   get("question-form").fire("submit");
   await flush();
-  assert.deepEqual(uploads, []);
-  assert.deepEqual(requests, ["/api/explore/point"]);
-  const {x, y, question, version, selection} = points[0].body;
-  assert.deepEqual({x, y, question, version, selection},
-    {x: .25, y: .7, question: "那它还有什么用？", version: 3, selection: 7});
-  assert.equal(view.history.length, 2);
-  points[0].resolve({...finding("保温杯"), dialogue: "b".repeat(32)});
-  await flush();
-  assert.equal(view.history.length, 3);
-  assert.equal(view.answer.dialogue, "b".repeat(32));
-  browser.fire("pointatlas:memory-updated", {detail: {reset: true}});
-  assert.equal(view, null);
+  assert.equal(points.length, 2);
+  assert.equal(points[1].body.question, "它有什么用？");
+  assert.equal(points[1].body.version, 1);
+  assert.equal(points[1].body.selection, 2);
+  assert.deepEqual(uploads,[1]);
+  assert.equal(writes,0);
 });
 
-test("服务端接续已过期，保留问题，不自动上传预览图或重发问题", async () => {
-  const answer = {...finding("保温杯"), dialogue: "a".repeat(32), version: 1, selection: 1};
-  const view = {answer, point: {x: .6, y: .7}, history: [{detail: answer.detail, text: answer.text, message: ""}],
-    notes: [], photo: "data:image/jpeg;base64,YQ=="};
-  const homeClient = {dialogue: {read: () => view, clear() {}}, getInspirations: async () => ({items: []}),
-    getSession: async () => ({token: "private-test-session"})};
-  const {get, requests} = await openDemo({homeClient, upload: false, globals: {File, atob, Uint8Array}});
-  get("question").value = "杯盖呢？";
-  get("question-form").fire("submit");
+test("离线横幅与服务探测共用结果，儿童只提示找家长，恢复后收起", async () => {
+  const {browser,get,requests} = await openDemo({upload:false});
+  browser.fire("offline");
+  assert.match(get("net-banner").textContent,/家长/);
+  assert.doesNotMatch(get("net-banner").textContent,/示例/);
+  browser.fire("pointatlas:health", {detail:{ok:false}});
+  assert.equal(get("net-banner").hidden,false);
+  assert.match(get("net-banner").textContent,/家长/);
+  get("call").setAttribute("data-user-mode","parent");
+  browser.fire("pointatlas:health", {detail:{ok:false}});
+  assert.doesNotMatch(get("net-banner").textContent,/家长/);
+  browser.fire("pointatlas:health", {detail:{ok:true}});
+  assert.equal(get("net-banner").hidden,true);
+  assert.equal(requests.some(path => path.endsWith("/health")), false);
+});
+
+test("独立页复核与家长验证互斥，旧后端不放行，返回前台重新检查且不清照片", async t => {
+  const {mountSoloGate} = await import("../../frontend/assets/solo-gate.mjs");
+  t.mock.timers.enable({apis:["setTimeout"]});
+  globalThis.document = new EventTarget();
+  globalThis.window = new EventTarget();
+  t.after(() => { delete globalThis.document; delete globalThis.window; });
+  const requests = [];
+  t.mock.method(globalThis, "fetch", (path, {signal}) =>
+    new Promise(resolve => requests.push({path, signal, reply: data => resolve({ok:true, json:async () => data})})));
+  const parent = new EventTarget();
+  const dialog = Object.assign(new EventTarget(), {
+    open: false,
+    showModal() { this.open = true; },
+    close() { this.open = false; },
+    querySelector: () => parent
+  });
+  let mode = "child", restricted;
+  const call = {getAttribute: () => mode}, nav = {}, pending = {};
+  const gate = mountSoloGate({call, nav, dialog, pending, openSoloGate: () => gate.suspend(),
+    setExploreRestricted: on => { restricted = on; }});
+  const snapshot = () => [call.inert, nav.inert, restricted, dialog.open];
+  const ready = {app:"ok", moderation:"ready", moderation_reason:"qwen"};
+  assert.deepEqual(snapshot(), [true, true, true, false]);
+  assert.equal(requests[0].path, "/api/explore/health");
+  requests[0].reply({app:"ok", moderation:"ready"});
   await flush();
-  assert.equal(get("question").value, "杯盖呢？");
-  assert.match(get("reply-label").textContent, /过期/);
-  assert.deepEqual(requests, []);
+  assert.deepEqual(snapshot(), [true, true, true, true]);
+  assert.equal(dialog.dispatchEvent(new Event("cancel", {cancelable:true})), false);
+  parent.dispatchEvent(new Event("click"));
+  assert.deepEqual(snapshot(), [true, true, true, false]);
+  document.dispatchEvent(new Event("visibilitychange"));
+  requests.at(-1).reply(null);
+  await flush();
+  assert.equal(dialog.open, false);
+  gate.resume();
+  assert.equal(dialog.open, true);
+  parent.dispatchEvent(new Event("click"));
+  mode = "parent";
+  window.dispatchEvent(new Event("pointatlas:mode-changed"));
+  assert.deepEqual(snapshot(), [false, false, false, false]);
+  mode = "child";
+  window.dispatchEvent(new Event("pointatlas:mode-changed"));
+  assert.deepEqual(snapshot(), [true, true, true, false]);
+  requests.at(-1).reply(ready);
+  await flush();
+  assert.deepEqual(snapshot(), [false, false, false, false]);
+  document.dispatchEvent(new Event("visibilitychange"));
+  assert.deepEqual(snapshot(), [true, true, false, false]);
+  const stale = requests.at(-1);
+  window.dispatchEvent(new Event("offline"));
+  assert.equal(stale.signal.aborted, true);
+  stale.reply(ready);
+  await flush();
+  assert.deepEqual(snapshot(), [true, true, true, true]);
+  window.dispatchEvent(new Event("online"));
+  requests.at(-1).reply(ready);
+  await flush();
+  assert.deepEqual(snapshot(), [false, false, false, false]);
+});
+
+test("家长识别完成即关闭出处流程，后续检索和停止仍在结果卡内工作", async () => {
+  const {calls, stream} = controlledStreams();
+  const {get, clickPoint, document} = await openDemo({stream});
+  get("call").setAttribute("data-user-mode","parent");
+  const meta = element(), parent = element(), slot = get("vf-meta-slot");
+  meta.parentNode = parent;
+  parent.appendChild = slot.appendChild = function(node) { node.parentNode = this; };
+  const query = document.querySelector;
+  document.querySelector = selector => selector === ".reply-meta" ? meta : query(selector);
+  clickPoint(60,40);
+  await flush();
+  assert.equal(get("call")["data-vision-float"],"true");
+  assert.equal(meta.parentNode,slot);
+  calls[0].emit("stage",{stage:"vision"});
+  await flush();
+  assert.equal(get("vision-float").hidden,false);
+  calls[0].emit("recognized",{detail:"杯沿"});
+  await flush();
+  assert.equal(get("vision-float").hidden,true);
+  assert.equal(meta.parentNode,parent);
+  calls[0].emit("searching",{query:"杯沿"});
+  await flush();
+  assert.equal(get("vision-float").hidden,true);
+  assert.equal(get("reply-label").textContent,"正在查知乎");
+  get("stop").fire("click");
+  await flush();
+  assert.equal(calls[0].signal.aborted,true);
 });
 
 test("SSE 解析保留残帧，支持 CRLF、多个事件、多行 JSON 和心跳", () => {
@@ -1731,6 +1877,8 @@ test("实时摄像头下点选先冻结当前帧并上传，同一帧再点不�
   const {get, points, uploads, files, clickPoint} = await openDemo({createElement, globals: {navigator, File}, upload: false});
   get("btn-flip").fire("click");
   await flush();
+  get("media-gate-cam").fire("click");
+  await flush();
   const cam = get("cam");
   cam.videoWidth = 200;
   cam.videoHeight = 100;
@@ -1774,6 +1922,9 @@ test("实时摄像头下点选先冻结当前帧并上传，同一帧再点不�
   assert.equal(get("photo")["data-show"], "still");
   assert.equal(get("resume-live").hidden, false);
   get("resume-live").fire("click");
+  assert.equal(get("media-gate").hidden, false);
+  get("media-gate-cam").fire("click");
+  await flush();
   assert.equal(get("call")["data-frozen"], "false");
   assert.equal(get("photo")["data-show"], "cam");
   assert.equal(get("surface").disabled, false);
@@ -1803,6 +1954,8 @@ test("冻结帧直接点相机重拍时也清掉上一幕的选中状态与证�
   const {get, points, clickPoint} = await openDemo({createElement, globals: {navigator, File}, upload: false});
   get("btn-flip").fire("click");
   await flush();
+  get("media-gate-cam").fire("click");
+  await flush();
   get("cam").videoWidth = 200;
   get("cam").videoHeight = 100;
   clickPoint(60, 40);
@@ -1815,6 +1968,8 @@ test("冻结帧直接点相机重拍时也清掉上一幕的选中状态与证�
   assert.equal(get("source-credit").textContent, "知乎原文 · 作者");
   get("btn-flip").fire("click");
   await flush();
+  get("media-gate-cam").fire("click");
+  await flush();
   assert.equal(get("call")["data-mode"], "camera");
   assert.equal(get("call")["data-frozen"], "false");
   assert.equal(get("source-credit").textContent, "");
@@ -1823,15 +1978,19 @@ test("冻结帧直接点相机重拍时也清掉上一幕的选中状态与证�
   assert.equal(get("zoom-detail").hidden, true);
 });
 
-test("摄像头被拒时显示空状态并给出提示", async () => {
+test("摄像头被拒时显示空状态并用授权卡给出提示，不重复弹 toast", async () => {
   const navigator = {mediaDevices: {getUserMedia: async () => { throw new Error("denied"); }}};
   const {get} = await openDemo({globals: {navigator}, upload: false});
   get("btn-flip").fire("click");
   await flush();
   assert.equal(get("media-gate").hidden, false);
+  get("media-gate-cam").fire("click");
+  await flush();
+  assert.equal(get("media-gate").hidden, false);
+  assert.match(get("media-gate-tip").textContent, /网站设置/);
+  assert.doesNotMatch(get("upload-error").textContent, /摄像头没打开/);
   assert.equal(get("call")["data-mode"], "still");
   assert.equal(get("call")["data-frozen"], "false");
-  assert.match(get("upload-error").textContent, /摄像头没打开/);
   assert.equal(get("empty").hidden, false);
   assert.equal(get("surface").disabled, true);
 });
@@ -1850,6 +2009,8 @@ test("初次加载不申请权限。点相机才打开偏好镜头，再点才�
   assert.equal(get("btn-flip")["aria-label"], "打开相机");
   get("btn-flip").fire("click");
   await flush();
+  get("media-gate-cam").fire("click");
+  await flush();
   assert.equal(calls.length, 1);
   assert.equal(calls[0].video.facingMode.ideal, "user");
   assert.equal(calls[0].audio, false);
@@ -1859,6 +2020,8 @@ test("初次加载不申请权限。点相机才打开偏好镜头，再点才�
   assert.equal(get("empty-title").textContent, "点点画面里好奇的地方");
   assert.equal(get("btn-flip")["aria-label"], "反转镜头");
   get("btn-flip").fire("click");
+  await flush();
+  get("media-gate-cam").fire("click");
   await flush();
   assert.equal(calls.length, 2);
   assert.equal(calls[1].video.facingMode.ideal, "environment");
@@ -1875,6 +2038,9 @@ test("手动选择同时开启时先启动相机，麦克风授权或拒绝不�
   }}};
   const {get} = await openDemo({globals: {navigator}, upload: false});
   get("btn-flip").fire("click");
+  await flush();
+  assert.equal(get("media-gate").hidden, false);
+  get("media-gate-cam").fire("click");
   await flush();
   assert.equal(get("media-gate").hidden, false);
   get("media-gate-agree").fire("click");
@@ -2325,13 +2491,19 @@ test("方案 A：支持语音时默认收起打字框，点击键盘按钮或改
   assert.equal(get("question-form")["data-collapsed"], "true");
 
   // 点击右侧「打字」切换按钮展开输入框
+  assert.equal(get("typing-toggle").hidden, false);
+  assert.equal(get("typing-toggle")["aria-controls"], "question-form");
   get("typing-toggle").fire("click");
   assert.equal(get("question-form")["data-collapsed"], "false");
   assert.equal(get("typing-toggle")["aria-pressed"], "true");
+  assert.equal(get("typing-toggle")["aria-expanded"], "true");
+  assert.equal(get("typing-toggle").hidden, true);
 
-  // 再次点击收起
-  get("typing-toggle").fire("click");
+  // 文字框展开后，轻点麦克风切回语音。
+  get("mic").fire("click", {detail: 0});
   assert.equal(get("question-form")["data-collapsed"], "true");
+  assert.equal(get("typing-toggle").hidden, false);
+  assert.equal(get("typing-toggle")["aria-expanded"], "false");
 
   // 点击顶部「改名称」自动展开输入框并进入改名态
   get("name-detail").fire("click");
@@ -2473,6 +2645,8 @@ test("选图立即收起授权提示，迟到的摄像头结果不会再请求�
   const {get, choose} = await openDemo({globals: {navigator}, upload: false});
   get("btn-flip").fire("click");
   await flush();
+  get("media-gate-cam").fire("click");
+  await flush();
   get("media-gate-agree").fire("click");
   assert.equal(get("media-gate").hidden, false);
   choose("photo.png");
@@ -2497,9 +2671,14 @@ test("先不用只暂缓提示，拒绝权限的晚到结果不重新弹窗", as
   await flush();
   assert.equal(get("media-gate").hidden, false);
   get("media-gate-cam").fire("click");
+  await flush();
+  assert.equal(get("media-gate").hidden, false);
+  get("media-gate-cam").fire("click");
+  await flush();
   get("media-gate-close").fire("click");
   pending.resolve(Promise.reject(new Error("denied")));
   await flush();
+  assert.equal(calls, 2);
   assert.equal(get("media-gate").hidden, true);
   assert.match(document.cookie, /pa_media_deferred=1;.*max-age=86400/);
   assert.doesNotMatch(document.cookie, /pa_media_consent/);
@@ -2936,8 +3115,9 @@ test("印章落盘后派发 pointatlas:discovered，初次发现与答对挑战�
   assert.equal(events[2].detail.url, "");
 });
 
-test("知乎暂无合适出处时自动突出「去知乎发问」反哺入口", async () => {
+test("知乎暂无合适出处时自动突出「去知乎发问」反哺入口（仅家长）", async () => {
   const {get, clickPoint, points} = await openDemo();
+  get("call").setAttribute("data-user-mode", "parent");
   clickPoint(50, 50);
   await flush();
   points[0].resolve({
@@ -2951,6 +3131,20 @@ test("知乎暂无合适出处时自动突出「去知乎发问」反哺入口",
   get("ask-zhihu-trigger").fire("click");
   assert.equal(get("zhihu-ask-card").hidden, false);
   assert.match(get("zhihu-ask-draft").value, /日晷/);
+});
+
+test("儿童态无来源不显示去知乎发问，仍保留重拍与追问入口", async () => {
+  const {get, clickPoint, points} = await openDemo();
+  clickPoint(50, 50);
+  await flush();
+  points[0].resolve({
+    status: "no_match", detail: "日晷", mode: "observation", narration: "none",
+    text: "我找到的帖子还不足以解释你问的这一处。", sources: []
+  });
+  await flush();
+  assert.equal(get("ask-zhihu-trigger").hidden, true);
+  assert.equal(get("zhihu-ask-card").hidden, true);
+  assert.equal(get("quiz-bar").hidden, false);
 });
 
 function externalAnchor(href) {
@@ -3054,7 +3248,8 @@ test("独立探索页：儿童点外链先提醒，家长点外链确认后才�
   assert.equal(get("link-gate").getAttribute("data-kind"), "reminder");
   assert.equal(get("link-gate-title").textContent, "儿童模式提醒");
   assert.equal(get("link-gate-note").textContent, reminder);
-  assert.equal(get("link-gate-url").hidden, true);
+  assert.equal(get("link-gate-url").hidden, false);
+  assert.equal(get("link-gate-url").textContent, "将前往：zhihu.com");
   assert.equal(get("link-gate-cancel").hidden, true);
   assert.equal(get("link-gate-ok").textContent, "知道了");
   get("link-gate-ok").fire("click");
@@ -3138,23 +3333,30 @@ test("未认出物体且未发起检索时，来源不误报检索无结果", as
   assert.doesNotMatch(summary, /暂无合适原文/);
 });
 
-test("摄像头及上传错误依次显示五秒，新的提示替换旧提示并重新计时", async () => {
+test("上传错误依次显示五秒，新的提示替换旧提示并重新计时", async () => {
   const time = fakeClock();
   const navigator = {mediaDevices: {getUserMedia: async () => { throw new Error("denied"); }}};
   const {get, uploads} = await openDemo({globals: {navigator, ...time.globals}, upload: false});
   get("btn-flip").fire("click");
   await flush();
+  get("media-gate-cam").fire("click");
+  await flush();
   const toast = get("upload-error");
-  assert.match(toast.textContent, /摄像头没打开/);
+  assert.equal(get("media-gate").hidden, false);
+  assert.equal(toast.textContent, "");
+  let first = true;
   for (const file of [
     {type: "text/plain", size: 10},
     {type: "image/png", size: 9 * 1024 * 1024}
   ]) {
-    time.advance(4999);
-    assert.equal(toast.hidden, false);
+    if (!first) {
+      time.advance(4999);
+      assert.equal(toast.hidden, false);
+    }
     get("upload").files = [file];
     get("upload").fire("change");
     assert.equal(toast.textContent, imageError(file));
+    first = false;
   }
   time.advance(4999);
   assert.equal(toast.hidden, false);

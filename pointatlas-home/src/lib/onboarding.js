@@ -46,8 +46,8 @@ export function resetTutorial(variant) {
   writeJSON(KEYS.tutorial, map)
 }
 
-export function requestTutorial(variant) {
+export function requestTutorial(variant, { restart = false } = {}) {
   if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return
-  resetTutorial(variant)
+  if (restart) resetTutorial(variant)
   window.dispatchEvent(new CustomEvent('pointatlas:tutorial-start', { detail: { variant } }))
 }

@@ -117,7 +117,7 @@ function makeGeometry(size = 32, talkSize = size * 4.8) {
 // 逐字对齐 explore.test.cjs 的 openDemo，额外：avatarFrame 时叠加几何桩；fakeTimers 时注入假定时器。
 async function openMascotDemo({stream, customSpeech, Audio, AudioContext, createElement = createElementStub,
                          globals = {}, upload = true, visualViewport, avatarFrame = true,
-                         fakeTimers = true, motion = false, geometry = makeGeometry()} = {}) {
+                         fakeTimers = true, motion = false, geometry = makeGeometry(), scrollport = null} = {}) {
   const elements = new Map();
   const browser = element();
   const get = id => {
@@ -212,7 +212,7 @@ async function openMascotDemo({stream, customSpeech, Audio, AudioContext, create
   const document = {getElementById: get, createElement,
     querySelectorAll: () => [],
     querySelector: selector => (selector === ".sheet-card" ? get("sheet-card")
-      : selector === ".nudge-avatar" ? frame : null)};
+      : selector === ".nudge-avatar" ? frame : selector === ".island-inner" ? scrollport : null)};
   const raf = fn => timers.setTimeout(() => fn(timers.now()), 16);
   const caf = id => timers.clearTimeout(id);
   const win = Object.assign(browser, {innerWidth: geometry.vw, innerHeight: geometry.vh,
@@ -450,4 +450,60 @@ test("讲完交接头像时再次点选，上一轮的清理不能把新一轮�
   assert.equal(h.avatar.hasAttribute("data-talking"), false);
   assert.notEqual(h.get("kanshan-3d").style.opacity, "0");
   assert.equal(h.frame.getAttribute("data-live"), "false");
+});
+
+test("3D 讲述按聊天视口和吸顶栏裁切，滚回、收起再展开和转场时同步跟随", async () => {
+  const geometry = makeGeometry();
+  const scrollport = element();
+  scrollport.getBoundingClientRect = () => ({left:300, right:900, top:200, bottom:740, width:600, height:540});
+  const h = await openMascotDemo({
+    geometry, scrollport, motion:true,
+    globals: {getComputedStyle: () => ({overflowY:"auto", getPropertyValue: () => ""})}
+  });
+  const head = scrollport.children.find(node => node.className === "chat-thread-head");
+  head.getClientRects = () => [{}];
+  head.getBoundingClientRect = () => ({bottom:270});
+  await reachTalking(h, LONG_TALK);
+  assert.equal(h.snap().avTalk, "true");
+  // 32px 的框放大后头部高于 pip，上沿必须允许负 inset。
+  const checkClip = () => {
+    const inset = h.avatar.style.clipPath.match(/(-?[.\d]+)px/g).map(parseFloat);
+    const box = h.avatar.getBoundingClientRect();
+    assert.deepEqual(inset, [270 - box.top, box.right - 900, box.bottom - 740, 300 - box.left]);
+  };
+  checkClip();
+  geometry.frameBase.top = 205;
+  await h.wait(48);
+  assert.equal(h.avatar.style.clipPath, "inset(50%)");
+  geometry.frameBase.top = 786;
+  await h.wait(48);
+  checkClip();
+  h.frame.shown = false;
+  await h.wait(1000);
+  assert.equal(h.avatar.getAttribute("data-viewport-clipped"), "true");
+  h.frame.shown = true;
+  geometry.frameBase.top = 340;
+  await h.wait(48);
+  assert.equal(h.avatar.hasAttribute("data-viewport-clipped"),false);
+  checkClip();
+  h.clickPoint(120,55);
+  await h.wait(1200);
+  assert.equal(h.avatar.style.clipPath,"");
+  assert.equal(h.avatar.hasAttribute("data-viewport-clipped"),false);
+});
+
+test("头像交回 2D 的淡出过程中上翻，3D 不留在原位置", async () => {
+  const geometry = makeGeometry(48,48);
+  const h = await openMascotDemo({geometry,motion:true});
+  await reachTalking(h);
+  await h.wait(215);
+  assert.equal(h.snap().avTalk,"true");
+  assert.equal(h.get("kanshan-3d").style.opacity,"0");
+  const top = h.snap().ty;
+  geometry.frameBase.top -= 84;
+  await h.wait(40);
+  assert.equal(h.snap().ty,top - 84);
+  await h.wait(400);
+  assert.equal(h.snap().avHome,"true");
+  assert.equal(h.frame.getAttribute("data-live"),"true");
 });

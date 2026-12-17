@@ -1,19 +1,46 @@
-/* 冻结或选图后沿用 CameraStart 的取景底色。纯灵感会清空 subject.src。 */
+/* 弹层和探索舞台是同级元素，共用照片结果页的色板。 */
+.home[data-page="explore"] {
+  --result-page: var(--atlas-page);
+  --result-paper: #fff;
+  --result-ink: var(--atlas-ink);
+  --result-blue: var(--atlas-blue);
+  --result-wash: var(--atlas-wash);
+  --result-amber: #ffda66;
+}
+
+/* 冻结或选图后回到雾蓝底。纯灵感会清空 subject.src。 */
 .home[data-page="explore"]:not(:has(.point-start, .camera-start))
   > .explore-root:has(#call[data-no-media="false"] #photo[data-show="still"] > #subject[src]:not([src=""])) {
-  --result-night: #142132;
-  --result-paper: #fffdf7;
-  --result-ink: #183659;
-  --result-blue: #1165d5;
-  --result-wash: #eaf3ff;
-  --result-amber: #ffda66;
-  background: var(--result-night);
+  background: var(--result-page);
 
   & ~ .brand-bottom { display: none; }
 
+  /* 舞台内的设备授权和本机设置；页面级弹窗见 page-dialogs.css。 */
+  & #call #memory-island[data-open="true"] { background: rgb(10 24 40 / 68%); }
+  & #call #memory-panel,
+  & #call #media-gate {
+    background: var(--result-paper);
+    color: var(--result-ink);
+    border: 0;
+    border-radius: 24px;
+    box-shadow: 0 16px 52px rgb(0 0 0 / 24%);
+  }
+  & #call #memory-panel .settings-head::before { content: none; }
+  & #call #media-gate .pill.small {
+    background: var(--result-wash);
+    color: var(--result-ink);
+    border: 0;
+    box-shadow: none;
+  }
+  & #call #media-gate .pill.small.solid {
+    background: var(--result-blue);
+    color: #fff;
+  }
+  & #call #media-gate .pill.small.solid:hover { background: #0956be; }
+
   /* 保留舞台边框占位。照片尺寸、缩放、标记与点选坐标均由 layoutFrame 管理。 */
   & #call, & #stage {
-    background: var(--result-night);
+    background: var(--result-page);
     border-color: transparent;
     box-shadow: none;
   }
@@ -22,34 +49,31 @@
   & .scrapbook-decor > *, & #guide .sheet-card::before {
     display: none;
   }
-  & #subject { object-fit: contain; }
-  & #stage-tools .icon-btn {
-    color: white;
-    background: rgb(33 53 78 / 92%);
-    border: 1px solid rgb(255 255 255 / 20%);
-    border-radius: 50%;
-    box-shadow: 0 2px 10px rgb(0 0 0 / 15%);
+  & #stage { background: var(--atlas-grid), var(--result-page); }
+  & #photo {
+    border-radius: 18px;
+    box-shadow: 0 6px 23px #12325717;
   }
-  & #stage-tools .icon-btn:hover { background: #345173; }
-  & #stage-tools #resume-live {
-    background: var(--result-amber);
-    color: var(--result-ink);
-    border-color: transparent;
-    border-radius: 22px;
-  }
-  & #stage-tools #resume-live:hover { background: #ffe694; }
-  & #stage-tools #exit-example {
-    min-height: 44px;
-    padding: 0 16px;
-    color: #ffdf79;
-    background: #20344b;
-    border: 1px solid #ffffff40;
+  & #subject { object-fit: contain; border-radius: 16px; }
+  & #stage-tools :is(.icon-btn, .full-view, #exit-example, #resume-live) {
+    color: #164c88;
+    background: #fff;
+    border: 1px solid var(--atlas-rule);
     border-radius: 999px;
+    box-shadow: var(--atlas-lift);
+  }
+  & #stage-tools :is(.icon-btn, .full-view, #exit-example, #resume-live):hover {
+    background: #f6faff;
+    border-color: #9ac6f7;
+    color: #0956be;
+  }
+  & #stage-tools :is(.full-view, #exit-example) {
+    min-height: 44px;
+    padding: 0 15px;
     font: 600 15px var(--body);
     white-space: nowrap;
-    box-shadow: none;
   }
-  & #stage-tools #exit-example:hover { background: #355677; }
+  & #stage-tools #resume-live[data-emphasis="true"] { background: var(--result-blue); color: white; }
   & #example-ready small {
     display: block;
     margin-top: 8px;
@@ -73,11 +97,11 @@
   /* 同一张纸上只保留一层标题和正文。桌面从顶部开始读，手机沿用抽屉。 */
   & .scrapbook-decor {
     background: var(--result-paper);
-    border: 0;
+    border: 1px solid var(--atlas-rule);
     border-radius: 24px;
-    box-shadow: 0 8px 28px rgb(0 0 0 / 14%);
+    box-shadow: 0 6px 25px #17334310;
   }
-  & #chat-thread:not(:has(.chat-msg)) { display: none; }
+  & #chat-thread:not(:has(.chat-msg:not([hidden]))) { display: none; }
   & #chat-list .chat-bubble {
     border: 0;
     border-radius: 16px 16px 16px 4px;
@@ -110,30 +134,131 @@
   & #guide[data-lookup-outcome] #reply { font-size: 16px; }
   & #guide[data-lookup-outcome] #guide-actions { margin-top: 12px; }
   & #guide-nudge-card .nudge-kicker {
-    font: 600 14px/1.5 var(--body);
+    font: 600 var(--atlas-meta-size)/1.5 var(--body);
     color: #165bb4;
   }
   & #guide-nudge { color: var(--result-ink); text-shadow: none; line-height: 1.65; }
-  /* 头像既是飞行终点也是讲话位置。正文出现和换回线稿都不挪动它。 */
-  @media (min-width: 900px) and (min-height: 560px) {
-    & #island[data-state="sheet"] #guide,
-    & #guide-nudge-card,
-    & #guide-nudge-card .nudge-body { animation: none; }
-    /* 留住本轮的阅读位置，出处收拢时不把上一轮对话从顶端挤回来。 */
-    & #island[data-state="sheet"] #guide:has(#guide-nudge:not([hidden])) {
-      min-height: calc(var(--result-room, 0px) - 54px);
-    }
-    & #guide-nudge-card { align-items: flex-start; min-height: 56px; }
-    & #guide-nudge-card .nudge-body { margin-left: 0; }
-    & #guide-nudge-card .nudge-avatar {
-      width: 48px;
-      height: 48px;
+  /* 讲述中不再给 guide 顶部垫 120px：首页结果态的看山头像固定 48px 不放大，
+     垫高只会在聊天气泡与回答卡之间留出一段空隙（说完才消失）。 */
+  & #island[data-state="sheet"] #guide:has(.nudge-card[data-talking="true"]) { padding-top: 0; }
+  /* 全屏对话（#call[data-chat-full="true"]）：整屏容器、吸顶头、气泡与底部标签统一到结果页雾蓝底。 */
+  & #call[data-chat-full="true"] .island,
+  & #call[data-chat-full="true"] .island[data-state="sheet"] {
+    background: var(--result-page);
+  }
+  & #call[data-chat-full="true"] .chat-thread-head {
+    background: var(--result-page);
+    border-bottom: 1px solid var(--atlas-rule);
+    box-shadow: none;
+  }
+  & #call[data-chat-full="true"] .chat-thread-title {
+    color: var(--result-ink);
+    font: 700 1.125rem/1.2 var(--body);
+    letter-spacing: .04em;
+  }
+  & #call[data-chat-full="true"] .chat-thread-head .chat-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0 18px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--result-blue);
+    color: #fff;
+    box-shadow: none;
+    font: 700 .9375rem/1 var(--body);
+    letter-spacing: .02em;
+  }
+  & #call[data-chat-full="true"] .chat-thread-head .chat-close:hover:not(:disabled) { background: #0956be; }
+  & #call[data-chat-full="true"] .chat-thread-head .chat-close:focus-visible {
+    outline: 2px solid var(--result-blue);
+    outline-offset: 2px;
+  }
+  & #call[data-chat-full="true"] #chat-list .chat-bubble {
+    box-shadow: var(--atlas-lift);
+  }
+  & #call[data-chat-full="true"] #chat-list .chat-bubble .chat-text { color: var(--result-ink); }
+  & #call[data-chat-full="true"] #chat-list [data-role="user"] .chat-bubble .chat-text { color: #fff; }
+  & #call[data-chat-full="true"] #chat-list .chat-bubble .nudge-kicker {
+    font: 600 14px/1.5 var(--body);
+    color: #165bb4;
+    letter-spacing: 0;
+  }
+  & #call[data-chat-full="true"] #guide-nudge-card .nudge-kicker {
+    font: 600 14px/1.5 var(--body);
+    color: #165bb4;
+  }
+  & #call[data-chat-full="true"] #guide-nudge { color: var(--result-ink); }
+  & #call[data-chat-full="true"] .island:is([data-state="idle"], [data-state="intro"]) .chat-list:empty::after {
+    background: var(--result-paper);
+    border: 0;
+    border-radius: 16px;
+    color: #506a85;
+    box-shadow: var(--atlas-lift);
+  }
+  & #call[data-chat-full="true"] #island > .dock-above {
+    & .nudge-set .options > *,
+    & .nudge-set .zhihu-q-banner,
+    & .nudge-set .zhihu-ask-trigger,
+    & .nudge-set .bar-options .h-chip {
+      height: 46px;
+      min-width: 0;
+      padding: 0 12px;
+      gap: 8px;
+      border: 1px solid #d6e4f3;
+      border-radius: 16px;
+      background: #f2f7fe;
+      color: #1e5793;
+      box-shadow: none;
+      font: 600 var(--atlas-meta-size)/1.25 var(--body);
+      text-shadow: none;
       transform: none;
       animation: none;
-      border: 1px solid #d7e8f9;
     }
-    & #guide-nudge-card .nudge-avatar img { width: 40px; margin-top: 3px; }
-    & #guide-nudge-card .nudge-avatar[data-live="false"] img { opacity: 0; transform: none; }
+    & .nudge-set .options > *:hover:not(:disabled),
+    & .nudge-set .zhihu-q-banner:hover,
+    & .nudge-set .zhihu-ask-trigger:hover:not(:disabled),
+    & .nudge-set .bar-options .h-chip:hover:not(:disabled) { background: #e2effe; }
+    & .nudge-set .options > *:disabled,
+    & .nudge-set .zhihu-ask-trigger:disabled,
+    & .nudge-set .bar-options .h-chip:disabled { opacity: .64; }
+    & .trail-bar {
+      border: 1px solid #d6e4f3;
+      border-radius: 16px;
+      background: #fff;
+      box-shadow: none;
+    }
+    & .trail-set > *,
+    & .trail-track .pill {
+      border: 1px solid #d6e4f3;
+      border-radius: 12px;
+      background: var(--result-wash);
+      color: #1e5793;
+      box-shadow: none;
+    }
+  }
+  /* 双栏和手机全屏共用固定的头像框，讲述和换回线稿都不挪动它。 */
+  & #guide-nudge-card { align-items: flex-start; min-height: 56px; animation: none; }
+  & #guide-nudge-card .nudge-body { margin-left: 0; animation: none; }
+  & #guide-nudge-card .nudge-avatar {
+    width: 48px;
+    height: 48px;
+    transform: none;
+    animation: none;
+    border: 1px solid #d7e8f9;
+  }
+  & #guide-nudge-card .nudge-avatar img { width: 40px; margin-top: 3px; }
+  & #guide-nudge-card .nudge-avatar[data-live="false"] img { opacity: 0; transform: none; }
+  /* 全屏对话覆盖了舞台。只让已进入头像框的 3D 讲述画布浮到对话层上方。 */
+  &:not(.is-settings-open) #call[data-chat-full="true"]
+    #avatar[data-mascot="3d"][data-talking="true"][data-inframe="true"][data-home="false"]:not([data-viewport-clipped="true"]) {
+    visibility: visible;
+    opacity: 1 !important;
+    z-index: 66;
+  }
+  @media (min-width: 900px) and (min-height: 560px) {
+    & #island[data-state="sheet"] #guide { animation: none; }
     & #island[data-state="sheet"] #guide .sheet-card > * {
       animation: cell-content 200ms ease-out both;
     }
@@ -235,6 +360,8 @@
   & #name-detail:hover, & #guide-actions .pill:hover, & #dock .kbd-toggle:hover,
   & .dock-above .nudge-set button:not(:disabled):hover { background: #e7f2fd; }
   & #guide-actions { gap: 10px; }
+  /* 按钮已有完整触控区，旧的扩展热区会触发正文滚动和「往下看」。 */
+  & #guide-actions .pill.small::after { content: none; }
   & #guide-actions #offline-discovery { min-height: 44px; }
   & #guide-actions :is(#zoom-detail, #offline-discovery):not(:disabled),
   & #guide-actions:not(:has(#offline-discovery:not([hidden]))) #retry:not(:disabled) {
@@ -324,12 +451,13 @@
   & #ask:not(:disabled):hover, & #guide-actions :is(#zoom-detail, #offline-discovery):not(:disabled):hover,
   & #guide-actions:not(:has(#offline-discovery:not([hidden]))) #retry:not(:disabled):hover { background: #0956be; }
 
-  /* 双栏和全屏对话只滚动消息列表，窄屏半开的抽屉仍在正文内滚动。 */
+  /* 外层滚动历史。手机全屏对话沿用单列滚动。 */
   & #call #island[data-state="sheet"] .island-inner {
     scrollbar-color: #bccddd transparent;
     scrollbar-width: thin;
   }
   & #call[data-chat-full="true"] #island[data-state="sheet"] #guide :is(.sheet-card, #sheet) {
+    flex: none;
     min-width: 0;
     max-height: none;
     overflow: visible;
@@ -366,19 +494,68 @@
     }
     & .nudge-set :is(#quiz-trigger, #radar-btn)::after { content: none; }
   }
-  @media (max-width: 639px) {
-    & #call[data-example]:not([data-chat-full="true"]) #island[data-state="sheet"] #chat-toggle {
-      left: auto;
-      right: 0;
-      bottom: calc(100% + 10px);
-      padding-inline: 12px;
+  @media (max-width: 899px) and (min-height: 620px) {
+    /* 紧凑结果页：把工具排和左侧「对话」胶囊作为一整组水平居中。
+       脚本按对话胶囊宽度写回 --pa-tools-center-shift = (对话宽 + 8px 间距) / 2；
+       工具排以舞台中线定位、左移自身一半，再右移半个组合宽，整组中心正好落在视口中线。 */
+    & #call:not([data-chat-full="true"]):has(#island[data-state="sheet"]) #stage-tools {
+      left: 50%;
+      right: auto;
+      transform: translateX(calc(-50% + var(--pa-tools-center-shift, 0px)));
     }
   }
   @media (min-width: 900px) and (min-height: 560px) {
-    & #call #island[data-state="sheet"] #guide :is(.sheet-card, #sheet) {
+    /* 矮屏及未识别提示由整列滚动，避免标题和操作挤掉正文。 */
+    & #call #island[data-state="sheet"] #guide,
+    & #call #island[data-state="sheet"] #guide .sheet-card,
+    & #call #island[data-state="sheet"] #guide #sheet {
+      flex: none;
       min-width: 0;
       max-height: none;
       overflow: visible;
+    }
+    /* 正常讲述保留本轮提问和头像的位置。正文与出处共享滚动区，
+       原帖截图晚加载时也不会把头像、标题、证据链和输入栏顶出视口。 */
+    & #call #island[data-state="sheet"] #guide:not([data-scroll-card], [data-lookup-outcome], [data-point-unclear="true"]) {
+      /* followCurrentTurn 最多保留 86px 的提问，--result-room 已扣除内边距。 */
+      height: calc(var(--result-room, 100%) - 80px);
+      & .sheet-card, & #sheet {
+        flex: 1 1 auto;
+        min-height: 0;
+      }
+      & #guide-nudge-card, & #guide-head-bar, & .sheet-bottom { flex: none; }
+      /* 依据已经可读时，不再让上一段过程动画的尾帧挤占正文。 */
+      &:has(#source-receipt:not([hidden])) .sheet-bottom:has(#chain:not([data-state="done"])) {
+        display: none;
+      }
+      & #sheet {
+        overflow: hidden auto;
+        overscroll-behavior-y: auto;
+        scrollbar-width: thin;
+        scrollbar-color: #98b8dc transparent;
+        mask-image: none;
+        scroll-padding-block: 4px;
+      }
+      /* 旧提示浮在卡底会遮住依据。把它放在看山名字旁边。 */
+      & .sheet-card::after { content: none; }
+      &:has(#sheet[data-more="true"]) #guide-nudge-card .nudge-kicker::after {
+        content: "往下看 ↓";
+        margin-left: 12px;
+        font-size: 13px;
+        font-weight: 500;
+        color: #43688e;
+      }
+      @media (min-height: 710px) {
+        & #sheet:has(#guide-actions:not([hidden])) { scroll-padding-bottom: 56px; }
+        & #guide-actions {
+          position: sticky;
+          bottom: 0;
+          z-index: 1;
+          margin-top: 0;
+          padding-top: 8px;
+          background: var(--result-paper);
+        }
+      }
     }
     & .scrapbook-decor { top: calc(var(--bar-edge) + 22px); }
     & #island {
@@ -455,4 +632,152 @@
     }
     & #guide[data-offline-offer] #guide-actions { margin-top: 12px; }
   }
+
+  @media (max-width: 599px) and (max-height: 700px) {
+    /* 短屏中，点位旁的看山只占一个触控区，避免头部伸到导航下方。 */
+    & #call:has(#guide[data-point-unclear], #guide[data-lookup-outcome])
+      #avatar[data-home="false"]:not([data-talking="true"], [data-diving="true"]) {
+      & .mascot-3d, & .mascot-hit { width: 108px; height: 108px; }
+      & .mascot-hit { clip-path: ellipse(35% 48% at 50% 49%); }
+    }
+  }
+  /* 手机抽屉先放下原因和两个操作，完整示例说明留给全屏对话。 */
+  @media (max-width: 899px), (max-height: 559px) {
+    & #call:not([data-chat-full="true"]) #island[data-state="sheet"] #guide[data-lookup-outcome] {
+      & #offline-hint { display: none; }
+      & #guide-head-bar { padding: 3px 10px; }
+      & .guide-title-row { gap: 4px; }
+      & #peek-title { font-size: 16px; }
+      & #sheet { padding: 0 12px 6px; }
+      & #reply { font: 400 15px/1.5 var(--body); margin: 0; padding: 0; }
+      & #guide-actions { margin-top: 7px; }
+      & #guide-actions .pill { min-height: 44px; padding-inline: 12px; }
+    }
+  }
+  /* 命名卡的小头像只在舞台看山收起或被全屏对话挡住时补位。 */
+  & #call:has(#avatar:is([data-home="true"], [data-hide="true"])),
+  & #call[data-chat-full="true"]:not(:has(#avatar[data-talking="true"][data-inframe="true"])) {
+    --name-card-portrait: "";
+  }
+  /* 识图不可用时只呈现一张点选卡。输入名称继续当前照片，示例是次选。 */
+  & #call #island[data-state="sheet"] #guide[data-point-unclear="true"][data-offline-offer] {
+    & .sheet-card {
+      --inset: 16px;
+      background: var(--result-wash);
+      border-radius: 18px;
+      border: 0;
+      padding: 10px var(--inset) 16px;
+      gap: 0;
+    }
+    & .sheet-card::before, & #peek-sub, & .sheet-bottom { display: none; }
+    & #guide-head-bar, & #sheet {
+      background: transparent;
+      border: 0;
+      padding: 0;
+    }
+    & #drawer-handle { min-height: 44px; gap: 8px; padding: 0; align-items: center; }
+    & #drawer-handle::before {
+      content: var(--name-card-portrait, none);
+      flex: 0 0 26px;
+      height: 36px;
+      background: url("/assets/kanshan-line-front.png") no-repeat center / contain;
+    }
+    & #peek-title {
+      font: 600 19px/1.4 var(--body);
+      color: var(--result-ink);
+      white-space: normal;
+    }
+    & #peek-more { color: #476788; padding: 0 2px; }
+    & #reply {
+      font: 400 16px/1.55 var(--body);
+      color: #395875;
+      padding: 0;
+      margin: 0;
+    }
+    & #point-detail:not([hidden]) {
+      margin: 14px 0 0;
+      border-radius: 12px;
+      max-height: none;
+    }
+    & #guide-actions {
+      margin: 14px 0 0;
+      gap: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      animation: none;
+    }
+    & #guide-actions .pill {
+      flex: 1 1 auto;
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 14px;
+      font: 600 15px/1.35 var(--body);
+      white-space: nowrap;
+    }
+    & #name-detail { color: white; background: var(--result-blue); border: 1px solid transparent; }
+    & #name-detail:hover { background: #0956be; }
+    & #offline-discovery:not(:disabled) {
+      color: #285785;
+      background: #ffffffc9;
+      border: 1px solid #c4d8ef;
+    }
+    & #offline-discovery:not(:disabled):hover { background: white; }
+    @media (max-width: 899px), (max-height: 559px) {
+      /* 小屏卡片直接放在雾蓝底上，换成白底区分操作范围。 */
+      & .sheet-card {
+        --inset: 12px;
+        padding-block: 4px 12px;
+        background: var(--result-paper);
+        box-shadow: inset 0 0 0 1px var(--atlas-rule), var(--atlas-lift);
+      }
+      & #peek-title { font-size: 18px; }
+      & #reply { font-size: 15px; }
+      & #guide-actions { gap: 8px; margin-top: 10px; }
+      & #guide-actions .pill { padding-inline: 8px; font-size: 14px; }
+      & #offline-discovery:not(:disabled) { background: var(--atlas-wash); border-color: transparent; }
+    }
+  }
+  & #island:has(#guide[data-point-unclear="true"][data-offline-offer]) #dock {
+    border-color: #8cb9ee;
+    &:focus-within { border-color: var(--result-blue); }
+  }
+}
+
+/* 儿童复核离线时仍然使用原点选、讲解和出处组件。 */
+.home[data-limited] {
+  background: var(--result-page);
+  --topbar-h: 68px;
+}
+.home[data-limited] > .explore-root:not(:has(#call[data-example])) { visibility: hidden; }
+.home[data-limited] .explore-loading { color: var(--result-ink); }
+.home[data-limited] #call :is(#btn-album, #btn-flip, #resume-live, #frame-select, #drag-indicator,
+  #dock, .dock-above, #trail-bar, #example-journal, #radar-quick-btn, #hot-sparks, #memory-island,
+  #name-detail, #quiz-card, #media-gate, #zoom-detail, #offline-discovery) { display: none !important; }
+.example-access {
+  position: fixed;
+  z-index: 116;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: var(--result-ink);
+  font: 600 15px/1.3 var(--body);
+  background: white;
+  box-shadow: var(--atlas-lift);
+  padding: 5px 5px 5px 18px;
+  border-radius: 999px;
+  border: 1px solid var(--atlas-rule);
+  white-space: nowrap;
+}
+.example-access button {
+  font: inherit;
+  background: var(--result-blue);
+  color: #fff;
+  border: 0;
+  border-radius: 999px;
+  padding: 0 16px;
+  min-height: 44px;
+  cursor: pointer;
 }

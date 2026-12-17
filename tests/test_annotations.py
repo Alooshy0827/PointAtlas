@@ -1,23 +1,9 @@
-"""家长语音批注：存储 / 边界 / 投影端播放顺序。
-
-要锁住的不变量：
-1. **单页最多 5 条、单条最长 30 秒**——多了会变成"每翻一页先听三分钟妈妈
-   说话"，反而打断阅读。
-2. **静音/家长静音时批注必须一起跳过**：不能出现"故事没声、批注有声"
-   这种半残状态。
-3. **批注排在故事之前**，且指读高亮要等故事真正开口才起算（否则光会
-   提前跑完大半页）。
-4. 音频只落本机 `data/annotations/`，不写日志、不进缓存。
-"""
+"""家长语音批注的存储、边界和路径校验。"""
 from __future__ import annotations
 
-import os
 import tempfile
-import types
 import unittest
 from pathlib import Path
-
-os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 from backend.agents import annotations as A  # noqa: E402
 
@@ -97,73 +83,6 @@ class TestAnnotationStore(unittest.TestCase):
     def test_missing_page_returns_empty(self):
         self.assertEqual([], A.list_for("nope"))
         self.assertIsNone(A.primary("nope"))
-
-
-class _FakeApp:
-    """只提供 _story_playlist / _advance_story_segment 需要的字段。"""
-
-    def __init__(self, story, ann=None, no_audio=False, muted=False):
-        self.story_audio = story
-        self.annotation_audio = ann
-        self._story_i = 0
-        self.args = types.SimpleNamespace(no_audio=no_audio)
-        self._parent_muted = muted
-        self.cues_built = 0
-        self.played: list[str] = []
-
-
-class TestStoryPlaylist(unittest.TestCase):
-    def setUp(self):
-        from app import main as main_mod
-        self.main = main_mod
-        self._backup = main_mod.voice.play
-        main_mod.voice.play = lambda p, *a, **k: True
-
-    def tearDown(self):
-        self.main.voice.play = self._backup
-
-    def _app(self, **kw):
-        app = _FakeApp(**kw)
-        app._story_playlist = types.MethodType(
-            self.main.App._story_playlist, app)
-        app._advance_story_segment = types.MethodType(
-            self.main.App._advance_story_segment, app)
-        app._build_cues = types.MethodType(
-            lambda s: setattr(s, "cues_built", s.cues_built + 1), app)
-        return app
-
-    def test_annotation_comes_before_story(self):
-        app = self._app(story="story.wav", ann="ann.wav")
-        self.assertEqual(["ann.wav", "story.wav"], app._story_playlist())
-
-    def test_no_annotation_story_only(self):
-        app = self._app(story="story.wav")
-        self.assertEqual(["story.wav"], app._story_playlist())
-
-    def test_no_story_annotation_only(self):
-        app = self._app(story=None, ann="ann.wav")
-        self.assertEqual(["ann.wav"], app._story_playlist())
-
-    def test_muted_skips_annotation_too(self):
-        """静音时不能出现"故事没声、批注有声"。"""
-        app = self._app(story="story.wav", ann="ann.wav", muted=True)
-        self.assertEqual(["story.wav"], app._story_playlist())
-        app2 = self._app(story="story.wav", ann="ann.wav", no_audio=True)
-        self.assertEqual(["story.wav"], app2._story_playlist())
-
-    def test_advance_builds_cues_only_when_story_starts(self):
-        """批注播完推进到故事时才起算指读时间轴。"""
-        app = self._app(story="story.wav", ann="ann.wav")
-        self.assertTrue(app._advance_story_segment())     # → story
-        self.assertEqual(1, app.cues_built)
-        self.assertFalse(app._advance_story_segment())    # 没有下一段了
-        self.assertEqual(1, app.cues_built)
-
-    def test_advance_from_annotation_does_not_build_cues(self):
-        app = self._app(story="story.wav", ann="ann.wav")
-        app._story_i = -1            # 强制下一次推进落在批注上
-        self.assertTrue(app._advance_story_segment())
-        self.assertEqual(0, app.cues_built, "播批注时不该起算故事高亮")
 
 
 if __name__ == "__main__":

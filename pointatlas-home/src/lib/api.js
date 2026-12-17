@@ -11,7 +11,6 @@ import { readMemory } from './memory.js'
 import { pageSession, publicData, sendRelease } from '../../../frontend/assets/page-session.mjs'
 
 const page = pageSession('home', API_BASE)
-export const dialogue = page.dialogue
 
 let sessionPromise = null
 let inspirations = null
@@ -60,19 +59,19 @@ export function getSession() {
   if (!sessionPromise) {
     const stored = readMemory()
     const pending = call('/session', { body: page.begin() })
-      .then(async ({ token, continued }) => {
+      .then(async ({ token }) => {
         if (!token) throw new ApiError(0, '未能开启探索，请再试一次。')
         if (sessionPromise !== pending) {
           sendRelease(API_BASE, token)
           throw new ApiError(0, '会话已更新。')
         }
         activeToken = token
-        const restored = page.accepted(continued)
+        page.accepted()
         const snapshot = stored
           ? await call('/memory', { body: memoryBody(stored), token }).catch(() => null)
           : null
         if (sessionPromise !== pending) throw new ApiError(0, '会话已更新。')
-        return { token, memory: snapshot?.memory, welcome: snapshot?.welcome, restored }
+        return { token, memory: snapshot?.memory, welcome: snapshot?.welcome }
       })
       .catch(err => {
         if (sessionPromise === pending) {
@@ -159,16 +158,21 @@ export async function transcribe(wavBlob, signal) {
 }
 
 // 只接受带署名的知乎回答或文章。话题、搜索页和候选链接都不能作为讲解出处。
-function isTopicSource(source) {
-  if (![source?.author, source?.title, source?.url].every(v => typeof v === 'string' && v.trim())) return false
+export function zhihuPostUrl(value) {
   try {
-    const url = new URL(source.url)
-    if (url.protocol !== 'https:' || url.username || url.password || url.port) return false
-    return ['www.zhihu.com', 'zhihu.com', 'zhuanlan.zhihu.com'].includes(url.hostname)
-      && /^\/(?:(?:question\/\d+\/)?answer|p)\/\d+\/?$/.test(url.pathname)
+    const url = new URL(value)
+    if (url.protocol !== 'https:' || url.username || url.password || url.port) return ''
+    if (!['www.zhihu.com', 'zhihu.com', 'zhuanlan.zhihu.com'].includes(url.hostname)
+      || !/^\/(?:(?:question\/\d+\/)?answer|p)\/\d+\/?$/.test(url.pathname)) return ''
+    return url.origin + url.pathname
   } catch {
-    return false
+    return ''
   }
+}
+
+function isTopicSource(source) {
+  return [source?.author, source?.title, source?.url].every(v => typeof v === 'string' && v.trim())
+    && !!zhihuPostUrl(source.url)
 }
 
 export async function explainTopic(topic, signal) {
@@ -201,8 +205,8 @@ export function getTreasureMap({ refresh = false } = {}) {
     : call('/treasure-map', { method: 'GET' }), refresh)
 }
 
-export async function discoverTreasure({ query, scene = '' }) {
-  return authenticated('/treasure-map/discover', { body: { query, scene } })
+export async function discoverTreasure({ query, scene = '' }, signal) {
+  return authenticated('/treasure-map/discover', { body: { query, scene }, signal })
 }
 
 export async function getRelatedPosts({ label, exclude_url = '', question = '' }) {

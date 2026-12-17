@@ -113,3 +113,18 @@ test("故障和限流保留题目可手动重试，过期题不复用旧讲稿",
   assert.equal(state.explain.sources.length, 0);
   assert.equal(replies.length, 0);
 });
+
+test("复核未知、离线或回页检查中，儿童不能通过话题参数发起讲解", async () => {
+  let calls = 0;
+  const store = topicStore(async () => {calls++; return answer;});
+  store.state.userMode = "child";
+  for (const moderation of ["checking", "offline", "ready"]) {
+    store.state.moderation = moderation;
+    store.state.recheckingAccess = moderation === "ready";
+    await store.openTopic(card);
+    assert.equal(calls, 0);
+  }
+  store.state.recheckingAccess = false;
+  await store.openTopic(card);
+  assert.equal(calls, 1);
+});

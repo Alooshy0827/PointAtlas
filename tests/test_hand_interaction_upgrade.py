@@ -1,38 +1,7 @@
-"""五修：MediaPipe/捏合点击/置信度澄清/指代融合的离线回归。"""
+"""后端低置信度澄清与位置指代。"""
 import unittest
 
-from app import hand, state
 from backend import interaction
-
-
-class TestPinchTap(unittest.TestCase):
-    def test_pinch_needs_two_frames_and_fires_once(self):
-        det = hand.PinchTapDetector(on_ratio=0.30, off_ratio=0.48,
-                                    hold_frames=2, cooldown_s=0.4)
-        self.assertFalse(det.update(0.20, 0.0).pressed)
-        self.assertTrue(det.update(0.20, 0.05).pressed)
-        self.assertFalse(det.update(0.20, 0.10).pressed)
-        ev = det.update(0.60, 0.15)
-        self.assertTrue(ev.released)
-        self.assertTrue(ev.tap)
-
-    def test_reset_on_no_hand(self):
-        det = hand.PinchTapDetector()
-        det.update(0.1, 0.0)
-        ev = det.update(None, 0.1)
-        self.assertFalse(ev.pressed)
-        self.assertFalse(ev.holding)
-
-
-class TestPointPressState(unittest.TestCase):
-    def test_point_press_enters_s4a(self):
-        m = state.StateMachine()
-        m.state = state.State.S4
-        sig = state.Signals(book_present=True, point_press=True)
-        out = m.tick(sig, 1.0)
-        self.assertTrue(out)
-        self.assertEqual(out[0].dst, state.State.S4A)
-        self.assertEqual(out[0].reason, "point.press")
 
 
 class TestClarifyAndDeictic(unittest.TestCase):

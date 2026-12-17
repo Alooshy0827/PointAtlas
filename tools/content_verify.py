@@ -23,7 +23,7 @@ import sys
 import time
 from pathlib import Path
 
-from app._console import harden_stdio
+from tools._console import harden_stdio
 
 DEFAULT_IMAGE = "data/diag/ocr_book_你看起来好像很好吃_p22.png"
 

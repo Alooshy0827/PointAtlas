@@ -1,9 +1,4 @@
-"""语音链路真机自检：TTS → ASR → 意图，走的是 app 正在用的同一个后端。
-
-不碰麦克风：先用后端 CPU-TTS 合成一句话存成 wav，再把这段 wav 喂回
-后端 CPU-ASR，看识别文本能否还原，最后跑投影端的 intent.decide 看会
-触发什么动作。这样能在没有真人说话时，先证明"孩子开口 → 系统回应"
-这条链路在当前设备上真的通。
+"""本地语音服务自检，合成短句并通过 ASR 还原文本。
 
 用法：
   python -m tools.voice_chain_probe [--backend http://127.0.0.1:8000]
@@ -18,18 +13,9 @@ from pathlib import Path
 
 import requests
 
-from app._console import harden_stdio
-from app import intent
-from app.state import State
+from tools._console import harden_stdio
 
-PHRASES = [
-    ("你好", State.S0),
-    ("慢一点", State.S0),
-    ("大声一点", State.S0),
-    ("下一页", State.S0),
-    ("教我认字", State.S0),
-    ("为什么小猪在哭", State.S0),
-]
+PHRASES = ["你好", "慢一点", "大声一点", "下一页", "教我认字", "为什么小猪在哭"]
 
 
 def main(argv=None) -> int:
@@ -41,8 +27,8 @@ def main(argv=None) -> int:
     base = args.backend.rstrip("/")
 
     rows = []
-    for text, st in PHRASES:
-        row = {"said": text, "state": st.value}
+    for text in PHRASES:
+        row = {"said": text}
         t0 = time.perf_counter()
         try:
             r = requests.post(f"{base}/api/tts", data={"text": text}, timeout=60)
@@ -73,21 +59,15 @@ def main(argv=None) -> int:
             print(f"[asr] ✗ {text!r}: {exc}")
             continue
 
-        dec = intent.decide(heard, st)
-        row["intent"] = dec.intent.value
-        row["allowed"] = dec.allowed
-        row["reply"] = dec.reply
-        row["fallback_qa"] = dec.fallback_qa
         rows.append(row)
-        print(f"[chain] {text!r} → 听到 {heard!r} → {dec.intent.value} "
-              f"allowed={dec.allowed} reply={dec.reply!r} "
+        print(f"[chain] {text!r} → 听到 {heard!r} "
               f"(tts {row.get('tts_ms')}ms / asr {row.get('asr_ms')}ms)")
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
-    ok = sum(1 for r in rows if r.get("heard") and "intent" in r)
-    print(f"\n[voice-chain] {ok}/{len(rows)} 条完成 TTS→ASR→意图闭环；明细 {out}")
+    ok = sum(1 for r in rows if r.get("heard"))
+    print(f"\n[voice-chain] {ok}/{len(rows)} 条完成 TTS→ASR 回环；明细 {out}")
     return 0
 
 

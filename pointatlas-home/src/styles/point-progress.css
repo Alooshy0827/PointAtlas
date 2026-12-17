@@ -282,5 +282,20 @@
   }
 }
 
+/* 手机版对话中的步骤标签可能有六个字，不能再按四字固定列宽排版。 */
+@media (max-width: 899px) {
+  .home[data-page="explore"] .explore-root #call #chain {
+    & .chain-body {
+      grid-template-columns: fit-content(44%) minmax(0, 1fr);
+      gap: 4px 12px;
+    }
+    & .chain-label { white-space: normal; overflow-wrap: anywhere; }
+    & .chain-value { min-width: 0; max-width: 100%; }
+    @media (max-width: 369px) {
+      & .chain-body { grid-template-columns: minmax(0, 1fr); }
+    }
+  }
+}
+
 @keyframes point-link-in { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes point-port-in { from { opacity: 0; } to { opacity: 1; } }
