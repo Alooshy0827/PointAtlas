@@ -1238,7 +1238,7 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
         if result["status"] == "unclear" and detail.get("vision_unavailable"):
             result["vision_unavailable"] = True
     from backend.agents.guide_dialogue import _other_scene_hint, build_followups, build_guidance
-    from backend.agents.zhida_narrator import generate_companion_framing, qwen_followup_available
+    from backend.agents.zhida_narrator import generate_companion_framing, qwen_followup_available, sourced_guide
     photo_issue = detail.get("photo_quality", "ok")
     if photo_issue != "ok":
         result["photo_quality"] = photo_issue
@@ -1251,6 +1251,9 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
     if result["status"] == "ok" and result["narration"] != "attribution":
         guide_ok = explanation.get("guide_ok", True)
         guide = explanation.get("guide", "") if guide_ok else ""
+        if matched and guide and not sourced_guide(guide, result["text"], result["detail"]):
+            guide = ""
+            explanation = {**explanation, "guide": ""}
         if (guide_ok and not guide and result["narration"] not in {"third_party_ai", "visual_observation"}
                 and run.memory_generation == session.memory_generation and qwen_followup_available()):
             prev_items = [item for item in session.memory.photo_items if item and item != result["detail"]]
@@ -1289,6 +1292,9 @@ async def resolve(session: Session, point: Point, previous: dict | None, prior_a
                 intro = ""
             if not framing.guide_ok:
                 guide = ""
+            elif matched:
+                guide = sourced_guide(guide, result["text"], result["detail"], sub_detail,
+                                      other_item, prev_items[-1] if prev_items else "")
             if not intro and need_intro and result["detail"] and not result["text"].startswith(f"这是{result['detail']}"):
                 intro = f"这是{result['detail']}。"
             if intro and not result["text"].startswith(intro):

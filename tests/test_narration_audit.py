@@ -394,6 +394,17 @@ class RouteTests(unittest.IsolatedAsyncioTestCase):
         self.framing.assert_not_awaited()
         self.guidance.assert_called_once()
 
+    async def test_unsupported_guide_never_reaches_history_or_speech_input(self):
+        draft = "你知道这款咖啡杯能让水永远保持恒温吗？"
+        self.framing.return_value = ("", draft)
+        out = await self.point(1)
+        self.assertEqual(out["guide"], GUIDE)
+        self.explain.return_value = dict(self.answer, guide=draft)
+        follow = await self.point(2, QUESTION)
+        self.assertEqual(follow["guide"], GUIDE)
+        self.assertNotIn(draft, str(self.session.explanation))
+        self.assertNotIn(draft, str(self.session.memory.photo_turns))
+
     async def test_late_framing_cannot_bypass_safety_or_pollute_cache(self):
         self.framing.return_value = ("这是咖啡杯，API 报错。", BAD_GUIDE)
         out = await self.point(1)

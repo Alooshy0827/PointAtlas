@@ -6546,7 +6546,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         } else if (!isObservation) {
           // 看图回答留在对话里，保留这个点原来有出处的发现。
           rememberNote(data, source);
-          recordAtlasEntry(detail, source, false);
+          recordAtlasEntry(detail, source, false, !followupInFlight);
         }
         if (source) addQuizButton();
         else if (isCompanion) showZhihuAskOnly();
@@ -8583,7 +8583,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       }
     }
 
-    function recordAtlasEntry(label, source, quizPassed) {
+    function recordAtlasEntry(label, source, quizPassed, newVisit = false) {
       if (isExample()) return;
       const cleanLabel = String(label || "").trim();
       if (!cleanLabel) return;
@@ -8608,7 +8608,8 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         summary: String(journalText() || "").trim().slice(0, 420),
         thumb: inspiration ? "" : capturePointThumb(),
         quizPassed: !!(existing?.quizPassed || quizPassed),
-        ts: Date.now()
+        // ts 是本次探索开始时间。追问、切换观点和答题只更新内容，不能让 syncGrowth 重排回访。
+        ts: !newVisit && existing?.ts ? existing.ts : Date.now()
       };
       // 内存数组与写盘上限必须一致：读 200 写 200，这里再切 24 会把主页攒的印章不可逆截断
       atlasItems = [entry, ...atlasItems.filter(item => item.label !== cleanLabel)].slice(0, ATLAS_MAX);

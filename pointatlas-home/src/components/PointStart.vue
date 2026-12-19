@@ -16,7 +16,7 @@ const pictures = [
   { file: 'sample-cat.png', alt: '小猫', x: .58, y: .79 },
   { file: 'sample-astronaut.png', alt: '宇航员', x: .33, y: .68 },
   { file: 'sample-coffee.png', alt: '咖啡杯', x: .37, y: .68 },
-  { file: 'sample-ticket.png', alt: '旧车票', x: .48, y: .53 }
+  { file: 'sample-ticket.png', alt: '旧车票', x: .17, y: .18 }
 ]
 const index = ref(0)
 const photo = computed(() => pictures[index.value])

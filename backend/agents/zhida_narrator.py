@@ -360,7 +360,7 @@ _GUIDE_INSTRUCTION = """你是知乎的北极狐“刘看山”，刚给一位�
    - 如果是一般小学孩子早就认识的日常常见物（如苹果、咖啡杯、咖啡、自行车、饮料瓶、运动鞋、猫咪、电脑、书包等）：千万不要像教婴儿一样说“苹果是一种脆甜的水果”或“自行车是有两个轮子的车”！而是一句话自然点名并直接引出它背后藏着的门道或看点（例如“这是自行车，平时骑着顺手，其实结构里藏着不少力学门道。”、“这是饮料瓶，天天拿在手里，它的材料和瓶身设计其实大有讲究。”、“这是咖啡杯，别看造型简单，杯身细节其实很影响喝起来的体验。”）。
    - 如果是比较少见的物品或具体专业部件（如松果鳞片、剪票孔、压舱物、叶脉、花蕊、条形码、辐条等）：才用清晰准确的一句话先说明它是什么东西、主要干什么用。
    严禁提及“你拍的/你指的/这张图”，严禁编造品牌、冷门数字或网址。
-2. guide：顺着刚才讲的内容，自然接 1 到 2 句有思考感、能激发好奇心的互动话（20 到 58 字），像博物馆里很会聊天的科普搭子一样抛出一个有趣的观察点或问题。
+2. guide：只问一个简短的开放问题，引导孩子回忆刚才讲到的具体细节或继续追问。不先陈述知识，不用比喻，不在问句里暗示新结论。文章中的个案不能当成孩子照片的特征。
    - 绝对不要使用「」或《》引号，严禁写“慢慢看XX，旁边还有XX”这类生硬填空模板句，也不要用哄小孩的幼稚比喻；同时控制好难度，不要抛晦涩专业术语或一堆参数，用小学孩子听得懂、有画面感的日常白话提问。
    - 紧扣「刚才讲的内容」里的具体原理或细节自然接话，绝不编造新的科普事实、数字或功能。
    - 只有当 JSON 里明确提供了「指到的局部细节」时，才可以顺口提一句刚才刚好点在那个局部附近、问要不要接着深挖它；没提供时不要猜手指点在哪个部位。如果有「旁边看到的」，可以自然联想到旁边那个东西的关联；也可以轻松邀请对方按麦克风接着聊。开头多变化，不要老用固定起手式。
@@ -478,6 +478,33 @@ def _clean_dynamic_guide(raw, *, live_capture: bool = False) -> str:
     return guide
 
 
+# A question can smuggle in a premise just as easily as a statement.
+# Permit conversational scaffolding and references to the actual telling, not
+# an additional explanation or a claim about the photographed specimen.
+_GUIDE_WORDS = re.compile(
+    r"你觉得|你知道|你猜|你还|你想|想不想|感兴趣|你好奇|好奇|关于|刚才|刚刚|说到|提到|讲到|"
+    r"还想|接着|继续|再来|聊聊|了解|聊一聊|说说|讲讲|猜猜|观察|看看|看一看|找找|找一找|"
+    r"对比一下|对比|比较|有什么|是什么|为什么|怎么样|怎么|什么|哪个|哪些|哪儿|哪里|哪一(?:个|种|点|部分)|"
+    r"细节|地方|部分|方面|区别|不同|作用|用途|用处|有趣|问题|印象最深|能不能|有没有|是不是|"
+    r"这个|那个|这些|那些|它们|我们|[我你它还想看问聊听呢吗呀吧啊的了和与有在能会是用把]"
+)
+
+
+def sourced_guide(guide, spoken_text, *topics):
+    """Return only an open question anchored in the current narration."""
+    if not guide or not guide.endswith(("？", "?")) or re.search(r"[。！？!?；;：:]", guide[:-1]):
+        return ""
+    if re.search(r"照片中|照片里|眼前|手里|这个.{0,12}(?:也|同样)|[0-9%]|最初|最早|一定|唯一|总是|所有|"
+                 r"为啥|因为|所以|其实|原来|竟然|如果|肯定|必然", guide):
+        return ""
+    # Split first: punctuation cannot turn two unrelated words into one fact.
+    for clause in re.split(r"[，,、]", guide[:-1]):
+        for term in _GUIDE_WORDS.split(clause):
+            if term and term not in spoken_text and not any(term in topic for topic in topics if topic):
+                return ""
+    return guide
+
+
 def _clean_dynamic_intro(raw, label: str, spoken_text: str) -> str:
     if not isinstance(raw, str):
         return ""
@@ -544,6 +571,10 @@ async def generate_companion_framing(*, label: str, spoken_text: str, mode: str 
     if need_intro and not intro:
         intro = f"这是{label}。"
     guide = _clean_dynamic_guide(result.get("guide"), live_capture=live_capture)
+    if guide and not sourced_guide(guide, spoken_text, label, sub_detail, other_item, prev_item):
+        # Let the route use its verified point/scene hints when available.
+        guide = "" if sub_detail or other_item or prev_item else _clean_dynamic_guide(
+            f"关于{label}，你还想了解哪个细节？", live_capture=live_capture)
     return intro, guide
 
 
@@ -648,6 +679,7 @@ async def narrate_followup_qwen(*, kind: str, source: dict, label: str, question
             or poorly_grounded):
         raise ZhidaUnavailable("unsupported_qwen_script")
     guide = _clean_dynamic_guide(result.get("guide"), live_capture=live_capture)
+    guide = sourced_guide(guide, text, label)
     if photo_scope:
         spoken = photo_scope + text
     elif kind == "story":
@@ -1079,18 +1111,44 @@ async def narrate_third_party_fallback(
     return {"text": text, "guide": guide, "followups": followups}
 
 
-def _quiz_supported(correct: str, explanation: str, evidence: str) -> bool:
-    """Use a positive source sentence and check the whole explanation, including its ending."""
+_QUIZ_LIMIT = re.compile(
+    r"最[早先初]|起初|起源|原本|原先|首[次先]|第一|要先|最开始|一开始|本来|当初|起先|"
+    r"唯一|最[大多少小好长短高低]|最主要|最重要|专门|主要|最为|"
+    r"一定|必须|必然|总是|永远|全部|所有|每[个种次]|都[是要能会]|一律"
+)
+_QUIZ_UNCERTAIN = re.compile(r"可能|也许|或许|据说|猜测|不一定|假如|如果|未必|恐怕|似乎|尚未|未[知明]")
+_QUIZ_STEM = re.compile(r"根据(?:这段)?(?:原文|资料|文章)|文中|作者|提到|什么|哪[一几]?[个种项些]|"
+                        r"为什么|怎么|怎样|多少|多长时间|哪里|干[啥吗嘛]|作用|用途|材料|用来|"
+                        r"[呢吗呀啊了的它是有什么用]")
+
+
+def _quiz_supported(question: str, correct: str, explanation: str, evidence: str) -> bool:
+    """Check the stem and explanation against the same affirmative sentence."""
     answer = _plain(correct)
-    if not answer or answer not in _plain(explanation):
+    if not answer or correct not in explanation:
         return False
-    # The prompt asks for one fact. A second sentence may repeat the subject
-    # while introducing an unrelated claim that passes a word overlap check.
     if len(re.findall(r"[^。！？!?；;\n]+", explanation.rstrip("。！？!?"))) != 1:
         return False
-    for sentence in re.split(r"[。！？!?；;\n]", unicodedata.normalize("NFKC", evidence)):
-        if answer not in _plain(sentence) or _has_negation(sentence):
+    stem = _plain(_QUIZ_STEM.sub("", _QUIZ_LIMIT.sub("", question)))
+    limits = set(_QUIZ_LIMIT.findall(question + " " + explanation))
+    for sentence in re.split(r"[。！!；;\n]", unicodedata.normalize("NFKC", evidence)):
+        if (correct not in sentence or _has_negation(sentence)
+                or re.search(r"[?？]", sentence) or _QUIZ_UNCERTAIN.search(sentence)):
             continue
+        # Mentioning a *main* use doesn't establish an *original* or *only* use.
+        if limits and not any(correct in clause and all(term in clause for term in limits)
+                              for clause in re.split("[，,]", sentence)):
+            continue
+        if (any(n not in sentence for n in _QUANTITY.findall(question))
+                or not set(_NUMBER.findall(question)) <= set(_NUMBER.findall(sentence))):
+            continue
+        if len(stem) >= 2 and not _overlaps(stem, _plain(sentence)):
+            continue
+        # A gap in a literal quote must reconstruct a contiguous source span.
+        if "( )" in question:
+            filled = question.split("?", 1)[-1].replace("( )", correct).rstrip("。")
+            if filled not in sentence:
+                continue
         try:
             accepted = _grounded_script(explanation, sentence, sentence, "science")
         except ZhidaUnavailable:
@@ -1104,27 +1162,63 @@ _QUIZ_WORDS = (
     ("木头", "蜂蜡", "陶瓷", "玻璃", "金属", "不锈钢", "塑料", "石头", "棉花"),
     ("红色", "黄色", "绿色", "蓝色", "白色", "黑色", "紫色"),
     ("花瓣", "树叶", "果实", "种子", "树根", "花粉", "树枝"),
+    ("头部", "胸部", "腹部", "尾部", "背部", "颈部"),
+    ("食指", "拇指", "中指", "无名指", "小指"),
+    ("鼻孔", "鼻梁", "鼻尖", "眉毛", "睫毛", "嘴唇"),
     ("眼睛", "耳朵", "鼻子", "胡须", "尾巴", "翅膀", "爪子"),
+    ("弧面", "平面", "斜面", "曲面", "球面"),
+    ("拍照", "绘画", "唱歌", "跳舞", "跑步", "散步", "阅读"),
+    ("圆形", "正方形", "三角形", "长方形", "椭圆形"),
+    ("保护", "搬运", "连接", "固定", "清洗", "储存", "测量"),
 )
 
 
-def _passage_quiz(evidence):
-    """Offline cloze for a single affirmative sentence. The normal checks still apply."""
-    for sentence in re.split(r"[。！？!?；;\n]", evidence):
-        sentence = sentence.strip()
-        if (not 12 <= len(sentence) <= 32 or _has_negation(sentence)
-                or re.search(r"[吗呢么谁哪]|怎么|为什么|[“”《》]", sentence)):
+def _gap_options(sentence, evidence):
+    # Repeated relations supply their own distractors, e.g. different locations
+    # with different objects. Never use two alternatives from the same list.
+    pairs = re.findall(r"(?:^|[，,])([^，,]{1,10}?)(安放|放置|装有|放着|安装|长着)([^，,]{2,10})(?=[，,]|$)", sentence)
+    for place, verb, value in pairs:
+        if re.search(r"或|和|与|、", value) or sentence.count(value) != 1:
             continue
-        for group in _QUIZ_WORDS:
-            hits = [word for word in group if word in sentence]
-            if len(hits) != 1 or sentence.count(hits[0]) != 1:
-                continue
-            alternatives = [word for word in group if word not in evidence]
-            if len(alternatives) < 2:
-                continue
-            question = "原句里空着的词是什么？" + sentence.replace(hits[0], "（　）") + "。"
-            return dict(available=True, question=question, correct=hits[0],
-                        distractors=alternatives[:2], explanation=sentence + "。")
+        others = [v for k, rel, v in pairs if rel == verb and k != place and value not in v and v not in value]
+        if len(set(others)) >= 2:
+            return value, list(dict.fromkeys(others))[:2]
+    for group in _QUIZ_WORDS:
+        word = next((w for w in group if sentence.count(w) == 1), None)
+        others = [w for w in group if w not in evidence]
+        if word and len(others) >= 2:
+            return word, others[:2]
+    number = re.search(r"(?<![.\d])([1-9]\d?)(分钟|小时|秒|厘米|毫米|米|度|天)", sentence)
+    if number and len(_NUMBER.findall(sentence)) == 1:
+        n, unit = number.groups()
+        return number[0], [str(int(n) * k) + unit for k in (2, 5)]
+    return None
+
+
+def _passage_quiz(evidence):
+    """An exact reading exercise, with the same output checks as a generated quiz."""
+    for sentence in re.split(r"[。！!；;\n]", evidence):
+        sentence = sentence.strip()
+        if (not 12 <= len(sentence) <= 140 or _has_negation(sentence) or _QUIZ_UNCERTAIN.search(sentence)
+                or re.search(r"[?？吗呢]|[“”《》]|不是|不含|不包括|未使用|不再|禁止|不得|不能", sentence)):
+            continue
+        pair = _gap_options(sentence, evidence)
+        if not pair:
+            continue
+        word, others = pair
+        # Keep whole clauses. A long passage must never be cut in mid-word.
+        start = sentence.index(word)
+        left = [0, *(m.end() for m in re.finditer("[，,]", sentence[:start]))]
+        right = [*(m.start() for m in re.finditer("[，,]", sentence) if m.start() > start), len(sentence)]
+        clips = [sentence[i:j] for i in left for j in right if 10 <= j-i <= 35
+                 and not re.search(r"谁|哪|什么|怎么|[（(）)]", sentence[i:j])]
+        if not clips:
+            continue
+        # Prefer a short quote with its subject, not a dangling connector.
+        clip = min(clips, key=lambda c: (bool(re.match(r"所以|因为|这就|使|分别|而且|并且|其次|另在|和", c)),
+                                         abs(len(c) - 22)))
+        return dict(available=True, question="原句里缺了什么？" + clip.replace(word, "（　）") + "。",
+                    correct=word, distractors=others, explanation=clip + "。")
     return None
 
 
@@ -1139,6 +1233,15 @@ async def generate_zhihu_quiz(*, label: str, source: dict) -> dict | None:
     if (not 18 <= len(evidence) <= 700 or not author
             or not all(_safe_input(v) for v in (label, evidence, author, title))):
         return None
+    # Prefer an exact reading task for structured passages. Never retry a
+    # model refusal or submit a rejected draft to a weaker validation path.
+    local = _passage_quiz(evidence)
+    if local and re.search(r"、|分别|[，,].+[，,]", evidence):
+        quiz = _validated_quiz(local, evidence, author, title, url)
+        if quiz:
+            return quiz
+    if not qwen_followup_available():
+        return _validated_quiz(local, evidence, author, title, url)
     prompt = "\n".join((
         "你是刘看山，正在和 6-12 岁孩子玩「知乎冷知识猜猜看」小挑战。",
         "请严格依据下方知乎原文里明确写出的正面事实，出 1 道有趣的 3 选 1 选择题。",
@@ -1147,22 +1250,24 @@ async def generate_zhihu_quiz(*, label: str, source: dict) -> dict | None:
         "2. correct 是唯一正确选项，直接摘取原文中一句肯定陈述里的连续词语（2-18 字），不要带选项编号；",
         "3. distractors 是 2 个与原文事实相反或孩子容易猜错的干扰项（各 4-18 字），绝不能和 correct 意思相近；",
         "4. explanation 用一句 16-60 字的口语解释同一句原文，包含 correct 的原词，保留条件和可能性，不添加新事实；",
-        "5. 若原文只有泛泛评价、没有足够具体的正面事实，返回 {\"available\":false}。",
+        "5. 题目和解释只问同一句写明的内容，不添加时间、先后、程度、因果或范围。主要作用不能改问最初目的。保留个案范围。",
+        "6. 若原文只有泛泛评价、没有足够具体的正面事实，返回 {\"available\":false}。",
         "只返回 JSON：{\"available\":true,\"question\":\"...\",\"correct\":\"...\",\"distractors\":[\"...\",\"...\"],\"explanation\":\"...\"}。",
         f"当前探索对象：{label}",
         f"知乎标题：{title}",
         f"知乎作者：{author}",
         f"知乎原文依据：{evidence}",
     ))
-    if qwen_followup_available():
-        try:
-            result = await _request_qwen_followup(prompt, temperature=0.3, max_tokens=280, timeout=6)
-        except ZhidaUnavailable as exc:
-            if exc.args not in {("qwen_unavailable",), ("provider_unavailable",)}:
-                return None
-            result = _passage_quiz(evidence)
-    else:
-        result = _passage_quiz(evidence)
+    try:
+        result = await _request_qwen_followup(prompt, temperature=0.3, max_tokens=280, timeout=6)
+    except ZhidaUnavailable as exc:
+        if exc.args not in {("qwen_unavailable",), ("provider_unavailable",)}:
+            return None
+        result = local
+    return _validated_quiz(result, evidence, author, title, url)
+
+
+def _validated_quiz(result, evidence, author, title, url):
     if not isinstance(result, dict) or result.get("available") is not True:
         return None
     distractors = result.get("distractors")
@@ -1189,7 +1294,8 @@ async def generate_zhihu_quiz(*, label: str, source: dict) -> dict | None:
         clean_opts.append(text)
         seen.add(key)
     correct = clean_opts[0]
-    if not _quiz_supported(correct, unicodedata.normalize("NFKC", explanation), evidence):
+    if not _quiz_supported(unicodedata.normalize("NFKC", question), correct,
+                           unicodedata.normalize("NFKC", explanation), evidence):
         return None
     if (not is_explore_safe(question, age=7) or not _safe_input(question)
             or not is_explore_safe(explanation, age=7) or not _safe_input(explanation)

@@ -122,3 +122,37 @@ test("照片中的窗格不展示软件教程，保留真实建筑来源和主�
   assert.equal(atlas.discoveryFields({...wrong, captureKind: "inspiration"}).url, first.url);
   assert.equal(atlas.discoveryFields({...wrong, title: "传统民居的木窗格"}).url, first.url);
 });
+
+test("同次探索追问、切换答主、答题只更新手记，再次探索才改变回访计划", () => {
+  const fs = require("node:fs");
+  const vm = require("node:vm");
+  const js = fs.readFileSync(require.resolve("../../frontend/assets/explore.js"), "utf8");
+  let now = 100;
+  const context = vm.createContext({
+    atlasItems: [], isExample: () => false, currentFile: null, inspiration: "",
+    frameFromCamera: false, lastExploreMode: "science", lastChildQuestion: "",
+    ATLAS_MAX: 200, capturePointThumb: () => "", safeSourceUrl: () => true,
+    journalText: () => String(now), citeSources: [last], renderAtlas() {},
+    writeAtlas: items => data.set(keys.atlasV1, JSON.stringify(items)),
+    Date: {now: () => ++now}, window: {}
+  });
+  vm.runInContext(js.slice(js.indexOf("function recordAtlasEntry("), js.indexOf("function clearAtlas(")), context);
+  function record(src, quiz, newVisit) {
+    context.recordAtlasEntry(label, src, quiz, newVisit);
+    const [before] = atlas.readAtlas();
+    atlas.syncGrowth();
+    const [after] = atlas.readAtlas();
+    assert.equal(after.reviews, before.reviews);
+    return after;
+  }
+  const start = record(first, false, true);
+  assert.equal(start.reviews, 0);
+  for (const update of [record(first, false, false), record(last, false, false), record(last, true, false)]) {
+    assert.equal(update.reviews, 0);
+    assert.equal(update.due_at, start.due_at);
+  }
+  assert.equal(atlas.readAtlas()[0].author, last.author);
+  assert.equal(atlas.readAtlas()[0].quizPassed, true);
+  assert.equal(record(first, false, true).reviews, 1);
+  assert.equal(record(first, false, false).reviews, 1);
+});
