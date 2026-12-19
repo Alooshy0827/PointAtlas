@@ -18,7 +18,7 @@ import { state, applyUserMode, applySpeechPref, toast, openExampleJournal, close
 import PointStart from './PointStart.vue'
 import QuestionSuggestions from './QuestionSuggestions.vue'
 import CameraStart from './CameraStart.vue'
-import fallbackPhoto from '../assets/sample-cat.png'
+import fallbackPhoto from '../../../frontend/assets/sample-eaves.jpg'
 
 const host = ref(null)
 const showStart = ref(false)
@@ -448,7 +448,7 @@ onBeforeUnmount(() => {
       :safety="safety" @confirm="answerSafety(true)" @samples="samples" @flip="camera({ flip: true })" />
     <PointStart v-else-if="showStart && (!state.activeQuest || demo)" :controls="controls" @camera="camera()"
       :camera-issue="cameraIssue" :issue="issueText[serviceIssue]" :checking="checking"
-      :can-play="serviceIssue !== 'unreachable'" @check="inspectServices" @example="openOffline" @photo-error="askForHelp('photo')" />
+      :can-play="serviceIssue !== 'unreachable'" @check="inspectServices" @example="openOffline" />
   </template>
   <div v-if="status !== 'ready' || (limited() && state.moderation === 'checking')" role="status" class="explore-loading">
     <strong>{{ status === 'failed' ? '探索画面加载失败' : slow ? '探索画面加载有点慢' : '正在准备探索画面…' }}</strong>
@@ -461,7 +461,7 @@ onBeforeUnmount(() => {
         <a href="">重新加载</a>
         <a :href="demoVideo()" data-parent-only target="_blank" rel="noopener noreferrer">看演示视频</a>
       </div>
-      <img v-if="previewOnly" :src="fallbackPhoto" alt="小猫示例图" />
+      <img v-if="previewOnly" :src="fallbackPhoto" alt="故宫屋檐上的两只小兽" />
     </template>
     <a v-else-if="status === 'failed' || slow" href="">重新加载</a>
   </div>

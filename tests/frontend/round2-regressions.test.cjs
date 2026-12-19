@@ -59,7 +59,7 @@ test("教程从顶栏主动打开，且无摄像头行动步指向可点击示�
   assert.doesNotMatch(overlay, /autoStartChecked/);
   assert.match(overlay, /if \(!document\.hidden\)/);
   assert.match(overlay, /const reduceMotion = \(\) =>/);
-  assert.match(steps, /selectors: \['\.ps-photo', '#surface', '#try-coffee', '#empty'\]/);
+  assert.match(steps, /selectors: \['\.ps-photo', '#surface', '#try-eaves', '#empty'\]/);
 });
 
 test("首次教程介绍相机、观点切换和家长教程入口，不再引导使用已撤下的搜索框", () => {

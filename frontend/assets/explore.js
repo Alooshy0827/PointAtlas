@@ -7640,8 +7640,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       on(el("camera"), "change", () => cancelPerspectiveAutoplay());
       on(el("surface"), "click", () => cancelPerspectiveAutoplay());
       on(el("stage"), "drop", () => cancelPerspectiveAutoplay());
-      on(el("try-coffee"), "click", () => cancelPerspectiveAutoplay());
-      on(el("try-ticket"), "click", () => cancelPerspectiveAutoplay());
+      on(el("try-eaves"), "click", () => cancelPerspectiveAutoplay());
       for (const trigger of settingsTriggers()) on(trigger, "click", () => cancelPerspectiveAutoplay());
       // 声音按钮的既有 handler 在 start() 里先注册，这里后注册：它先把 speakEnabled 翻转，
       // 我们读到翻转后的值——只有「关声音」才取消；「开声音」不打断，等待逻辑会自动改走语音结束检测。
@@ -9015,7 +9014,7 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
       setHint("点一下画面里好奇的东西");
       setIslandState("intro");
       actions();
-      toast("刚才没查到答案。再点点杯把或勺子吧！");
+      toast("刚才没查到答案。再点点屋檐上的小兽吧！");
     });
 
     // 无摄像头空状态下的快捷示范图体验（仅用户主动点击时加载）
@@ -9029,19 +9028,18 @@ let chainDoneTimer = 0;   // 链收拢后那 300ms 的收尾定时器：换落�
         if (!clock.current(before) || attempt !== cameraAttempt) return;
         blob.name = filename;
         if (!exploreSample || imageError(blob)) return chooseImage(blob);
-        // 教程中主动点击咖啡杯时，只对这一张内置示例图点选一次。
+        // 教程中主动点击屋檐示例时，只对这一张内置示例图点选一次。
         await loadImage(blob);
         if (!ready || isLive() || currentFile !== blob
           || !clock.current({version: before.version + 1, selection: 0})) return;
         chatUserAction("point", "");
         tutorialPoint = {version: before.version + 1, selection: 1};
-        await explore({x: 0.5, y: 0.5});
+        await explore({x: 0.78, y: 0.54});
       } catch {
         toast("示范图加载失败，可以点相册选一张图。");
       }
     }
-    el("try-coffee").addEventListener("click", event => tryBuiltInSample("sample-coffee.png", event.pointatlasExploreSample === true));
-    el("try-ticket").addEventListener("click", () => tryBuiltInSample("sample-ticket.png"));
+    el("try-eaves").addEventListener("click", event => tryBuiltInSample("sample-eaves.jpg", event.pointatlasExploreSample === true));
 
     // The home photo is a real sample. Only a deliberate tap uploads it, at the
     // position the child picked. A newer image or camera action wins the race.

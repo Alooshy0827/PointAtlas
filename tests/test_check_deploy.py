@@ -229,7 +229,7 @@ class DeployTests(unittest.TestCase):
                 self.assertIn(name, message)
             status, message = asyncio.run(check_deploy.check_asgi())
             self.assertEqual(status, "fail")
-            self.assertIn("/assets/sample-cat.png 返回 404", message)
+            self.assertIn("/assets/sample-eaves.jpg 返回 404", message)
 
     def test_asgi_detects_exposed_route_without_showing_body(self):
         app = explore_web.create_app()

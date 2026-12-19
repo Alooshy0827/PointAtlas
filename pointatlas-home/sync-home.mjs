@@ -16,8 +16,8 @@ for (const name of [...files.filter(name => name !== 'index.html'), 'index.html'
   cpSync(join(dist, name), join(home, name), { recursive: true })
 }
 
-// 只备份已知 Vite 输出。示例图、印章、未识别的文件和子目录都保留。
-const bundle = /^(?:(?:index|JournalDetail|JournalPage|SourceSticker|TopicOverlay|ZhihuQuestion|TreasureMapPage|TreasureSheet|treasure-share)-[\w-]{8}\.(?:js|css)|ZCOOLKuaiLe-Regular-[\w-]{8}\.ttf)$/
+// 只备份已知 Vite 输出。印章、未识别的文件和子目录都保留。
+const bundle = /^(?:(?:index|JournalDetail|JournalPage|SourceSticker|TopicOverlay|ZhihuQuestion|TreasureMapPage|TreasureSheet|treasure-share)-[\w-]{8}\.(?:js|css)|ZCOOLKuaiLe-Regular-[\w-]{8}\.ttf|sample-(?:cat|astronaut|coffee|ticket)-[\w-]{8}\.png|sample-eaves-[\w-]{8}\.jpg)$/
 let archive
 for (const entry of readdirSync(join(home, 'assets'), { withFileTypes: true })) {
   if (!entry.isFile() || !bundle.test(entry.name) || existsSync(join(dist, 'assets', entry.name))) continue

@@ -5,14 +5,14 @@
 //   memory 有历史探索
 // 覆盖层按需显示知乎卡、印章详情或宝藏任务。
 
-import { reactive } from 'vue'
+import { reactive, nextTick } from 'vue'
 import * as api from '../lib/api.js'
 import { readAtlas, syncGrowth, atlasStats } from '../lib/atlas.js'
 import { readMemory, writeMemory, lastVisit, clearMemory } from '../lib/memory.js'
 import { readJSON, writeJSON, removeKey, appendEvent } from '../lib/storage.js'
 import { KEYS, EXPLORE_URL, STAGES, STAGE_LABEL, REVIEW_INTERVALS } from '../config.js'
 import {
-  pickChildTopics, openingFor, greetingFor, taskFor, DEMO_SAMPLES
+  pickChildTopics, openingFor, greetingFor, taskFor, DEMO_SAMPLE
 } from '../data/seed.js'
 import {
   classify, localDefinitions, planetById, planetProgress
@@ -43,7 +43,6 @@ export const state = reactive({
   greeting: '',
   bubble: '',
   cards: [],
-  requestedDemo: '',
   overlay: '',
   // 渲染用：关闭时先清它触发退出动画，面板内容由 settleOverlay() 在动画结束后清空
   overlayShown: '',
@@ -395,9 +394,9 @@ function buildCards() {
       id: 'demo',
       type: 'demo',
       tag: '先试试看',
-      title: '用示范图体验一次',
+      title: '点一点故宫屋檐上的小兽',
       meta: '内置图片 · 不用拍照',
-      demo: DEMO_SAMPLES[0]
+      demo: DEMO_SAMPLE
     })
     for (const topic of state.topics.slice(0, 2)) cards.push(zhihuCard(topic, null))
     return cards
@@ -1282,7 +1281,9 @@ export function goExplore({ topic = '', demo = '' } = {}) {
   // 探索流程已经装在主页里，不再跳页：切回探索页，让孩子直接点画面
   openPage('explore')
   state.homeStage = 'ar'
-  state.requestedDemo = demo
+  if (demo === DEMO_SAMPLE.id) nextTick(() => {
+    if (state.page === 'explore') window.dispatchEvent(new CustomEvent('pointatlas:show-home', { detail: { view: 'sample' } }))
+  })
   try {
     window.sessionStorage.setItem('pointatlas.pendingTopic', JSON.stringify({ topic, demo, ts: Date.now() }))
   } catch {}

@@ -25,7 +25,7 @@ function topicStore(explainTopic) {
 test("精选题不标热榜，弹窗只链接返回的原文并保留家长确认", () => {
   const seed = src("data/seed.js");
   const context = vm.createContext({});
-  vm.runInContext(seed.slice(seed.indexOf("const BLOCK_TERMS"), seed.indexOf("export const DEMO_SAMPLES"))
+  vm.runInContext(seed.slice(seed.indexOf("const BLOCK_TERMS"), seed.indexOf("export const DEMO_SAMPLE"))
     .replace(/^export /gm, ""), context);
   for (const [tag, expected] of [["古建冷知识", "精选灵感"], ["知乎热榜灵感", "知乎热榜"], [undefined, "精选灵感"]]) {
     assert.equal(context.pickChildTopics([{...card.topic, tag}])[0].originLabel, expected);

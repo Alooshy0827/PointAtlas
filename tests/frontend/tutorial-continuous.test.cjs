@@ -51,17 +51,17 @@ test("行动步：监听事件或点目标自动前进，随时可「跳过这�
   assert.match(overlay, /okLabel/);
 });
 
-test("儿童教程点咖啡只探索这张内置示例，紧凑布局有可见的对话入口兜底", async () => {
+test("儿童教程点屋檐只探索这张内置示例，紧凑布局有可见的对话入口兜底", async () => {
   const { TUTORIALS } = await import("../../pointatlas-home/src/data/onboarding.js");
   const index = TUTORIALS.child.findIndex(step => step.id === "child-tap");
-  assert.ok(index >= 0 && TUTORIALS.child[index].selectors.includes("#try-coffee"));
+  assert.ok(index >= 0 && TUTORIALS.child[index].selectors.includes("#try-eaves"));
   for (const step of TUTORIALS.child.slice(index + 1, index + 4)) {
     assert.ok(step.selectors.includes("#chat-toggle"), step.id);
   }
   assert.doesNotMatch(overlay, /等它出现/);
-  assert.match(overlay, /if \(target.id === 'try-coffee'\) event.pointatlasExploreSample = true/);
+  assert.match(overlay, /if \(target.id === 'try-eaves'\) event.pointatlasExploreSample = true/);
   const explore = read("frontend/assets/explore.js");
-  assert.match(explore, /tryBuiltInSample\("sample-coffee.png", event.pointatlasExploreSample === true\)/);
+  assert.match(explore, /tryBuiltInSample\("sample-eaves.jpg", event.pointatlasExploreSample === true\)/);
   assert.match(explore, /!clock.current\(before\) \|\| attempt !== cameraAttempt/);
   assert.match(explore, /isLive\(\) \|\| currentFile !== blob/);
 });

@@ -61,7 +61,7 @@ py -3.12 -m venv .venv
 | 从这里开始 | 可以做什么 |
 | --- | --- |
 | [探索主页](http://127.0.0.1:18765/) | 自动进入 `/home/`。确认安全提醒后拍照，或上传自己的照片。点选物品后可以继续看局部，认错了可以改名称。 |
-| [普通样图](http://127.0.0.1:18765/home/?view=sample) | 用咖啡杯等样图试当前部署的识图和检索服务。点「找宝藏点」会扫描整张照片，标出可继续探索的位置。 |
+| [普通样图](http://127.0.0.1:18765/home/?view=sample) | 点屋檐上的小兽，体验实时识图和检索。与固定示例共用一张照片，回答和来源随检索结果变化。点「找宝藏点」会扫描整张照片，标出可继续探索的位置。 |
 | [藏宝图](http://127.0.0.1:18765/home/?page=map) | 选一条线索，带着任务去找实物。回来拍下并指给刘看山看，记录寻宝进度。 |
 | [发现手记](http://127.0.0.1:18765/home/?page=journal) | 翻看手记、邮票册和发现星图，按主题回顾提问与答主。家长可导出带图钉和署名的 PNG 手记，或生成探索周报。 |
 
@@ -147,7 +147,7 @@ py -3.12 -m venv .venv
 
 - **`warn`** 表示有功能受限。新安装缺少本机模型、知乎通道或抠图资源时仍可体验屋脊兽示例。
 - **`fail`** 时退出码为 1。先按报告核对依赖、主页产物、模型文件或指定的云端凭证。
-- **验证线上能力**时，先看 [运行状态](http://127.0.0.1:18765/api/explore/health)，再用普通样图实际点一次咖啡杯，检查名称、作者和原文片段。自检不会向云端发图或实际搜索，服务商的授权、连通性和额度要通过真实请求确认。
+- **验证线上能力**时，先看 [运行状态](http://127.0.0.1:18765/api/explore/health)，再用普通样图实际点一次屋檐上的小兽，检查名称、作者和原文片段。自检不会向云端发图或实际搜索，服务商的授权、连通性和额度要通过真实请求确认。
 
 ### 本机识图
 
@@ -332,5 +332,5 @@ PowerShell 用 `$OLD_PREFIX = Read-Host '原配置前缀'` 读取前缀。工具
 - **设计与验收** · [前端功能与交互接口清单](docs/前端功能与交互接口清单.md) · [真实照片全链路评测](docs/competition/真实照片全链路评测报告.md) · [点选识别对比](docs/competition/点选识别对比.html) · [陌生绘本复验](docs/competition/陌生绘本单名称复验.html) · [分阶段验收记录](docs/competition/验收记录.md)
 - **刘看山** · [原图素材](assets/kanshan/)来自[赛事官方三视图包](https://hackathon-s3.event.zhihu.com/assets/kanshan-three-views.zip)。公开演示请选用有权展示的图片，注明采用的知乎作者和原文出处。
 - **故宫屋檐** · Jan Bockaert 摄影，项目版本经过裁切和调色，按 CC BY-SA 2.0 共享。[照片及两份讲解资料的署名](frontend/assets/sample-eaves.md)分别列出，照片许可仅适用于照片。
-- **其他样图和印章** · 示范车票由团队绘制。小猫与咖啡杯为 CC0 样本，宇航员为 NASA 公域照片。参见 [scikit-image 样本说明](https://scikit-image.org/docs/stable/api/skimage.data.html)及[印章来源与许可](docs/stamp-art-pack/reports/写实照片印章-来源与许可.md)。
+- **灵感配图、测试素材和印章** · 示范车票由团队绘制。小猫与咖啡杯为 CC0 样本，宇航员为 NASA 公域照片。参见 [scikit-image 样本说明](https://scikit-image.org/docs/stable/api/skimage.data.html)及[印章来源与许可](docs/stamp-art-pack/reports/写实照片印章-来源与许可.md)。
 - **浏览器资源** · [Three.js 许可](frontend/assets/three-LICENSE.txt) · [u2netp.onnx](https://github.com/danielgatis/rembg/releases/tag/v0.0.0) · [ONNX Runtime Web](https://www.npmjs.com/package/onnxruntime-web/v/1.22.0-dev.20250409-89f8206ba4)。抠图资源的固定版本与校验值见[安装脚本](tools/install_marquee.py)，再分发时请逐项核对许可。

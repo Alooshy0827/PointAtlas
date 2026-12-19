@@ -239,13 +239,16 @@ async function openDemo({stream, quiz, perspective, hotspots, inspirations, home
   return {get, points, uploads, stops, clickPoint, speech, files, requests, choose, document, frame, fireDocument, opened, browser};
 }
 
-test("教程结束只收起本次咖啡示例未识别的卡片，仍可继续点选", async () => {
+test("教程结束只收起本次屋檐示例未识别的卡片，仍可继续点选", async () => {
   for (const status of ["unclear", "ok", "no_match", "unavailable"]) {
-    const {get, browser, clickPoint, points} = await openDemo({upload: false});
-    get("try-coffee").fire("click", {pointatlasExploreSample: true});
+    const {get, browser, clickPoint, points, requests, files} = await openDemo({upload: false});
+    get("try-eaves").fire("click", {pointatlasExploreSample: true});
     await flush();
     assert.equal(points.length, 1);
-    points[0].resolve({status, detail: "杯子", text: "这次的响应。", mode: "science"});
+    assert.equal(files[0].name, "sample-eaves.jpg");
+    assert.ok(requests.some(url => url.endsWith("/image")));
+    assert.deepEqual([points[0].body.x, points[0].body.y], [0.78, 0.54]);
+    points[0].resolve({status, detail: "屋脊兽", text: "这次的响应。", mode: "science"});
     await flush();
     const presentation = get("island")["data-state"];
     browser.fire("pointatlas:tutorial-finish");
@@ -264,7 +267,7 @@ test("教程结束只收起本次咖啡示例未识别的卡片，仍可继续�
 
 test("示例后已换落点，教程收尾不能清除后一次的提示", async () => {
   const {get, browser, clickPoint, points} = await openDemo({upload: false});
-  get("try-coffee").fire("click", {pointatlasExploreSample: true});
+  get("try-eaves").fire("click", {pointatlasExploreSample: true});
   await flush();
   points[0].resolve({status: "unclear", text: "示例"});
   await flush();

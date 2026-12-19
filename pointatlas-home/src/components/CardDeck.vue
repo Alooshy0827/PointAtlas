@@ -1,6 +1,6 @@
 <script setup>
 import { state, openTopic, openStampDetail, openTreasure, goExplore, planetOf } from '../store/home.js'
-import { STAGES } from '../config.js'
+import { EXPLORE_ASSET_BASE, STAGES } from '../config.js'
 import StampArt from './StampArt.vue'
 
 function onCard(card) {
@@ -41,7 +41,7 @@ function stageIndex(card) {
         :label="card.treasure.target"
         :planet="card.treasure.planet || ''"
       />
-      <span v-else-if="card.type === 'demo'" class="thumb" :style="{ backgroundImage: `url(${card.demo.file})` }" aria-hidden="true"></span>
+      <span v-else-if="card.type === 'demo'" class="thumb" :style="{ backgroundImage: `url(${EXPLORE_ASSET_BASE + card.demo.file})` }" aria-hidden="true"></span>
 
       <span class="title">{{ card.title }}</span>
 

@@ -328,7 +328,7 @@ function onCaptureClick(event) {
   if (target && target.contains(node)) {
     if (step.value?.kind === 'action' && step.value?.click) {
       // 只给本次用户点击的内置示例打标。相册和相机始终等待用户主动点选。
-      if (target.id === 'try-coffee') event.pointatlasExploreSample = true
+      if (target.id === 'try-eaves') event.pointatlasExploreSample = true
       next()
     }
     return

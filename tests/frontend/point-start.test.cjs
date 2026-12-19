@@ -275,10 +275,10 @@ test("首页不预上传，点击后原样传递真实落点，示例不标记�
   assert.equal(visible.at(-1), true);
   assert.deepEqual(uploads, []);
   const position = samplePoint({detail: 1, clientX: 200, clientY: 200}, bounds, fallback);
-  const pending = controls.pointSample("sample-coffee.png", position);
+  const pending = controls.pointSample("sample-eaves.jpg", position);
   await flush();
   assert.deepEqual(uploads, [1]);
-  assert.equal(files[0].name, "sample-coffee.png");
+  assert.equal(files[0].name, "sample-eaves.jpg");
   assert.equal(visible.at(-1), false);
   assert.equal(points.length, 1);
   const {x, y, version, selection, interaction, live_capture} = points[0].body;
@@ -759,4 +759,17 @@ test("识别途中暂停会屏蔽迟到结果，恢复后只允许用户主动�
   assert.deepEqual(uploads, [1]);
   points[1].resolve({status: "ok", mode: "science", detail: "杯柄", text: "这是杯柄。"});
   await flush();
+});
+
+test("首页只有屋檐，示例图加载失败后在原位重试，不触发家长验证", async () => {
+  const {DEMO_SAMPLE} = await import("../../pointatlas-home/src/data/seed.js");
+  assert.equal(DEMO_SAMPLE.file, "sample-eaves.jpg");
+  const start = fs.readFileSync(path.join(__dirname, "../../pointatlas-home/src/components/PointStart.vue"), "utf8");
+  assert.doesNotMatch(start, /换张图|changePhoto|photo-error|sample-.*\.png/);
+  assert.match(start, /@error="failed = true"/);
+  assert.match(start, /@click="retryPhoto"/);
+  const context = vm.createContext({loaded: {value: true}, failed: {value: true}});
+  vm.runInContext(start.slice(start.indexOf("function retryPhoto()"), start.indexOf("async function point(")) + "retryPhoto()", context);
+  assert.equal(context.failed.value, false);
+  assert.equal(context.loaded.value, false);
 });

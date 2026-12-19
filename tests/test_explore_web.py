@@ -135,13 +135,13 @@ class ExploreWebTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("指间万象", page.text)
         self.assertIn('id="call"', page.text)
         for name, content_type in (("explore.css", "text/css"), ("explore.js", "javascript"),
-                                   ("sample-cat.png", "image/png"), ("sample-coffee.png", "image/png"),
-                                   ("sample-astronaut.png", "image/png"),
-                                   ("sample-ticket.png", "image/png"), ("kanshan-front.png", "image/png"),
+                                   ("sample-eaves.jpg", "image/jpeg"), ("kanshan-front.png", "image/png"),
                                    ("kanshan-side.png", "image/png"), ("kanshan-profile.png", "image/png")):
             asset = await self.client.get("/assets/" + name)
             self.assertEqual(asset.status_code, 200, name)
             self.assertIn(content_type, asset.headers["content-type"])
+        for legacy in ("cat", "coffee", "ticket", "astronaut"):
+            self.assertEqual((await self.client.get(f"/assets/sample-{legacy}.png")).status_code, 404)
         demo = await self.client.get("/home/demo/pointatlas.mp4")
         self.assertEqual(demo.status_code, 200)
         self.assertIn("video/mp4", demo.headers["content-type"])

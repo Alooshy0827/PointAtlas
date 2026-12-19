@@ -3275,7 +3275,7 @@ body {
 .chat-avatar img { object-position: 50% 12%; }
 
 /* ═══════════════════════════════════════════════════════════════
-   2026-12-14 · 桌面双栏：空状态内容（「把镜头对准好奇的东西」+ 试试咖啡杯/旧车票 + 今日知乎奇妙灵感）
+   2026-12-14 · 桌面双栏：空状态内容（「把镜头对准好奇的东西」+ 试试屋檐上的小兽 + 今日知乎奇妙灵感）
    放在右侧手账栏，左侧留给照片/摄像头。
    回退：删除本段即可，空状态回到舞台里居中。
    注意：注释必须写在 @media 块【内部】——主页 /home/ 的 scopeCss.js 会把紧挨着 @media 的注释
@@ -7696,7 +7696,7 @@ body:has(#call[data-user-mode="child"]) .solo-topbar .solo-settings { display: n
 /* 桌面用相框选图，手机用底栏相册。示例仍可直接试用。 */
 #call { --intro-size: .875rem; }
 #call #empty > span, #call #empty .empty-samples button { font-size: var(--intro-size); }
-#call #empty #try-coffee { background-color: #e6f1ff; }
+#call #empty #try-eaves { background-color: #e6f1ff; }
 #call #empty .empty-samples button:hover { background-color: #fffdf6; }
 #call #empty .hot-sparks-head { flex: 0 0 auto; white-space: nowrap; }
 #call #empty .hot-sparks-head-row { gap: 6px; }

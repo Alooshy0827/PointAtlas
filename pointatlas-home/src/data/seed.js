@@ -2,11 +2,6 @@
 // 红线：答主必须来自真实检索，不得由 AI 虚构。因此本文件不包含任何知乎答主姓名或链接，
 // /api/explore/inspirations 同时包含适龄热榜问题和精选灵感。选题与讲解出处分开标记。
 
-import sampleCat from '../assets/sample-cat.png'
-import sampleTicket from '../assets/sample-ticket.png'
-import sampleCoffee from '../assets/sample-coffee.png'
-import sampleAstronaut from '../assets/sample-astronaut.png'
-
 // 适龄过滤（本地启发式）。热榜实测儿童适用率低（30 条中约 4 条可用），
 // 因此先剔除明显不适合儿童的条目，再按儿童友好词排序。
 // 说明：后端对提问、原文与讲稿另有内容安全过滤，这里只负责热榜选题这一层。
@@ -60,13 +55,10 @@ export function pickChildTopics(items, limit = 2) {
     .slice(0, limit)
 }
 
-// 示范图：内置素材，兼作加载失败兜底。探索照常记入图鉴并标注「练习」。
-export const DEMO_SAMPLES = [
-  { id: 'cat', label: '小猫', file: sampleCat },
-  { id: 'ticket', label: '车票', file: sampleTicket },
-  { id: 'coffee', label: '咖啡杯', file: sampleCoffee },
-  { id: 'astronaut', label: '宇航员', file: sampleAstronaut }
-]
+// 实时点选与固定演示共用同一张屋檐照，只有固定演示使用留存讲解。
+export const DEMO_SAMPLE = {
+  id: 'eaves', file: 'sample-eaves.jpg', alt: '故宫屋檐上的两只小兽', x: .78, y: .54
+}
 
 // 大标题问候：比气泡更短，先让「有伙伴在等我」这件事成立
 export function greetingFor(mode) {

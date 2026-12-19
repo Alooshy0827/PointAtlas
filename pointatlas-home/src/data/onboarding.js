@@ -73,7 +73,7 @@ export const TUTORIALS = {
     {
       id: 'child-tap',
       page: 'explore',
-      selectors: ['.ps-photo', '#surface', '#try-coffee', '#empty'],
+      selectors: ['.ps-photo', '#surface', '#try-eaves', '#empty'],
       kind: 'action',
       click: true,
       title: '点一下它！',

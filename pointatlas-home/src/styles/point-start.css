@@ -110,7 +110,7 @@
 }
 .ps-media, .ps-print figcaption { display: flex; gap: 12px; }
 .ps-media { align-items: start; flex-wrap: wrap; }
-.ps-print figcaption { align-items: center; justify-content: space-between; padding: 3px 4px 0; }
+.ps-print figcaption { align-items: center; justify-content: flex-end; padding: 3px 4px 0; }
 .ps-media button, .ps-print figcaption button, .ps-missing {
   display: inline-flex; align-items: center; justify-content: center; gap: .38em;
   background: transparent; border: 0; border-radius: 16px;

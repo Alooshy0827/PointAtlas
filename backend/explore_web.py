@@ -38,7 +38,7 @@ LOG = logging.getLogger("uvicorn.error.pointatlas.http")
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 ASSETS = frozenset({
     "explore.css", "explore.js", "explore-health.mjs", "solo-gate.mjs",
-    "sample-ticket.png", "sample-cat.png", "sample-coffee.png", "sample-astronaut.png", "sample-eaves.jpg",
+    "sample-eaves.jpg",
     "eaves-name.png", "eaves-use.png",
     "kanshan-front.png", "kanshan-side.png", "kanshan-profile.png",
     "kanshan-line-front.png", "kanshan-line-side.png", "kanshan-line-profile.png",

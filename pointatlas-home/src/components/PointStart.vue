@@ -1,7 +1,8 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { EXPLORE_ASSET_BASE } from '../config.js'
-import { state, openCards, toast } from '../store/home.js'
+import { state, openCards } from '../store/home.js'
+import { DEMO_SAMPLE as photo } from '../data/seed.js'
 import { samplePoint } from '../lib/sample-point.js'
 import StartKanshan from './StartKanshan.vue'
 import StartupNotice from './StartupNotice.vue'
@@ -10,16 +11,7 @@ const props = defineProps({
   controls: { type: Object, required: true },
   issue: String, cameraIssue: String, checking: Boolean, canPlay: Boolean
 })
-const emit = defineEmits(['camera', 'check', 'example', 'photo-error'])
-const pictures = [
-  { file: 'sample-eaves.jpg', alt: '故宫屋檐上的两只小兽', x: .78, y: .54 },
-  { file: 'sample-cat.png', alt: '小猫', x: .58, y: .79 },
-  { file: 'sample-astronaut.png', alt: '宇航员', x: .33, y: .68 },
-  { file: 'sample-coffee.png', alt: '咖啡杯', x: .37, y: .68 },
-  { file: 'sample-ticket.png', alt: '旧车票', x: .17, y: .18 }
-]
-const index = ref(0)
-const photo = computed(() => pictures[index.value])
+const emit = defineEmits(['camera', 'check', 'example'])
 const busy = ref(false)
 const failed = ref(false)
 const loaded = ref(false)
@@ -51,28 +43,19 @@ onBeforeUnmount(() => {
   permission?.removeEventListener?.('change', syncCameraHint)
 })
 
-function changePhoto(next = (index.value + 1) % pictures.length) {
-  if (busy.value) return
-  if (next === index.value && !failed.value) return
-  failed.value = loaded.value = false
-  index.value = next
+function retryPhoto() {
+  loaded.value = false
+  failed.value = false
 }
-watch(() => state.requestedDemo, id => {
-  if (!id) return
-  const next = pictures.findIndex(item => item.file === 'sample-' + id + '.png')
-  if (next >= 0) changePhoto(next)
-  state.requestedDemo = ''
-}, { immediate: true })
 async function point(event) {
   if (busy.value || !loaded.value) return
-  const { x, y, file } = photo.value
+  const { x, y, file } = photo
   const position = samplePoint(event, event.currentTarget.getBoundingClientRect(), { x, y })
   busy.value = true
   try {
     await props.controls.pointSample(file, position)
   } catch {
-    if (state.userMode === 'child') emit('photo-error')
-    else toast('示例照片没能打开，换一张再试试吧。')
+    failed.value = true
   } finally {
     busy.value = false
   }
@@ -110,8 +93,8 @@ function openMedia(id) {
         <div class="ps-mount">
           <button v-if="!failed" class="ps-photo" type="button" @click="point" :disabled="busy || !loaded"
             :aria-label="'点一点照片里好奇的地方，' + photo.alt" :aria-busy="busy">
-            <img :key="photo.file" :alt="photo.alt" :src="EXPLORE_ASSET_BASE + photo.file"
-              draggable="false" @load="loaded = true" @error="failed = true; emit('photo-error')" />
+            <img :alt="photo.alt" :src="EXPLORE_ASSET_BASE + photo.file"
+              draggable="false" @load="loaded = true" @error="failed = true" />
             <span v-if="loaded" class="ps-cue" aria-hidden="true"
               :style="{ left: photo.x * 100 + '%', top: photo.y * 100 + '%' }">
               <svg viewBox="0 0 64 76" fill="#fffdf4" stroke="#1d3652" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round">
@@ -120,12 +103,9 @@ function openMedia(id) {
               </svg>
             </span>
           </button>
-          <button v-else type="button" class="ps-missing" @click="changePhoto()">照片没打开，换一张试试</button>
+          <button v-else type="button" class="ps-missing" @click="retryPhoto">照片没打开，点此重试</button>
         </div>
         <figcaption>
-          <button type="button" @click="changePhoto()" :disabled="busy">
-            <svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 0 1 14-4l2 3m0-5v5h-5M20 14a8 8 0 0 1-14 4l-2-3m0 5v-5h5"/></svg>换张图
-          </button>
           <button type="button" @click="openCards">
             <svg viewBox="0 0 24 24"><path d="M9 17c0-3-4-3-4-8a7 7 0 1 1 14 0c0 5-4 5-4 8zM10 21h4"/></svg>更多灵感
           </button>
